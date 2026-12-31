@@ -12,10 +12,6 @@ CREATE TABLE p (kind VARCHAR(9) NOT NULL CHECK (kind IN ('a', 'b')), net CIDR, a
 ```
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

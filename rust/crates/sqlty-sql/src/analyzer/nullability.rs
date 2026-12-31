@@ -8,12 +8,13 @@ use sqlparser::ast::{
     TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, has_placeholder, tests_null};
+use super::ast::{conjuncts, has_placeholder, strip, tests_null};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
-use super::facts::{merge, Facts, Learned, Matched};
+use super::facts::{merge, Facts, Joins, Learned};
 use super::functions::{arg_list, function_name, positional_args};
+use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
     binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
@@ -21,6 +22,7 @@ use super::inference::{
 use super::input::{BOUND, PSYCOPG};
 use super::json::Extracted;
 use super::memo::{first_column, Reporting};
+use super::merged_star::MAX_JOINED;
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
 use super::registry::{lookup, Behavior};
@@ -51,11 +53,11 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn null_extended(&self, from: &[TableWithJoins]) -> Vec<String> {
-        self.outer_joins(from).0
+        self.outer_joins(from).extended
     }
 
-    pub(super) fn outer_joins(&self, from: &[TableWithJoins]) -> (Vec<String>, Vec<Matched>) {
-        let mut extended = (Vec::new(), Vec::new());
+    pub(super) fn outer_joins(&self, from: &[TableWithJoins]) -> Joins {
+        let mut extended = Joins::default();
         for table in from {
             self.group(table, &mut extended);
         }
@@ -65,23 +67,23 @@ impl Analyzer<'_> {
     fn group<'f>(
         &self,
         table: &'f TableWithJoins,
-        extended: &mut (Vec<String>, Vec<Matched>),
+        extended: &mut Joins,
     ) -> Vec<(String, Option<&'f TableFactor>)> {
         let mut left = self.factor_references(&table.relation, extended);
         for join in &table.joins {
             let right = self.factor_references(&join.relation, extended);
             let extend = |inner: &[(String, Option<&TableFactor>)],
                           outer: &[(String, Option<&TableFactor>)],
-                          extended: &mut (Vec<String>, Vec<Matched>)| {
-                let found = self.joins_a_reference(inner, outer, join, &extended.0);
+                          extended: &mut Joins| {
+                let found = self.joins_a_reference(inner, outer, join, &extended.extended);
                 if let Some((key, always)) = found {
                     if always {
                         return;
                     }
-                    extended.1.push((outer[0].0.clone(), key));
+                    extended.matched.push((outer[0].0.clone(), key));
                 }
                 extended
-                    .0
+                    .extended
                     .extend(outer.iter().map(|(reference, _)| reference.clone()));
             };
             match &join.join_operator {
@@ -94,12 +96,16 @@ impl Analyzer<'_> {
                     extend(&right, &left, extended);
                 }
                 JoinOperator::FullOuter(_) => {
-                    extended
-                        .0
-                        .extend(left.iter().map(|(reference, _)| reference.clone()));
-                    extended
-                        .0
-                        .extend(right.iter().map(|(reference, _)| reference.clone()));
+                    let names = |side: &[(String, _)]| -> Vec<String> {
+                        side.iter()
+                            .map(|(reference, _)| reference.clone())
+                            .collect()
+                    };
+                    let sides = [names(&left), names(&right)];
+                    extended.extended.extend(sides.iter().flatten().cloned());
+                    if left.len() + right.len() <= MAX_JOINED {
+                        extended.full.push(sides);
+                    }
                 }
                 _ => {}
             }
@@ -122,7 +128,7 @@ impl Analyzer<'_> {
     fn factor_references<'f>(
         &self,
         factor: &'f TableFactor,
-        extended: &mut (Vec<String>, Vec<Matched>),
+        extended: &mut Joins,
     ) -> Vec<(String, Option<&'f TableFactor>)> {
         match factor {
             TableFactor::NestedJoin {
@@ -412,31 +418,40 @@ fn is_now(expr: &Expr) -> bool {
 }
 
 fn rolled_up(select: &Select) -> Vec<&Expr> {
+    fn sets<'s>(expr: &'s Expr, into: &mut Vec<&'s Expr>) {
+        match expr {
+            Expr::Rollup(items) | Expr::Cube(items) | Expr::GroupingSets(items) => {
+                items.iter().flatten().for_each(|item| sets(item, into));
+            }
+            Expr::Tuple(items) => items.iter().for_each(|item| sets(item, into)),
+            Expr::Function(func) if matches!(&*function_name(func), "ROLLUP" | "CUBE") => {
+                (positional_args(&func.args).into_iter()).for_each(|item| sets(item, into));
+            }
+            other => into.push(other),
+        }
+    }
     let sqlparser::ast::GroupByExpr::Expressions(by, modifiers) = &select.group_by else {
         return Vec::new();
     };
     let mut found = Vec::new();
-    for expr in by {
-        match expr {
-            Expr::Rollup(sets) | Expr::Cube(sets) | Expr::GroupingSets(sets) => {
-                found.extend(sets.iter().flatten());
-            }
-            other if !modifiers.is_empty() => found.push(other),
-            _ => {}
-        }
-    }
+    by.iter()
+        .filter(|expr| !modifiers.is_empty() || is_grouping_set(expr))
+        .for_each(|expr| sets(expr, &mut found));
     found
+}
+
+fn is_grouping_set(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Rollup(_) | Expr::Cube(_) | Expr::GroupingSets(_)
+    )
 }
 
 fn is_grouped(select: &Select) -> bool {
     match &select.group_by {
         sqlparser::ast::GroupByExpr::Expressions(by, modifiers) if modifiers.is_empty() => {
             let aggregate_all = |expr: &Expr| {
-                matches!(expr, Expr::Tuple(items) if items.is_empty())
-                    || matches!(
-                        expr,
-                        Expr::Rollup(_) | Expr::Cube(_) | Expr::GroupingSets(_)
-                    )
+                matches!(expr, Expr::Tuple(items) if items.is_empty()) || is_grouping_set(expr)
             };
             !by.is_empty() && !by.iter().any(aggregate_all)
         }
@@ -447,24 +462,53 @@ fn is_grouped(select: &Select) -> bool {
 impl<'a> Analyzer<'a> {
     pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
-        facts.without(|reference| scope.reads(reference));
-        let (extended, matched) = self.outer_joins(&select.from);
-        facts.join(extended);
-        facts.join_matched(matched);
+        facts.forget_exprs();
+        facts.join_all(self.outer_joins(&select.from));
+        facts = self.with_using(facts);
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
         facts.given_rows = facts.one_group && self.rows_are_given(select);
-        for expr in rolled_up(select) {
-            match self.locate_column(expr, scope) {
-                Some((reference, _, column)) => {
-                    facts.roll_up(reference, column);
-                }
-                None => {
-                    Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
-                }
+        let sets = rolled_up(select);
+        facts.by_sets = !sets.is_empty();
+        for expr in &sets {
+            let expr = self.grouped_item(expr, select, scope);
+            if let Some(merged) = self.merged_key(expr, scope) {
+                Rc::make_mut(&mut facts.rolled_up_merged).insert(merged);
+            } else if let Some((reference, _, column)) = self.locate_column(expr, scope) {
+                facts.roll_up(reference, column);
+            } else {
+                Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
             }
         }
-        self.narrow_select(select, scope, &facts)
+        let facts = self.narrow_select(select, scope, &facts);
+        let Some(having) = select.having.as_ref().filter(|_| !sets.is_empty()) else {
+            return facts;
+        };
+        let mut groups = self.clone();
+        groups.per_group = true;
+        facts.lift(groups.learn(having, true, scope))
+    }
+
+    fn grouped_item<'e>(&self, key: &'e Expr, select: &'e Select, scope: &Scope) -> &'e Expr {
+        let item = match (strip(key), position(key, self.dialect)) {
+            (_, Some(at)) => {
+                let at = usize::try_from(at).ok().and_then(|at| at.checked_sub(1));
+                at.and_then(|at| select.projection.get(at))
+            }
+            (Expr::Identifier(name), None) if !self.resolves(key, scope) => {
+                let name = fold(name, self.dialect);
+                select.projection.iter().find(|item| {
+                    matches!(item, SelectItem::ExprWithAlias { alias, .. } if fold(alias, self.dialect) == name)
+                })
+            }
+            _ => None,
+        };
+        match item {
+            Some(SelectItem::ExprWithAlias { expr, .. } | SelectItem::UnnamedExpr(expr)) => {
+                strip(expr)
+            }
+            _ => strip(key),
+        }
     }
 
     pub(super) fn column_key(&self, name: &str) -> String {
@@ -683,6 +727,9 @@ impl<'a> Analyzer<'a> {
             return false;
         }
         let (reference, column) = (&*resolved.reference, &*resolved.column);
+        if self.merges_both_sides(expr, scope) {
+            return false;
+        }
         let null = |facts: &Facts| {
             facts.is_null(reference, column) && !facts.is_non_null(reference, column)
         };
@@ -693,10 +740,23 @@ impl<'a> Analyzer<'a> {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
             return Nulls::NULLABLE.undecided();
         };
-        let declared = self.declared_nullability(&resolved);
+        match &resolved.merged {
+            Some((sources, merged)) => self.merged_nulls(merged, sources, facts),
+            None => self.resolved_nulls(&resolved, facts),
+        }
+    }
+
+    pub(super) fn resolved_nulls(&self, resolved: &Resolved, facts: &Facts) -> Nulls {
+        let declared = self.declared_nullability(resolved);
         let (reference, table, column) =
             (&*resolved.reference, &*resolved.table, &*resolved.column);
-        let nullability = facts.column(reference, column, declared);
+        let mut nullability = facts.column(reference, column, declared);
+        if !nullability.is_non_null()
+            && !facts.is_rolled_up(reference, column)
+            && self.shares_a_name(resolved, facts)
+        {
+            nullability = nullability.narrowed();
+        }
         if nullability.is_non_null()
             || !(facts.column(reference, column, Nulls::NON_NULL)).is_non_null()
         {
@@ -786,12 +846,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn keyed_nullability(&self, expr: &Expr, key: ExprKey, facts: &Facts) -> Option<Nullability> {
-        let known = if facts.non_null_exprs.contains(&key) {
-            Nullability::NonNull
-        } else if facts.rolled_up_exprs.contains(&key) {
-            Nullability::Nullable
-        } else {
-            return None;
+        let in_rows = !facts.by_sets && facts.non_null_exprs.contains(&key);
+        let known = match facts.group_exprs.contains(&key) {
+            true => Nullability::NonNull,
+            false if facts.rolled_up_exprs.contains(&key) => Nullability::Nullable,
+            false if in_rows => Nullability::NonNull,
+            false => return None,
         };
         if has_placeholder(expr) {
             self.param_nulls.set(true);
@@ -1269,7 +1329,8 @@ impl<'a> Analyzer<'a> {
                         return Nulls::declared(true);
                     }
                     FunctionNullability::AllArguments => {
-                        return all_nullable(args.iter().map(|arg| of(arg)));
+                        let full = self.coalesced_nulls(&args, scope, facts);
+                        return all_nullable(args.iter().map(|arg| of(arg)).chain(full));
                     }
                     FunctionNullability::Leading(k) => {
                         return any_nullable(args.iter().take(k).map(|arg| of(arg)));
@@ -1309,7 +1370,10 @@ impl<'a> Analyzer<'a> {
         }
         let behavior = info.map_or(Behavior::Scalar, |info| info.behavior);
         if behavior != Behavior::Scalar {
-            let rows = facts.ungrouped_rows();
+            let rows = match func.over {
+                Some(_) => facts.clone(),
+                None => facts.ungrouped_rows(),
+            };
             let in_rows = |value: Option<&Expr>| {
                 value.map_or(Nulls::UNKNOWN, |value| {
                     self.nullability(value, scope, &rows)

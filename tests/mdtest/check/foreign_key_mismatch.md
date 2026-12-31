@@ -13,9 +13,6 @@ The columns of a composite foreign key match pairwise and together: each column 
 own referenced column, all of them against one row (one alias) of the referenced table.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 stale-type = "ignore"
@@ -519,7 +516,6 @@ SET FOREIGN_KEY_CHECKS = 1;
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 ```
 
@@ -600,13 +596,6 @@ ALTER TABLE orders ADD CONSTRAINT orders_customer FOREIGN KEY (customer_id) REFE
 ALTER TABLE orders ADD CONSTRAINT orders_product FOREIGN KEY (product_id) REFERENCES products (id) NOT VALID;
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
-```
-
 A `NOT VALID` key is still declared and meant to hold, so it is judged too.
 
 ```python
@@ -632,7 +621,6 @@ CREATE TABLE stock (region TEXT, code TEXT, FOREIGN KEY (region, code) REFERENCE
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 ```
 
@@ -670,6 +658,31 @@ v1 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.c
 v2 = SQL[tuple[str]]("--sql\nSELECT w.code FROM stock s JOIN warehouses w ON w.region = s.code AND w.code = s.region")
 ```
 
+### An outer alias a subquery reuses
+
+The message names it as the query does.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE p (x INT, y INT, z INT, PRIMARY KEY (x, y));
+CREATE TABLE g (id INT PRIMARY KEY, a INT, b INT, FOREIGN KEY (a, b) REFERENCES p (x, y));
+CREATE TABLE w (k INT);
+```
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+```python
+from sqlty import SQL
+
+# error: [foreign-key-mismatch] "g (a, b) references one p row, compared with q.x and p.y"
+a = SQL[tuple[int]]("--sql\nSELECT 1 FROM p WHERE EXISTS (SELECT 1 FROM g JOIN p q(qx, qy, qz) ON g.a = q.qx CROSS JOIN w p WHERE g.b = y)")
+```
+
 ### MySQL: only InnoDB keys
 
 MySQL parses and ignores the foreign keys of other engines.
@@ -686,7 +699,6 @@ CREATE TABLE archive (id INT PRIMARY KEY, customer_id INT, FOREIGN KEY (customer
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 ```
 

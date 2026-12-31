@@ -2,12 +2,6 @@
 
 A table that comes from a parent, an `INHERITS` list or a `LIKE` copies its columns.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## PARTITION OF
 
 A partition has the columns of its parent, including the ones added later.

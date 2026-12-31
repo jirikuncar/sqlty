@@ -3,12 +3,6 @@
 String literals that only whitespace with a line break separates are one literal
 ([Lexical structure](https://www.postgresql.org/docs/current/sql-syntax-lexical.html#SQL-SYNTAX-STRINGS)).
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

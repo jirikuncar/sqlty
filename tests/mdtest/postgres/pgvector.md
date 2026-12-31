@@ -13,12 +13,6 @@ CREATE EXTENSION vector;
 CREATE TABLE items (id int PRIMARY KEY, embedding vector(3) NOT NULL, draft vector(3));
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Columns, operators and functions
 
 ```sql
@@ -100,10 +94,6 @@ SELECT l2_normalize(embedding) AS unit, subvector(embedding, 1, 2) AS head, bina
 ## With `register_vector`
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 VECTOR = "pgvector.Vector"
 ```

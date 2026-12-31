@@ -13,11 +13,6 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);
 CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users, total NUMERIC);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Completion
 
 ```ts

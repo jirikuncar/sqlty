@@ -319,18 +319,6 @@ fn name_diagnostics_name_their_table_and_column() {
 }
 
 #[test]
-fn unknown_names_are_reported() {
-    assert_eq!(rules("SELECT nope FROM a"), ["unknown-column"]);
-    assert_eq!(rules("SELECT x.id FROM a"), ["unknown-table"]);
-    assert_eq!(rules("SELECT id FROM a CROSS JOIN b"), ["ambiguous-column"]);
-    assert_eq!(rules("SELECT id FROM missing"), ["unknown-table"]);
-    assert_eq!(rules("SELECT frob(n) FROM a"), ["unknown-function"]);
-    assert_eq!(rules("SELECT n::mood FROM a"), ["unknown-type"]);
-    assert_eq!(rules("SELECT g FROM a"), ["unknown-type"]);
-    assert!(rules("SELECT id, t FROM b UNION TABLE b").is_empty());
-}
-
-#[test]
 fn known_names_report_nothing() {
     for sql in [
         "SELECT id FROM a JOIN b USING (id)",

@@ -11,12 +11,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Default column names
 
 ```sql

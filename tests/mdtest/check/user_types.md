@@ -4,11 +4,6 @@ Validates that SQL[UserType](...) annotations match the query columns
 structurally, supporting TypedDict, NamedTuple, dataclass, and Pydantic
 BaseModel types.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Row types against columns
 
 A row type whose fields fit the columns is accepted, here a Pydantic model.
@@ -190,11 +185,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ```python
 from typing import TypedDict
 from sqlty import SQL
@@ -221,11 +211,6 @@ A column of a composite type is a `tuple` of its fields. When the row type's
 field names a row type (a `NamedTuple`, dataclass, `TypedDict` or model), the
 composite's fields are checked against it like query columns. Composite fields
 can always be NULL.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

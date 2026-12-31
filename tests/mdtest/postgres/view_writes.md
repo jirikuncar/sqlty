@@ -5,10 +5,6 @@ An `INSERT`, `UPDATE`, `DELETE` or `MERGE` into a view the database cannot write
 [sqlite/view_writes.md](../sqlite/view_writes.md). `MERGE` is judged as PostgreSQL 17 does.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 missing-where = "ignore"

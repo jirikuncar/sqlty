@@ -5,9 +5,6 @@ the parameter's type before it reads the query. A cast of the parameter then con
 an operator is chosen for that type.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 

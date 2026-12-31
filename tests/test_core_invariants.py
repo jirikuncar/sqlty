@@ -9,6 +9,7 @@ import re
 import time
 import tokenize
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -28,16 +29,17 @@ MARKDOWN = [
 ]
 
 
-def _readable(text: str, kind: str) -> bool:
+def _readable(text: str) -> bool:
     try:
-        return kind != "python" or bool(ast.parse(text))
+        return bool(ast.parse(text))
     except SyntaxError:
         return False
 
 
-def _corpus(kind: str) -> list[Any]:
+def _corpus() -> list[Any]:
     params = []
     for md in [*MARKDOWN, ROOT / "python" / "README.md"]:
+        cases = []
         for section in parse(md):
             settings = section.settings
             options = core.Settings(
@@ -49,15 +51,33 @@ def _corpus(kind: str) -> list[Any]:
                 row_style=settings.get("row-style", "tuple"),
                 param_types=settings.get("param-types", True),
             )
-            units = [u for u in section.units if u.lang == kind and _readable(u.code.text, kind)]
-            for i, unit in enumerate(units):
-                name = f"{md.relative_to(ROOT)}::{section.name}" + (f"::{i}" if i else "")
-                params.append(pytest.param(unit.code.text, options, id=name))
+            cases += [
+                (f"{md.relative_to(ROOT)}:{unit.lines[0][0]}", unit.code.text, options)
+                for unit in section.units
+                if unit.lang == "python" and _readable(unit.code.text)
+            ]
+        if cases:
+            params.append(pytest.param(cases, id=str(md.relative_to(ROOT))))
     return params
 
 
-PYTHON = _corpus("python")
-SQL = _corpus("sql")
+PYTHON = _corpus()
+
+
+def each_source(check: Callable[[str, core.Settings], None]) -> Callable[..., None]:
+    @pytest.mark.parametrize("cases", PYTHON)
+    def test(cases: list[tuple[str, str, core.Settings]]) -> None:
+        errors = []
+        for where, source, options in cases:
+            try:
+                check(source, options)
+            except Exception as error:
+                error.add_note(where)
+                errors.append(error)
+        if errors:
+            raise ExceptionGroup(f"{len(errors)} of {len(cases)} sources", errors)
+
+    return test
 
 
 def test_every_inference_rule_is_asserted() -> None:
@@ -145,29 +165,27 @@ def test_every_driver_entry_is_asserted() -> None:
     assert unasserted == []
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_rewrite_and_strip_are_idempotent(source: str, options: core.Settings) -> None:
     for command in (core.rewrite_source, core.strip_source):
         once = command(source, options)
         assert command(once, options) == once
 
 
-@pytest.mark.parametrize("eol", ["\n", "\r\n"], ids=["lf", "crlf"])
-@pytest.mark.parametrize(("source", "options"), PYTHON)
-def test_strip_undoes_rewrite(source: str, options: core.Settings, eol: str) -> None:
+@each_source
+def test_strip_undoes_rewrite(source: str, options: core.Settings) -> None:
     style = options.import_style
     own_lines = {style or "from sqlty import SQL", "from sqlty import UNTYPED"}
     if (
         own_lines & {line.strip() for line in source.splitlines()}
         or core.strip_source(source, options) != source
     ):
-        pytest.skip("source already uses sqlty")
-    source = source.replace("\n", eol)
-    rewritten = core.rewrite_source(source, options)
-    assert core.strip_source(rewritten, options) == source
+        return
+    for text in (source, source.replace("\n", "\r\n")):
+        assert core.strip_source(core.rewrite_source(text, options), options) == text
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_fix_leaves_nothing_stale(source: str, options: core.Settings) -> None:
     fixed = core.fix_source(source, options)
     stale = [
@@ -178,7 +196,7 @@ def test_fix_leaves_nothing_stale(source: str, options: core.Settings) -> None:
     assert not stale
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_written_params_fit(source: str, options: core.Settings) -> None:
     rewritten = core.rewrite_source(source, dataclasses.replace(options, param_types=True))
 
@@ -192,7 +210,7 @@ def test_written_params_fit(source: str, options: core.Settings) -> None:
     assert mismatches(rewritten) == mismatches(source), rewritten
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_diagnostics_underline_their_subject(source: str, options: core.Settings) -> None:
     def underlined(text: str) -> list[tuple[str, str, list[str]]]:
         parsed, data = ParsedSource(text), text.encode()
@@ -208,7 +226,7 @@ def test_diagnostics_underline_their_subject(source: str, options: core.Settings
     assert underlined(source.replace("\n", "\r\n")) == underlined(source)
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_each_fix_stands_alone(source: str, options: core.Settings) -> None:
     options = dataclasses.replace(options, json_types="typing.Any", row_style="tuple")
     expected = collections.Counter(core.fix_source(source, options).splitlines())
@@ -273,7 +291,7 @@ def _tail(query: str) -> str:
 _MARKER_LINE = re.compile(r"^.*--\s*sql\b.*\n", re.IGNORECASE | re.MULTILINE)
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_completion_finds_what_check_reads(source: str, options: core.Settings) -> None:
     parsed = ParsedSource(source)
     style = options.import_style
@@ -318,12 +336,12 @@ def test_completion_finds_what_check_reads(source: str, options: core.Settings) 
     assert collections.Counter(map(_tail, found)) == expected
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_outputs_parse(source: str, options: core.Settings) -> None:
     _check_outputs(source, options)
 
 
-@pytest.mark.parametrize(("source", "options"), PYTHON)
+@each_source
 def test_crlf_outputs(source: str, options: core.Settings) -> None:
     source = source if source.endswith("\n") else source + "\n"
     crlf = source.replace("\n", "\r\n")

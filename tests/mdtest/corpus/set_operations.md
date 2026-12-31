@@ -3,12 +3,6 @@
 A `UNION` column is nullable when any branch can produce NULL there, and it takes its name
 from the first branch.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

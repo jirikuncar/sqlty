@@ -5,9 +5,6 @@
 ## With a schema
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 cross-join = "ignore"
 ```
@@ -76,10 +73,6 @@ define: functions from `CREATE FUNCTION`, and enums, domains and composite types
 from `CREATE TYPE` / `CREATE DOMAIN`, are known.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-function = "error"
 unknown-type = "error"

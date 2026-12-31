@@ -19,7 +19,6 @@ type matched the type of the value {driver} returned from a live {server}. Gener
 ```toml
 [tool.sqlty]
 dialect = "{dialect}"
-schema = "schema.sql"
 ```
 """
 SERVERS = {"postgres": ("psycopg", "PostgreSQL 17"), "mysql": ("PyMySQL", "MySQL 9.2")}
@@ -46,8 +45,8 @@ def main() -> None:
             schema=rows[0]["schema"],
             dialect=dialect,
         )
-        for row in rows:
-            text += f"\n```sql\nSELECT {row['sql']} AS x FROM tbl\n-- columns:\n```\n"
+        queries = "\n".join(f"SELECT {row['sql']} AS x FROM tbl\n-- columns:\n" for row in rows)
+        text += f"\n```sql\n{queries}```\n"
         (ROOT / "tests" / "mdtest" / dialect / "sqlglot_expressions.md").write_text(text)
 
 

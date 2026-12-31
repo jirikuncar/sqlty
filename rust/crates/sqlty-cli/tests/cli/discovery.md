@@ -34,7 +34,11 @@ app/q.py:1: [unknown-column] column `nope` does not exist in `users`
 Found 1 error(s)
 Queries: 1 (0 typed, 1 partially typed, 0 without rows, 0 unparsed, 0 skipped)
 
-$ sqlty check --show-files . generated
+$ sqlty check --show-files --extend-exclude app .
+$ sqlty check --show-files m/1.sql
+app/q.py
+
+$ sqlty check --show-files . generated/q.py
 app/q.py
 generated/q.py
 

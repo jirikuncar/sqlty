@@ -11,12 +11,6 @@ CREATE EXTENSION fuzzystrmatch;
 CREATE TABLE users (id int PRIMARY KEY, name text NOT NULL, nick text);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Functions
 
 `daitch_mokotoff` is NULL for a name without letters; the others only for a NULL argument.

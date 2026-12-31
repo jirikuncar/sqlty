@@ -34,6 +34,10 @@ toml = "1.1"
 
 [dev-dependencies]
 insta.workspace = true
+ruff_python_ast.workspace = true
+ruff_python_parser.workspace = true
+ruff_text_size.workspace = true
+sqlty-python = { path = "../sqlty-python" }
 # For `tests/inference_compiler.rs`, which tests the build script's compiler.
 serde = { version = "1", features = ["derive"] }
 toml.workspace = true

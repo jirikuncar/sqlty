@@ -5,9 +5,6 @@ The `unparsed-query` rule (default: ignore) reports it and quotes sqlparser's
 error. `NULL::xml IS DOCUMENT` is valid PostgreSQL that sqlparser does not read.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-
 [tool.sqlty.rules]
 unparsed-query = "warn"
 ```
@@ -92,9 +89,6 @@ e = "-- sql\nINSERT INTO users SET id = 1, name = 'a' ON DUPLICATE KEY UPDATE na
 Each statement is read on its own, so one that does not parse hides none of the others.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

@@ -24,12 +24,6 @@ CREATE TYPE mood AS ENUM ('sad', 'ok');
 CREATE TABLE notes (mood mood NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('a', 'b')), day DATE);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `db.py`:
 
 ```python

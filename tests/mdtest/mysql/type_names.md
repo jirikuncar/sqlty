@@ -6,7 +6,6 @@ name that contains a dot is one name: it does not stand for the part after the d
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## A qualified name finds the type

@@ -7,11 +7,6 @@ Without a close name the function may be an extension's the schema does not decl
 
 ## PostgreSQL
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -30,7 +25,7 @@ from sqlty import SQL
 # error: [unknown-function] "table function `generate_seriez` is not known to sqlty; did you mean `generate_series`?"
 q = SQL("--sql\nSELECT * FROM generate_seriez(1, 3)")
 # error: [stale-rewrite] "Source has --sql strings that aren't wrapped in SQL[T]"
-# error: [unknown-function] "table function `jsonb_each_txt` is not known to sqlty"
+# error: [unknown-function] "table function `jsonb_each_txt` is not known to sqlty; did you mean `jsonb_each_text`?"
 r = SQL("--sql\nSELECT u.id FROM users u CROSS JOIN LATERAL jsonb_each_txt(u.name::jsonb) AS e")
 # error: [unknown-function] "table function `no_such_rows` is not known to sqlty"
 # error: [unsupported-syntax] "`*` reads table function no_such_rows, which sqlty does not read the columns of"
@@ -50,6 +45,7 @@ builtin = SQL[tuple[int]]("--sql\nSELECT * FROM generate_series(1, 3)")
 defined = SQL[tuple[int | None]]("--sql\nSELECT * FROM active_users()")
 # error: [unsupported-syntax] "`*` reads table function rows_of, which sqlty does not read the columns of"
 other_schema = SQL("--sql\nSELECT * FROM other.rows_of(1)")
+qualified_builtin = SQL[tuple[int]]("--sql\nSELECT n FROM pg_catalog.generate_series(1, 3) AS n")
 ```
 
 `--fix` writes the suggested name:
@@ -89,7 +85,6 @@ q = SQL[tuple[int]]("--sql\nSELECT n FROM my_generate_series_helper(1) AS n")
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -110,7 +105,6 @@ q = SQL("--sql\nSELECT * FROM read_csvv('users.csv')")
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -132,7 +126,6 @@ q = SQL("-- sql\nSELECT * FROM generate_series(1, 3)")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

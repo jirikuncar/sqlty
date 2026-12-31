@@ -1,14 +1,13 @@
+use super::merged::Merged;
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{Join, JoinConstraint, JoinOperator, ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::fold;
-use crate::column::{Nulls, MAX_COLUMNS};
+use crate::column::{Column, MAX_COLUMNS};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::sources::{join_constraint, relation_name, Scope};
-
-use crate::column::{Column, Nullability};
 
 impl Analyzer<'_> {
     pub(super) fn merged_star(
@@ -73,7 +72,7 @@ impl Analyzer<'_> {
                                 .collect()
                         }
                     };
-                    self.merge(&left, &right, &names, side)?
+                    self.merge((&left, &right), &names, side, scope)?
                 }
             };
         }
@@ -100,18 +99,12 @@ impl Analyzer<'_> {
         let columns = self
             .star_columns(Some(&name), scope)
             .filter(|columns| !columns.iter().any(Column::is_unknown_star))?;
-        let declared = Self {
-            facts: self.facts.without_joins(),
-            ..self.clone()
-        }
-        .star_columns(Some(&name), scope)?;
         Some(
             columns
                 .into_iter()
-                .zip(declared)
-                .map(|(column, declared)| Entry {
+                .map(|column| Entry {
+                    merged: Merged::of(&name, self.column_key(&column.name)),
                     column,
-                    origin: Some((name.clone(), declared.nullability)),
                     reference: Some(name.clone()),
                 })
                 .collect(),
@@ -120,43 +113,28 @@ impl Analyzer<'_> {
 
     fn merge(
         &self,
-        left: &[Entry],
-        right: &[Entry],
+        (left, right): (&[Entry], &[Entry]),
         names: &[String],
         side: Side,
+        scope: &Scope,
     ) -> Option<Vec<Entry>> {
         let (on_left, on_right) = (positions(left), positions(right));
         let pairs = names
             .iter()
             .map(|name| Some((position(&on_left, name)?, position(&on_right, name)?)))
             .collect::<Option<Vec<(usize, usize)>>>()?;
-        let present = |entry: &Entry| {
-            entry.column.nullability == Nullability::NonNull
-                || entry.origin.as_ref().is_some_and(|(reference, declared)| {
-                    *declared == Nullability::NonNull && self.facts.extensions(reference) == 1
-                })
-        };
         let merged = |(l, r): (usize, usize)| {
             let (from_left, from_right) = (&left[l], &right[r]);
-            let nulls = match side {
-                Side::Inner => from_left.column.nulls().narrowed(),
-                Side::Left => from_left.column.nulls(),
-                Side::Right => from_right.column.nulls(),
-                Side::Full if present(from_left) && present(from_right) => {
-                    from_left.column.nulls().narrowed()
-                }
-                Side::Full => Nulls::NULLABLE,
-            };
+            let (l, r) = (from_left.merged.clone(), from_right.merged.clone());
+            let merged = self.combined(l, r, side, scope);
             let kept = if side == Side::Right {
                 from_right
             } else {
                 from_left
             };
-            let mut column = kept.column.clone();
-            column.set_nulls(nulls);
             Entry {
-                column,
-                origin: None,
+                column: self.merged_column(&merged, &kept.column, scope),
+                merged,
                 reference: matches!(side, Side::Inner | Side::Left)
                     .then(|| from_left.reference.clone())
                     .flatten(),
@@ -206,9 +184,9 @@ impl Analyzer<'_> {
     }
 }
 
-const MAX_JOINED: usize = 64;
+pub(super) const MAX_JOINED: usize = 64;
 
-fn joined(from: &[TableWithJoins]) -> usize {
+pub(super) fn joined(from: &[TableWithJoins]) -> usize {
     let factor = |factor: &TableFactor| match factor {
         TableFactor::NestedJoin {
             table_with_joins, ..
@@ -227,14 +205,14 @@ fn joined(from: &[TableWithJoins]) -> usize {
         .sum()
 }
 
-enum Shape<'a> {
+pub(super) enum Shape<'a> {
     Both,
     Merge(Side, Option<&'a [ObjectName]>),
     LeftOnly,
     RightOnly,
 }
 
-fn shape(join: &Join, dialect: SqlDialect) -> Shape<'_> {
+pub(super) fn shape(join: &Join, dialect: SqlDialect) -> Shape<'_> {
     use JoinOperator::*;
     let filters = dialect != SqlDialect::ClickHouse;
     let side = match &join.join_operator {
@@ -258,12 +236,12 @@ fn shape(join: &Join, dialect: SqlDialect) -> Shape<'_> {
 #[derive(Clone)]
 struct Entry {
     column: Column,
-    origin: Option<(String, Nullability)>,
+    merged: Merged,
     reference: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Side {
+pub(super) enum Side {
     Inner,
     Left,
     Right,
@@ -285,7 +263,7 @@ fn position(positions: &FxHashMap<String, Option<usize>>, name: &str) -> Option<
     positions.get(&name.to_ascii_lowercase()).copied().flatten()
 }
 
-fn using_names(names: &[ObjectName], dialect: SqlDialect) -> Option<Vec<String>> {
+pub(super) fn using_names(names: &[ObjectName], dialect: SqlDialect) -> Option<Vec<String>> {
     names
         .iter()
         .map(|name| Some(fold(name.0.last()?.as_ident()?, dialect)))

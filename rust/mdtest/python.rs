@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use super::parser::{Section, Unit};
 use super::{harness, sql};
@@ -52,19 +52,26 @@ pub type Lint = fn(&str, &str, &ImportStyle, Option<&Path>) -> Vec<check::Lint>;
 /// sqruff's layout of a module's queries.
 pub type Format = fn(&str, &str, &ImportStyle, Option<&Path>) -> String;
 /// The Python assertions; with `sqruff`, only those that need its linter or formatter.
-/// With `version`, the sections that set no Python version are read as that environment's
-/// Python, and those that set another one are left out.
+/// With `version`, the Python of sections that set no Python version is read as that
+/// environment's and their SQL only at `VERSION`; sections that set another one are left out.
 pub struct Python {
     pub sqruff: Option<(Lint, Format)>,
     pub version: Option<(u8, u8)>,
 }
 
+fn unpinned_version(unit: &Unit, version: (u8, u8)) -> (u8, u8) {
+    if unit.lang == "sql" {
+        VERSION
+    } else {
+        version
+    }
+}
+
 impl harness::Runner for Python {
     fn owns(&self, section: &Section, unit: &Unit, kind: &str) -> bool {
-        if self
-            .version
-            .is_some_and(|version| pinned(section).is_some_and(|pin| pin != version))
-        {
+        if self.version.is_some_and(|version| {
+            pinned(section).unwrap_or_else(|| unpinned_version(unit, version)) != version
+        }) {
             return false;
         }
         if self.sqruff.is_some() {
@@ -158,7 +165,7 @@ impl harness::Runner for Python {
                     ));
                 }
                 (
-                    md_lines[d.line - 1],
+                    md_lines.get(d.line - 1).copied().unwrap(),
                     d.rule.name().to_string(),
                     message,
                     format!(
@@ -246,7 +253,7 @@ impl<'s> Run<'s> {
             .str_setting("driver")
             .map(|driver| config::driver_types(driver, dialect))
             .unwrap_or_default();
-        let schema = schema(section, defaults)?;
+        let schema = sql::schema(section, defaults)?;
         let flag = |key: &str, default: bool| {
             section
                 .setting(key)
@@ -355,32 +362,7 @@ impl<'s> Run<'s> {
                 let stripped = rewriter::strip_source(text, &self.style()?);
                 parses(text, stripped, true)?.trim().to_string()
             }
-            "completions" => {
-                let offset = self.cursor(unit, kind)?;
-                let queries = self.queries_of(unit, text)?;
-                let found =
-                    locate::complete(&queries, offset, self.dialect, self.schema.as_deref(), 200);
-                match found {
-                    Some(found) if !found.candidates.is_empty() => {
-                        let more = found.incomplete || found.candidates.len() > COMPLETIONS_SHOWN;
-                        let mut lines: Vec<String> = found
-                            .candidates
-                            .into_iter()
-                            .take(COMPLETIONS_SHOWN)
-                            .map(|c| {
-                                let detail = c.detail.filter(|d| !d.is_empty());
-                                let detail = detail.as_deref().unwrap_or("-");
-                                format!("{} {} {detail}", c.label, candidate_kind(c.kind))
-                            })
-                            .collect();
-                        if more {
-                            lines.push("...".to_string());
-                        }
-                        lines.join("\n")
-                    }
-                    _ => "None".to_string(),
-                }
-            }
+            "completions" => self.completions(unit, text)?,
             "hover" => {
                 let offset = self.cursor(unit, kind)?;
                 let queries = self.queries_of(unit, text)?;
@@ -393,7 +375,7 @@ impl<'s> Run<'s> {
                 let sql = self.section.schema_sql();
                 let schema = self.schema.as_deref();
                 match locate::definition(&queries, offset, self.dialect, schema, sql.as_deref()) {
-                    Some(Definition::Query(range)) => format!("query {}", &text[range]),
+                    Some(Definition::Query(range)) => format!("query {}", text.get(range).unwrap()),
                     Some(Definition::Schema(range)) => self.in_schema(range),
                     None => "None".to_string(),
                 }
@@ -410,7 +392,8 @@ impl<'s> Run<'s> {
                     .highlights(self.dialect, self.schema.as_deref())
                     .into_iter()
                     .flat_map(|(range, kind)| {
-                        text[range]
+                        text.get(range)
+                            .unwrap()
                             .lines()
                             .filter(|line| !line.trim().is_empty())
                             .map(|line| format!("{} {line}", highlight_kind(kind)))
@@ -431,6 +414,32 @@ impl<'s> Run<'s> {
                 lines_or_none(&lines)
             }
             _ => return Err(format!("not a Python assertion: {kind}")),
+        })
+    }
+
+    fn completions(&self, unit: &Unit, text: &str) -> Result<String, String> {
+        let offset = self.cursor(unit, "completions")?;
+        let queries = self.queries_of(unit, text)?;
+        let found = locate::complete(&queries, offset, self.dialect, self.schema.as_deref(), 200);
+        Ok(match found {
+            Some(found) if !found.candidates.is_empty() => {
+                let more = found.incomplete || found.candidates.len() > COMPLETIONS_SHOWN;
+                let mut lines: Vec<String> = found
+                    .candidates
+                    .into_iter()
+                    .take(COMPLETIONS_SHOWN)
+                    .map(|c| {
+                        let detail = c.detail.filter(|d| !d.is_empty());
+                        let detail = detail.as_deref().unwrap_or("-");
+                        format!("{} {} {detail}", c.label, candidate_kind(c.kind))
+                    })
+                    .collect();
+                if more {
+                    lines.push("...".to_string());
+                }
+                lines.join("\n")
+            }
+            _ => "None".to_string(),
         })
     }
 
@@ -584,8 +593,8 @@ impl<'s> Run<'s> {
             let end = start + text.len();
             if range.start <= end {
                 let at = range.start - start;
-                let line = text[..at].matches('\n').count() + 1;
-                return format!("{name}:{line} {}", &text[at..range.end - start]);
+                let line = text.get(..at).unwrap().matches('\n').count() + 1;
+                return format!("{name}:{line} {}", text.get(at..range.end - start).unwrap());
             }
             start = end + 1;
         }
@@ -679,17 +688,6 @@ fn helpers(section: &Section, version: (u8, u8)) -> Option<Arc<HelperIndex>> {
         index.register(&path, &query, row.as_deref(), roots, database.as_deref());
     }
     Some(index.build())
-}
-
-fn schema(section: &Section, defaults: Vec<(String, String)>) -> Result<Option<Schema>, String> {
-    static LOADED: Mutex<BTreeMap<(PathBuf, usize), Option<Schema>>> = Mutex::new(BTreeMap::new());
-    let key = (section.path.clone(), section.line);
-    if let Some(schema) = LOADED.lock().unwrap().get(&key) {
-        return Ok(schema.clone());
-    }
-    let schema = sql::schema(section, &sql::types(section, defaults))?;
-    LOADED.lock().unwrap().insert(key, schema.clone());
-    Ok(schema)
 }
 
 fn pinned(section: &Section) -> Option<(u8, u8)> {
@@ -799,11 +797,11 @@ fn shown(tp: &Ty) -> String {
 
 fn position(text: &str, offset: usize) -> (usize, usize) {
     let offset = offset.min(text.len());
-    let before = &text[..offset];
+    let before = text.get(..offset).unwrap();
     let start = before.rfind('\n').map_or(0, |at| at + 1);
     (
         before.matches('\n').count() + 1,
-        before[start..].chars().count() + 1,
+        before.get(start..).unwrap().chars().count() + 1,
     )
 }
 
@@ -865,7 +863,12 @@ fn comments(source: &str) -> Vec<String> {
         .tokens()
         .iter()
         .filter(|token| token.kind() == TokenKind::Comment)
-        .map(|token| source[token.range()].to_string())
+        .map(|token| {
+            source
+                .get(token.range().to_std_range())
+                .unwrap()
+                .to_string()
+        })
         .collect();
     found.sort();
     found
@@ -925,14 +928,18 @@ fn signature_lines(help: &analyzer::SignatureHelp) -> String {
             if at != help.active_signature {
                 return signature.label.to_string();
             }
-            let label = match help.active_parameter.map(|p| signature.parameters[p].label) {
+            let label = match help
+                .active_parameter
+                .and_then(|p| signature.parameters.get(p))
+                .map(|p| p.label)
+            {
                 Some((start, end)) => {
                     let label = signature.label;
                     format!(
                         "{}**{}**{}",
-                        &label[..start],
-                        &label[start..end],
-                        &label[end..]
+                        label.get(..start).unwrap(),
+                        label.get(start..end).unwrap(),
+                        label.get(end..).unwrap()
                     )
                 }
                 None => signature.label.to_string(),

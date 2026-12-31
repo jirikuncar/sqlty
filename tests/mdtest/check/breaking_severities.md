@@ -9,11 +9,6 @@ rule for a reason, such as functions of an extension the schema does not declare
 `breaking` must not overrule it. Severities in the CLI output and exit code are covered
 by `tests/e2e/test_breaking_e2e.py`.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

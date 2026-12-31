@@ -18,7 +18,7 @@ r[config.nearest]
 Each checked file MUST use the nearest configuration above it. Configurations are not
 merged with parent directories unless `extend` names one, applied underneath.
 Relative paths start from the directory of the file that holds them.
-Verified by: rust/crates/sqlty-project/tests/workspace.rs, tests/test_config.py
+Verified by: rust/crates/sqlty-project/tests/workspace.rs, rust/crates/sqlty-python/tests/api/project.rs
 
 r[config.nearest.modules]
 A checked file MUST NOT see the helpers, row types, fragments and driver aliases of a
@@ -41,7 +41,7 @@ path, with its relative paths from the current directory. `--isolated` MUST igno
 configuration file and cannot be combined with `--config-file`. `-c KEY=VALUE` MUST apply a
 TOML assignment on top, merging tables key by key, last value winning. Flags of the same
 name (`--dialect`, `--schema`, `--exclude`, ...) MUST win over the file.
-Verified by: rust/crates/sqlty-project/tests/flags.rs, tests/test_cli.py
+Verified by: rust/crates/sqlty-project/tests/flags.rs, rust/crates/sqlty-cli/tests/cli.rs
 
 r[config.warnings]
 A workspace MUST warn, once each, about what its own configurations and schemas could not
@@ -127,7 +127,7 @@ Walking a directory MUST skip the default excludes (`.venv`, `.git`, `node_modul
 `exclude` or its replacement, `extend-exclude`, and files `.gitignore` ignores unless
 `respect-gitignore = false`. A file named on the command line MUST be processed unless
 `--force-exclude` is given. A path that does not exist is an error.
-Verified by: rust/crates/sqlty-project/tests/disk.rs, tests/test_cli.py
+Verified by: rust/crates/sqlty-project/tests/disk.rs, rust/crates/sqlty-python/tests/api/project_walk.rs, rust/crates/sqlty-cli/tests/cli.rs
 
 r[config.python-environment]
 The Python environment MUST be found from `--python`, then the `python` key, `VIRTUAL_ENV`,

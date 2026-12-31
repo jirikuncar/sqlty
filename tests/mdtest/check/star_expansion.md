@@ -32,12 +32,6 @@ b = SQL[tuple[int]]("--sql\nWITH r AS (SELECT * FROM users) SELECT id::INTEGER F
 
 ## With a schema
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

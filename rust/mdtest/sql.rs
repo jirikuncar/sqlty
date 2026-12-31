@@ -1,3 +1,7 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
 use super::parser::{Section, Unit};
 use sqlty_sql::analyzer::{self, Databases, Nullability, Schema, TypeOverrides};
 use sqlty_sql::json::{JsonShape, JsonValue};
@@ -165,8 +169,21 @@ pub fn types(section: &Section, defaults: Vec<(String, String)>) -> Vec<(String,
     types
 }
 
-/// The section's schema with `types` and its other `databases`, as the Python runner loads it.
-pub fn schema(section: &Section, types: &[(String, String)]) -> Result<Option<Schema>, String> {
+pub fn schema(
+    section: &Section,
+    defaults: Vec<(String, String)>,
+) -> Result<Option<Schema>, String> {
+    static LOADED: Mutex<BTreeMap<(PathBuf, usize), Option<Schema>>> = Mutex::new(BTreeMap::new());
+    let key = (section.path.clone(), section.line);
+    if let Some(schema) = LOADED.lock().unwrap().get(&key) {
+        return Ok(schema.clone());
+    }
+    let schema = load(section, &types(section, defaults))?;
+    LOADED.lock().unwrap().insert(key, schema.clone());
+    Ok(schema)
+}
+
+fn load(section: &Section, types: &[(String, String)]) -> Result<Option<Schema>, String> {
     let dialect = dialect(section.str_setting("dialect").unwrap_or("postgres"));
     let sql = section.schema_sql();
     let databases = section.setting("databases").and_then(toml::Value::as_table);

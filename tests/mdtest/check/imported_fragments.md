@@ -6,9 +6,6 @@ module ([query variants](query_variants.md)). A variant chosen there names the l
 module.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 dynamic-query = "warn"
 ```

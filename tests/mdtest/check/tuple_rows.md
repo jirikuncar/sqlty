@@ -10,11 +10,6 @@ there.
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Each driver
 
 ```python

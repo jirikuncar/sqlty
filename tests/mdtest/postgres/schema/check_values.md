@@ -3,12 +3,6 @@
 A `CHECK` that lists the values of a text column makes its type a `Literal`; one the
 loader cannot read leaves `str`.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## IN limits the values
 
 `schema.sql`:

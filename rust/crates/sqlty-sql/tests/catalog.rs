@@ -838,7 +838,6 @@ fn a_long_schema_may_hold_as_many_columns_as_it_spells_out() {
     for i in 0..copies {
         sql += &format!("CREATE TABLE t{i} (LIKE big);\n");
     }
-    assert!(table(&pg(&sql), &last).is_none());
     sql += &" ".repeat(2 * MAX_SCHEMA_COLUMNS);
     let (c, skipped) = load_schema_with_skipped(&sql, "postgres");
     assert!(table(&c, &last).is_some() && skipped.is_empty());

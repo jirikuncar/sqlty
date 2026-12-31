@@ -4,12 +4,6 @@ psycopg sends a `str` as text of unknown type, and PostgreSQL reads it with the 
 function of the parameter's type. A `str` literal, or a name bound once to one, is checked
 as the server reads it, so text it rejects is reported before the query runs.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -190,7 +184,6 @@ async def save(conn: asyncpg.Connection) -> None:
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

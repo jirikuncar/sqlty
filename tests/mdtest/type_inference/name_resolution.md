@@ -4,11 +4,6 @@
 
 A table the schema defines always resolves, whatever its name starts with.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -16,11 +11,6 @@ CREATE TABLE pg_orders (id INT, total INT);
 ```
 
 ### postgres
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```sql
 SELECT id, total FROM pg_orders
@@ -55,11 +45,6 @@ SELECT id, total FROM pg_orders
 
 A subquery reads the columns of the query around it, so they are typed. This
 holds with no lint rule enabled.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

@@ -87,11 +87,6 @@ m = SQL[Flat[int]]("--sql\nSELECT 'x'::TEXT AS id")
 An alias is resolved once, however often it is named. In a recursive alias, a reference to
 itself inside `list[...]` or `dict[...]` is `Any`. A plain class as a tuple item is unknown.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```python
 from typing import NamedTuple
 
@@ -163,11 +158,6 @@ g = SQL[Mail]("--sql\nSELECT 1::INTEGER AS id")
 ```
 
 ## Aliases passed to a helper
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```python
 from typing import Annotated

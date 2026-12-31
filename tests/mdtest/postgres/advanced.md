@@ -2,12 +2,6 @@
 
 Window functions, set operations and a CTE keep the nullability of the columns that flow through them.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -135,12 +129,6 @@ operand's type, and `OVERLAY` is text.
 
 ```sql
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, nick TEXT, tags TEXT[]);
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ```sql

@@ -15,6 +15,7 @@ use sqlparser::tokenizer::Span;
 use super::ast::{conjuncts, equal_sides, strip};
 use super::context::Analyzer;
 use super::entities::Side;
+use super::facts::shown;
 use super::fanout::{inner_ons, join_conditions};
 use super::null_proof::rejecting_null;
 use super::outer_ons::{OuterOns, Reach};
@@ -595,7 +596,12 @@ impl<'s> Analyzer<'s> {
                     .flat_map(|&j| {
                         let m = partial[j];
                         m.columns.iter().map(move |(at, other, _)| {
-                            format!("{} = {}.{}", m.fk.columns[*at], other.reference, other.name)
+                            format!(
+                                "{} = {}.{}",
+                                m.fk.columns[*at],
+                                shown(&other.reference),
+                                other.name
+                            )
                         })
                     })
                     .collect();
@@ -625,7 +631,7 @@ impl<'s> Analyzer<'s> {
                     list(&m.fk.columns),
                     short(&m.fk.table),
                     list(&m.fk.referred),
-                    m.columns[0].1.reference,
+                    shown(&m.columns[0].1.reference),
                     compared.join(", ")
                 ),
             );
@@ -639,7 +645,7 @@ impl<'s> Analyzer<'s> {
         let compared: Vec<String> = m
             .columns
             .iter()
-            .map(|(_, other, _)| format!("{}.{}", other.reference, other.name))
+            .map(|(_, other, _)| format!("{}.{}", shown(&other.reference), other.name))
             .collect();
         let _at = self.diag.at(m.span);
         self.diag.record(

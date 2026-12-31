@@ -1,10 +1,5 @@
 # Nullability: set operations (PostgreSQL)
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

@@ -5,7 +5,6 @@ as its own classes, and a multirange as a list of ranges.
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 driver = "asyncpg"
 ```
 
@@ -116,7 +115,6 @@ r = SQL[Bounds]("--sql\nSELECT int4range(1, 2) AS a")
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 driver = "asyncpg"
 
 [tool.sqlty.types]
@@ -132,9 +130,6 @@ SELECT doc, meta FROM shapes
 ## A column typed by name as the default keeps it
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.types]
 NUMERIC = "float"
 "prices.amount" = "decimal.Decimal"

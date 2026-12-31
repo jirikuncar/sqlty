@@ -8,7 +8,6 @@ type or a column.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 DATE = "datetime.date"
@@ -58,7 +57,6 @@ own overrides; any other type is used as written.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 ARRAY = "list"
@@ -88,7 +86,6 @@ Any other type for `ARRAY` is used as written, whatever the elements.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 ARRAY = "str"
@@ -113,7 +110,6 @@ A key with a dot is `table.column`.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 "events.duration" = "datetime.timedelta"
@@ -147,10 +143,6 @@ entry wins, then the nearest one; a cycle and a foreign key to a column without 
 nothing.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 "customers.id" = "app.ids.CustomerId"
 "regions.code" = "app.ids.RegionCode"
@@ -218,10 +210,6 @@ that references another table's, such as `employees.id`, keeps its type to itsel
 without a foreign key takes the same type through an entry of its own.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 "orders.customer_id" = "app.ids.CustomerId"
 "events.customer_ref" = "app.ids.CustomerId"
@@ -305,10 +293,6 @@ SELECT p.id, b.employee_id FROM persons p, badges b
 ## A CHECK constraint no longer narrows
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.types]
 "orders.status" = "app.Status"
 ```
@@ -332,7 +316,6 @@ SELECT status FROM orders
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 DATE = "datetime.date"
@@ -359,9 +342,6 @@ An expression takes the type set for its SQL type, as a column does. An array ex
 takes `ARRAY`'s type, or is a list of its elements' type.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.types]
 NUMERIC = "float"
 ```
@@ -386,7 +366,6 @@ Any `ARRAY` type but `list` is used as written; without one, an array is the tex
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 ARRAY = "bytes"
@@ -409,7 +388,6 @@ SELECT coalesce(d, d) AS d FROM t
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 
 [tool.sqlty.types]
 DATE = "datetime.date"

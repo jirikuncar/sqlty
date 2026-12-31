@@ -19,12 +19,6 @@ CREATE TABLE orders (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Helper with an annotated query parameter
 
 A scalar row type takes one column, a tuple one per item. A function that returns `void`, such as

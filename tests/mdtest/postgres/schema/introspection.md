@@ -4,11 +4,6 @@ Typical queries over `pg_catalog` and `information_schema` get the PostgreSQL
 column types: `oid` is `int`; `name`, `"char"`, `reg*`, `xid` and the vector types are `str`, as psycopg loads them. A column the catalog
 declares `NOT NULL` is not optional.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Catalog queries
 
 ```sql
@@ -30,12 +25,12 @@ SELECT conname, contype, conrelid, confrelid, conkey, confkey, conbin FROM pg_co
 SELECT tc.constraint_name, tc.constraint_type, kcu.column_name, kcu.position_in_unique_constraint
 FROM information_schema.table_constraints tc
 JOIN information_schema.key_column_usage kcu USING (constraint_name)
--- inferred: tuple[str | None, str | None, str | None, int | None]
+-- inferred: tuple[str, str | None, str | None, int | None]
 
 SELECT tc.constraint_name, ccu.table_name, ccu.column_name
 FROM information_schema.table_constraints tc
 JOIN information_schema.constraint_column_usage ccu USING (constraint_name)
--- inferred: tuple[str | None, str | None, str | None]
+-- inferred: tuple[str, str | None, str | None]
 
 -- Columns, functions and dependencies
 SELECT a.attname, a.atttypid, a.attnotnull, a.attidentity, d.adbin
@@ -101,11 +96,6 @@ SELECT relkind, relfrozenxid, relacl, relpartbound FROM pg_class
 
 ## Shared catalogs
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```sql
 SELECT dbid, classid, objid, objsubid, refclassid, refobjid, deptype FROM pg_catalog.pg_shdepend
 -- inferred: tuple[int, int, int, int, int, int, str]
@@ -118,10 +108,6 @@ FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid
 ## Typos and unmodelled relations
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unknown-column = "error"
 unsupported-syntax = "error"

@@ -15,12 +15,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Annotations that are unknown stay silent
 
 With `from __future__ import annotations`:

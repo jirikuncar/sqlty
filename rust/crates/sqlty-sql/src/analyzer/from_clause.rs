@@ -1,6 +1,7 @@
 use std::cell::LazyCell;
 use std::collections::HashSet;
 use std::iter::Peekable;
+use std::rc::Rc;
 
 use sqlparser::ast::{
     DataType, Expr, JsonTableColumn, Spanned, TableFactor, TableWithJoins, Value,
@@ -12,12 +13,13 @@ use crate::column::{any_nullable, Column, Nullability, Nulls};
 
 use super::aliases::Renamed;
 use super::context::Analyzer;
-use super::facts::Facts;
+use super::facts::{Facts, Shadow};
 use super::fanout::inner_ons;
+use super::merged_star::{joined as joined_relations, MAX_JOINED};
 use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::narrowing::inner_conditions;
 use super::sources::{
-    derived_table, merged_columns, opaque_source, relation_name, relations, table_source,
+    any_merging_join, derived_table, opaque_source, relation_name, relations, table_source,
     written_at, Renames, Scope, Source,
 };
 use super::table_functions::table_args;
@@ -45,15 +47,42 @@ fn kept_ons(from: &[TableWithJoins]) -> Conditions<'_> {
 
 impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
+        if self.outer.is_empty() && self.facts == Facts::default() {
+            return self.scope_within(from, self);
+        }
+        let shadow = Shadow::of(from);
+        let mut inner = self.clone();
+        if self
+            .outer
+            .iter()
+            .any(|source| shadow.hides(&source.reference))
+        {
+            inner.outer = Rc::new(self.outer.hidden(&shadow));
+        }
+        inner.merged = self.merged.hidden(&shadow);
+        inner.facts.hide(&shadow);
+        inner.scope_within(from, self)
+    }
+
+    fn scope_within(
+        &self,
+        from: &[TableWithJoins],
+        beside: &Analyzer<'a>,
+    ) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
-        analyzer.merged = merged_columns(from, analyzer.dialect).into();
+        analyzer.merged = self.merges(&[], &Scope::new());
+        let merging = any_merging_join(from);
+        let merged_early = merging && joined_relations(from) <= MAX_JOINED;
         let mut scope = Scope::new();
         let ons = LazyCell::new(|| inner_ons(from));
         let mut before = None;
         let (mut read, mut joined) = (0, analyzer.enclosing.clone());
         for (index, factor) in relations(from).enumerate() {
             let misspelled = analyzer.check_table_function(factor);
+            if merged_early && analyzer.reads_siblings(factor) {
+                analyzer.merged = self.merges(from, &scope);
+            }
             let facts = analyzer.facts_before(factor, (from, index), &scope, &mut before);
             if let Some(defined) = analyzer.defined_columns(factor) {
                 scope.push(analyzer.arguments_source(factor, defined, &scope, &facts));
@@ -148,7 +177,7 @@ impl<'a> Analyzer<'a> {
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    let source = Source::named(reference, table.into_owned());
+                    let source = analyzer.virtual_source(reference, table.into_owned());
                     scope.push(source.renamed(renames).at(written_at(factor)));
                 }
                 TableFactor::Derived {
@@ -161,6 +190,10 @@ impl<'a> Analyzer<'a> {
                     if *lateral || !analyzer.dialect.checks_names() {
                         inner.outer = analyzer.outer_of(subquery, &scope);
                         inner.facts = facts;
+                    } else {
+                        inner.outer = Rc::clone(&beside.outer);
+                        inner.merged = beside.merges(&[], &Scope::new());
+                        inner.facts = beside.facts.clone();
                     }
                     let before: Vec<&Expr> = ons
                         .get(read..)
@@ -189,11 +222,12 @@ impl<'a> Analyzer<'a> {
                     analyzer.virtuals.set_key(&table, key);
                     analyzer.virtuals.set_single(&table, single);
                     analyzer.virtuals.set_carried(&table, carried);
-                    let reference = alias
-                        .as_ref()
-                        .map(|alias| alias.name.value.to_lowercase())
-                        .unwrap_or_default();
-                    scope.push(Source::named(reference, table).at(written_at(factor)));
+                    let reference = relation_name(factor).unwrap_or_default();
+                    scope.push(
+                        analyzer
+                            .virtual_source(reference, table)
+                            .at(written_at(factor)),
+                    );
                 }
                 other if misspelled => {
                     let reference = relation_name(other).unwrap_or_default();
@@ -226,6 +260,7 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
+        analyzer.merged = self.merges(from, &scope);
         Ok((analyzer, scope))
     }
 
@@ -236,12 +271,7 @@ impl<'a> Analyzer<'a> {
         scope: &Scope,
         before: &mut Option<(Facts, Conditions<'f>)>,
     ) -> Facts {
-        let reads_siblings = match factor {
-            TableFactor::Table { args: None, .. } => false,
-            TableFactor::Derived { lateral, .. } => *lateral || !self.dialect.checks_names(),
-            _ => true,
-        };
-        if !reads_siblings {
+        if !self.reads_siblings(factor) {
             return Facts::default();
         }
         let (facts, conditions) =
@@ -249,16 +279,41 @@ impl<'a> Analyzer<'a> {
         while let Some((_, on)) = conditions.next_if(|(at, _)| *at <= index) {
             *facts = std::mem::take(facts).and(self.learn(on, true, scope));
         }
-        facts.clone()
+        self.with_using(facts.clone())
     }
 
-    fn joined_facts(&self, from: &[TableWithJoins]) -> Facts {
-        let names: HashSet<String> = relations(from).filter_map(relation_name).collect();
+    pub(super) fn with_using(&self, facts: Facts) -> Facts {
+        let mut facts = facts.and(self.using_facts());
+        if self.merged.proves_shared_names() && !facts.natural.contains(&self.merged) {
+            Rc::make_mut(&mut facts.natural).push(Rc::clone(&self.merged));
+        }
+        facts
+    }
+
+    fn reads_siblings(&self, factor: &TableFactor) -> bool {
+        match factor {
+            TableFactor::Table { args: None, .. } => false,
+            TableFactor::Derived { lateral, .. } => *lateral || !self.dialect.checks_names(),
+            _ => true,
+        }
+    }
+
+    pub(super) fn matched_facts(
+        &self,
+        facts: Facts,
+        from: &[TableWithJoins],
+        scope: &Scope,
+    ) -> Facts {
+        let joined = self.with_using(facts);
+        inner_conditions(from)
+            .into_iter()
+            .fold(joined, |facts, on| facts.and(self.learn(on, true, scope)))
+    }
+
+    pub(super) fn joined_facts(&self, from: &[TableWithJoins]) -> Facts {
         let mut facts = self.facts.clone();
-        facts.without(|reference| names.contains(reference));
-        let (extended, matched) = self.outer_joins(from);
-        facts.join(extended);
-        facts.join_matched(matched);
+        facts.forget_exprs();
+        facts.join_all(self.outer_joins(from));
         facts
     }
 
@@ -287,7 +342,15 @@ impl<'a> Analyzer<'a> {
         let reference = relation_name(factor).unwrap_or_default();
         let table = format!("({reference})");
         self.virtuals.insert(table.clone(), columns);
-        Source::named(reference, table).at(written_at(factor))
+        self.virtual_source(reference, table).at(written_at(factor))
+    }
+
+    fn virtual_source(&self, reference: String, table: String) -> Source {
+        let rows = self.virtuals.rows(&table);
+        Source {
+            rows,
+            ..Source::named(reference, table)
+        }
     }
 
     fn json_table_columns(

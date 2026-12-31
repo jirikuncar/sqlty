@@ -14,7 +14,6 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT);
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 
 [[tool.sqlty.functions]]
 import-path = "pkg.db.fetch_all"

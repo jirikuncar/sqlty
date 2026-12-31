@@ -3,9 +3,6 @@
 ## With a tenancy
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.tenancy]
 table = "public.orgs"
 exclude = ["audit_log.org_id"]

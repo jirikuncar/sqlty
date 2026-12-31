@@ -9,7 +9,6 @@ A parameter takes the type of the column or operand it meets, whatever its spell
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -63,7 +62,6 @@ SELECT id FROM users WHERE ? = ?
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

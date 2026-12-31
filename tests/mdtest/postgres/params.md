@@ -3,12 +3,6 @@
 A placeholder has no type of its own: it takes one from its context. `%s`,
 `%(name)s` (psycopg) and `$1` (asyncpg) are read alike.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

@@ -3,11 +3,6 @@
 A row type imported from another checked module is checked like one defined in
 the file. The module is read from its source, never imported.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 `pkg/models.py`:
 
 ```python

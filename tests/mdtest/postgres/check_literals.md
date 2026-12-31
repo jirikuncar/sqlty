@@ -7,12 +7,6 @@ So is a column of a domain with such a `CHECK (VALUE IN (...))`.
 The SQL type stays the column's own. A `CHECK` that is not a plain list of constants
 gives no values, and neither does a list of more than 32.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Column CHECK
 
 `schema.sql`:
@@ -384,7 +378,6 @@ still forgets the table's non-null groups.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

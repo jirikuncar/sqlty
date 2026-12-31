@@ -3,11 +3,6 @@
 `unmatched-literal` reports a `WHERE` term that compares a column of known values with
 constants it never holds.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -96,6 +91,23 @@ from sqlty import SQL
 
 # error:
 a = SQL[tuple[int]]("-- sql\nSELECT id FROM orders WHERE status = 'PAID'")
+```
+
+## A merged column holds the values of both sides
+
+`schema.sql`:
+
+```sql
+CREATE TABLE sent (status TEXT NOT NULL CHECK (status IN ('open', 'sent')));
+CREATE TABLE paid (status TEXT NOT NULL CHECK (status IN ('open', 'paid')));
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[str]]("--sql\nSELECT status FROM sent FULL JOIN paid USING (status) WHERE status = 'paid'")
+# error: [unmatched-literal]
+b = SQL[tuple[str]]("--sql\nSELECT sent.status FROM sent JOIN paid USING (status) WHERE sent.status = 'paid'")
 ```
 
 ## Removing a value breaks the code that filters on it

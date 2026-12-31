@@ -5,11 +5,6 @@ shape (see `tests/mdtest/postgres/json_shapes.md`). `json-shape-mismatch` checks
 the annotation of the row field that receives it: nested TypedDicts, `list[...]` and
 `dict[str, ...]`.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
