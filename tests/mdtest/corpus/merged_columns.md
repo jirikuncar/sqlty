@@ -162,11 +162,35 @@ SELECT (SELECT max(a.k) FROM (SELECT owner_id AS k FROM pet) a) AS top FROM (SEL
 UPDATE person SET nickname = 'x' FROM (SELECT owner_id AS k FROM pet) a FULL JOIN (SELECT owner_id AS k FROM pet) b USING (k) WHERE k IS NOT NULL RETURNING k
 -- columns: k: int (INT)
 
+SELECT tag FROM pet GROUP BY ROLLUP (tag) HAVING tag IS NOT NULL
+-- columns: tag: str (TEXT)
+
+SELECT id AS v FROM person GROUP BY ROLLUP (1)
+-- columns: v: int | None (INT)
+
+SELECT id AS v FROM person GROUP BY ROLLUP (v)
+-- columns: v: int | None (INT)
+
+SELECT lower(tag) AS v FROM pet GROUP BY ROLLUP (lower(tag))
+-- columns: v: str | None (TEXT)
+
+SELECT lower(tag) AS v FROM pet GROUP BY ROLLUP (lower(tag)) HAVING lower(tag) IS NOT NULL
+-- columns: v: str (TEXT)
+
+SELECT id FROM person a LEFT JOIN (SELECT id FROM pet) b USING (id) GROUP BY ROLLUP (id)
+-- columns: id: int | None (INT)
+
+SELECT id FROM person LEFT JOIN visit USING (id) GROUP BY id, ROLLUP (person.id)
+-- columns: id: int (BIGINT)
+
+SELECT (SELECT id FROM (SELECT 1 AS w) person) AS v FROM person LEFT JOIN visit USING (id) GROUP BY id, ROLLUP (person.id)
+-- columns: v: int | None (BIGINT)
+
 SELECT id FROM person GROUP BY GROUPING SETS (ROLLUP (id), nickname)
--- columns: id: int | None (BIGINT)
+-- columns: id: int | None (INT)
 
 SELECT id FROM person GROUP BY GROUPING SETS (CUBE ((id, nickname)), nickname)
--- columns: id: int | None (BIGINT)
+-- columns: id: int | None (INT)
 ```
 
 ## DuckDB compares rows as values
