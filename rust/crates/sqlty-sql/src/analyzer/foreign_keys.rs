@@ -645,7 +645,7 @@ impl<'s> Analyzer<'s> {
         let compared: Vec<String> = m
             .columns
             .iter()
-            .map(|(_, other, _)| format!("{}.{}", other.reference, other.name))
+            .map(|(_, other, _)| format!("{}.{}", shown(&other.reference), other.name))
             .collect();
         let _at = self.diag.at(m.span);
         self.diag.record(
