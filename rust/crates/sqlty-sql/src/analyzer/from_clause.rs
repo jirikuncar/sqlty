@@ -155,7 +155,7 @@ impl<'a> Analyzer<'a> {
                         || object_name(name),
                         |alias| alias.name.value.to_lowercase(),
                     );
-                    let source = Source::named(reference, table.into_owned());
+                    let source = analyzer.virtual_source(reference, table.into_owned());
                     scope.push(source.renamed(renames).at(written_at(factor)));
                 }
                 TableFactor::Derived {
@@ -196,11 +196,12 @@ impl<'a> Analyzer<'a> {
                     analyzer.virtuals.set_key(&table, key);
                     analyzer.virtuals.set_single(&table, single);
                     analyzer.virtuals.set_carried(&table, carried);
-                    let reference = alias
-                        .as_ref()
-                        .map(|alias| alias.name.value.to_lowercase())
-                        .unwrap_or_default();
-                    scope.push(Source::named(reference, table).at(written_at(factor)));
+                    let reference = relation_name(factor).unwrap_or_default();
+                    scope.push(
+                        analyzer
+                            .virtual_source(reference, table)
+                            .at(written_at(factor)),
+                    );
                 }
                 other if misspelled => {
                     let reference = relation_name(other).unwrap_or_default();
@@ -316,7 +317,15 @@ impl<'a> Analyzer<'a> {
         let reference = relation_name(factor).unwrap_or_default();
         let table = format!("({reference})");
         self.virtuals.insert(table.clone(), columns);
-        Source::named(reference, table).at(written_at(factor))
+        self.virtual_source(reference, table).at(written_at(factor))
+    }
+
+    fn virtual_source(&self, reference: String, table: String) -> Source {
+        let rows = self.virtuals.rows(&table);
+        Source {
+            rows,
+            ..Source::named(reference, table)
+        }
     }
 
     fn json_table_columns(

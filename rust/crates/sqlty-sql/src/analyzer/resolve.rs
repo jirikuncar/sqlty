@@ -15,6 +15,7 @@ use crate::signatures::{set_returning, signatures};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::facts::AnyOf;
 use super::merged::{Key, Merged};
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
@@ -238,7 +239,19 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn find_column(&self, table: &str, column: &str) -> Option<ColumnRef<'_, 'a>> {
+    fn find_column<'r>(
+        &'r self,
+        source: &'r Source,
+        table: &str,
+        column: &str,
+    ) -> Option<ColumnRef<'r, 'a>> {
+        if let Some(rows) = &source.rows {
+            let column = rows.find(column, |name| self.same_column(name, column))?;
+            return Some(ColumnRef::Virtual {
+                column,
+                local: true,
+            });
+        }
         if let Some(found) = self.virtual_column(table, column) {
             return found.map(|column| ColumnRef::Virtual {
                 column,
@@ -409,9 +422,19 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn merges_both_sides(&self, expr: &Expr, scope: &Scope) -> bool {
-        (self.find_reference(expr, scope))
-            .and_then(|resolved| resolved.merged)
-            .is_some_and(|(_, merged)| merged.keys.len() > 1)
+        self.both_sides(expr, scope).is_some()
+    }
+
+    pub(super) fn both_sides(&self, expr: &Expr, scope: &Scope) -> Option<AnyOf> {
+        let (sources, merged) = self.find_reference(expr, scope)?.merged?;
+        (merged.keys.len() > 1).then(|| {
+            let mut keys: AnyOf = (merged.keys.iter())
+                .filter_map(|key| self.key(key, sources))
+                .map(|key| (key.reference.into_owned(), key.column.into_owned()))
+                .collect();
+            keys.sort_unstable();
+            keys
+        })
     }
 
     pub(super) fn source_column<'r>(
@@ -425,7 +448,7 @@ impl<'a> Analyzer<'a> {
             Some(Named::From(original)) => Some(original),
             Some(Named::Replaced) => return None,
         };
-        let found = self.find_column(table, original.unwrap_or(column))?;
+        let found = self.find_column(source, table, original.unwrap_or(column))?;
         Some((table, original, found))
     }
 

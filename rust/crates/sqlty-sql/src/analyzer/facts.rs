@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -12,6 +12,8 @@ use crate::values::Value;
 pub(super) type Matched = (String, Vec<(String, String)>);
 
 type Columns = FxHashMap<String, FxHashSet<String>>;
+
+pub(super) type AnyOf = Vec<(String, String)>;
 
 type ByColumn<T> = FxHashMap<String, FxHashMap<String, T>>;
 
@@ -35,6 +37,7 @@ pub(super) struct Facts {
     full: Rc<Vec<[Vec<String>; 2]>>,
     pub(super) natural: Rc<Vec<Rc<Merges>>>,
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
+    any_non_null: Rc<BTreeSet<AnyOf>>,
     pub(super) grouped: bool,
     pub(super) one_group: bool,
     pub(super) given_rows: bool,
@@ -130,6 +133,13 @@ impl Facts {
         has(&self.rolled_up, reference, column)
     }
 
+    pub(super) fn one_is_non_null(&self, keys: &[(&str, &str)]) -> bool {
+        self.any_non_null.iter().any(|any| {
+            any.iter()
+                .all(|(r, c)| keys.contains(&(r, c)) && !self.is_rolled_up(r, c))
+        })
+    }
+
     pub(super) fn is_null(&self, reference: &str, column: &str) -> bool {
         has(&self.null, reference, column)
     }
@@ -159,6 +169,20 @@ impl Facts {
             .entry(reference)
             .or_default()
             .insert(column);
+    }
+
+    pub(super) fn grouped_by_sets(mut self, kept: Learned) -> Self {
+        let rolled_up = Rc::make_mut(&mut self.rolled_up);
+        for (reference, column) in kept.any.into_iter().flatten().chain(kept.columns) {
+            if let Some(columns) = rolled_up.get_mut(&reference) {
+                columns.remove(&column);
+            }
+        }
+        for case in Rc::make_mut(&mut self.cases) {
+            case.exprs.clear();
+        }
+        self.non_null_exprs = Rc::new(kept.exprs);
+        self
     }
 
     pub(super) fn contradicts(&self) -> bool {
@@ -219,6 +243,10 @@ impl Facts {
         forget(&mut self.rolled_up, &shadowed);
         forget(&mut self.values, &shadowed);
         forget(&mut self.null, &shadowed);
+        if self.any_non_null.iter().flatten().any(|(r, _)| shadowed(r)) {
+            Rc::make_mut(&mut self.any_non_null)
+                .retain(|any| !any.iter().any(|(r, _)| shadowed(r)));
+        }
         self.non_null_exprs = Rc::default();
         self.rolled_up_exprs = Rc::default();
         self.cases = Rc::default();
@@ -238,6 +266,7 @@ pub(super) struct Learned {
     pub(super) columns: FxHashSet<(String, String)>,
     pub(super) present: FxHashSet<String>,
     pub(super) exprs: FxHashSet<ExprKey>,
+    pub(super) any: BTreeSet<AnyOf>,
     pub(super) values: Values,
     pub(super) null: FxHashSet<(String, String)>,
 }
@@ -325,6 +354,8 @@ impl Learned {
                 }
             }
         }
+        self.any
+            .retain(|any| !any.iter().any(|pair| columns.contains(pair)));
         self.exprs.clear();
         self
     }
@@ -346,6 +377,7 @@ impl Learned {
         extend_set(&mut self.columns, other.columns);
         extend_set(&mut self.present, other.present);
         extend_set(&mut self.exprs, other.exprs);
+        self.any.extend(other.any);
         extend_set(&mut self.null, other.null);
         restrict_all(&mut self.values, other.values);
         self
@@ -368,6 +400,9 @@ impl Learned {
                 .exprs
                 .into_iter()
                 .filter(|expr| other.exprs.contains(expr))
+                .collect(),
+            any: (self.any.into_iter())
+                .filter(|any| other.any.contains(any))
                 .collect(),
             null: self
                 .null
@@ -442,6 +477,13 @@ impl Facts {
             .collect();
         if !exprs.is_empty() {
             Rc::make_mut(&mut self.non_null_exprs).extend(exprs);
+        }
+        if learned
+            .any
+            .iter()
+            .any(|any| !self.any_non_null.contains(any))
+        {
+            Rc::make_mut(&mut self.any_non_null).extend(learned.any);
         }
         if !learned.values.is_empty() {
             restrict_all(Rc::make_mut(&mut self.values), learned.values);

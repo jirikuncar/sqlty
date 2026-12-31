@@ -11,6 +11,7 @@ use sqlparser::tokenizer::Span;
 
 use crate::catalog::fold;
 
+use super::context::Rows;
 use super::dialect::SqlDialect;
 use super::names::{alias_name, object_name, table_key};
 
@@ -20,6 +21,7 @@ pub(super) struct Source {
     pub(super) table: Table,
     pub(super) span: Span,
     pub(super) renames: Option<Rc<Renames>>,
+    pub(super) rows: Option<Rows>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +56,7 @@ impl Source {
             table: Table::Named(key),
             span: Span::empty(),
             renames: None,
+            rows: None,
         }
     }
 
@@ -283,6 +286,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
         table: Table::Opaque(description),
         span: written_at(factor),
         renames: None,
+        rows: None,
     }
 }
 

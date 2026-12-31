@@ -863,6 +863,7 @@ fn other_sources() -> Source {
         table: Table::ExtraSources,
         span: Span::empty(),
         renames: None,
+        rows: None,
     }
 }
 

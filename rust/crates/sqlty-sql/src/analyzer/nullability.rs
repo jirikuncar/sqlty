@@ -14,6 +14,7 @@ use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::facts::{merge, Facts, Joins, Learned};
 use super::functions::{arg_list, function_name, positional_args};
+use super::grouping::has_aggregate;
 use super::hashing::ExprKey;
 use super::inference::{
     binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
@@ -458,7 +459,8 @@ impl<'a> Analyzer<'a> {
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
         facts.given_rows = facts.one_group && self.rows_are_given(select);
-        for expr in rolled_up(select) {
+        let sets = rolled_up(select);
+        for expr in &sets {
             let Some(resolved) = self.resolve_reference(expr, scope) else {
                 Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
                 continue;
@@ -473,7 +475,14 @@ impl<'a> Analyzer<'a> {
                 resolved.column.into_owned(),
             );
         }
-        self.narrow_select(select, scope, &facts)
+        let facts = self.narrow_select(select, scope, &facts);
+        if sets.is_empty() {
+            return facts;
+        }
+        let kept = (select.having.iter().flat_map(conjuncts)).filter(|term| !has_aggregate(term));
+        facts.grouped_by_sets(kept.fold(Learned::default(), |learned, term| {
+            learned.union(self.learn(term, true, scope))
+        }))
     }
 
     pub(super) fn column_key(&self, name: &str) -> String {

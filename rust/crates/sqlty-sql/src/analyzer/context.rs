@@ -160,6 +160,13 @@ impl Virtuals {
         self.tables.get(table).map(|columns| &**columns)
     }
 
+    pub(super) fn rows(&self, table: &str) -> Option<Rows> {
+        Some(Rows {
+            columns: Rc::clone(self.tables.get(table)?),
+            names: self.names.get(table).cloned(),
+        })
+    }
+
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         self.tables
             .keys()
@@ -259,8 +266,32 @@ fn mark(marked: &mut Rc<HashSet<String>>, table: &str, holds: bool) {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct Rows {
+    columns: Rc<[Column]>,
+    names: Option<Rc<NameIndex>>,
+}
+
+impl Rows {
+    pub(super) fn find(&self, column: &str, same: impl Fn(&str) -> bool) -> Option<&Column> {
+        match &self.names {
+            Some(index) => index.find(&self.columns, column, same),
+            None => self.columns.iter().find(|col| same(&col.name)),
+        }
+    }
+}
+
+impl PartialEq for Rows {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.columns, &other.columns) || self.columns == other.columns
+    }
+}
+
+impl Eq for Rows {}
+
 const INDEXED_WIDTH: usize = 64;
 
+#[derive(Debug)]
 pub(super) struct NameIndex(HashMap<String, Vec<u32>>);
 
 impl NameIndex {

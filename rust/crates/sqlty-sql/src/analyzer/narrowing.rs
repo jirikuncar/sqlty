@@ -6,6 +6,7 @@ use sqlparser::ast::{
     Select, SelectItem, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
 };
 
+use super::ast::{row_items, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::facts::{merge, restrict, restricted, ColumnValues, Facts, Learned};
@@ -510,6 +511,9 @@ impl<'a> Analyzer<'a> {
             .map(crate::values::constant)
             .collect::<Option<Vec<_>>>()?;
         let resolved = self.resolve_reference(column, scope)?;
+        if (resolved.merged.as_ref()).is_some_and(|(_, merged)| merged.typed.is_some()) {
+            return None;
+        }
         let typed = resolved.found.typed(self.dialect);
         if typed
             .sql()
@@ -582,6 +586,9 @@ impl<'a> Analyzer<'a> {
                 .collect(),
             present: learned.present.into_iter().filter(|r| outer(r)).collect(),
             exprs: FxHashSet::default(),
+            any: (learned.any.into_iter())
+                .filter(|any| any.iter().all(|(r, _)| outer(r)))
+                .collect(),
             values: learned
                 .values
                 .into_iter()
@@ -620,8 +627,11 @@ impl<'a> Analyzer<'a> {
             }
             Expr::UnaryOp { expr: inner, .. } => return self.proven(inner, scope),
             Expr::Value(_) => return learned,
-            Expr::Identifier(_) if self.merges_both_sides(expr, scope) => {}
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
+                if let Some(any) = self.both_sides(expr, scope) {
+                    learned.any.insert(any);
+                    return learned;
+                }
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
                     learned.present.insert(reference.clone());
                     learned.columns.insert((reference, column));
@@ -705,14 +715,10 @@ impl<'a> Analyzer<'a> {
             self.dialect,
             SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
         );
-        match expr {
-            _ if !by_field => Learned::default(),
-            Expr::Nested(inner) => self.proven_row(inner, scope),
-            Expr::Tuple(items) => (items.iter()).fold(Learned::default(), |learned, item| {
-                learned.union(self.proven(item, scope))
-            }),
-            _ => Learned::default(),
-        }
+        let items = row_items(expr).filter(|_| by_field).unwrap_or_default();
+        (items.into_iter()).fold(Learned::default(), |learned, item| {
+            learned.union(self.proven(item, scope))
+        })
     }
 
     fn proven_chain(&self, expr: &Expr, scope: &Scope) -> Learned {
@@ -734,10 +740,7 @@ impl<'a> Analyzer<'a> {
 }
 
 fn is_row(expr: &Expr) -> bool {
-    match expr {
-        Expr::Nested(inner) => is_row(inner),
-        other => matches!(other, Expr::Tuple(_) | Expr::Subquery(_)),
-    }
+    matches!(strip(expr), Expr::Subquery(_)) || row_items(expr).is_some()
 }
 
 fn compared(term: &Expr) -> Option<(&'static [Known], &Expr, &[Expr])> {

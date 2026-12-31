@@ -321,8 +321,15 @@ impl<'a> Analyzer<'a> {
         let keys: Vec<(Resolved, bool)> = (merged.keys.iter())
             .filter_map(|key| Some((self.key(key, scope)?, key.proven)))
             .collect();
+        let named: Vec<(&str, &str)> = (keys.iter())
+            .map(|(key, _)| (&*key.reference, &*key.column))
+            .collect();
         let read = (keys.iter()).map(|(key, _)| self.resolved_nulls(key, facts));
-        all_nullable(read.chain(self.full_join_nulls(&keys, facts)))
+        let nulls = all_nullable(read.chain(self.full_join_nulls(&keys, facts)));
+        match facts.one_is_non_null(&named) {
+            true => nulls.narrowed(),
+            false => nulls,
+        }
     }
 
     pub(super) fn coalesced_nulls(
