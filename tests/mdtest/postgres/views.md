@@ -107,8 +107,6 @@ SELECT * FROM wrapped
 
 ## A view column follows its table when a guarantee goes
 
-<!-- mdtest:xfail r[sql.nullability.view-loss] is planned -->
-
 `schema.sql`:
 
 ```sql

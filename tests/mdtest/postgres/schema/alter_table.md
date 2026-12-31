@@ -126,8 +126,6 @@ SELECT * FROM people
 
 ## `DROP COLUMN` drops the checks that name the column
 
-<!-- mdtest:xfail r[sql.schema.drop-column] is planned -->
-
 `schema.sql`:
 
 ```sql
@@ -176,8 +174,6 @@ SELECT s, k FROM twin
 
 ## An action SQLTy cannot read does not hide the others
 
-<!-- mdtest:xfail r[sql.schema.alter-actions] is planned -->
-
 `schema.sql`:
 
 ```sql
@@ -196,6 +192,6 @@ ALTER TABLE ONLY t
 ```sql
 SELECT id, price, s FROM t
 -- columns: id: int | None (INT)
--- columns: price: decimal.Decimal (DECIMAL(12,2))
+-- columns: price: decimal.Decimal (DECIMAL(12, 2))
 -- columns: s: str (TEXT)
 ```

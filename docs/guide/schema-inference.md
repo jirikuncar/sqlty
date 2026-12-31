@@ -246,7 +246,8 @@ of the `CHECK` it names, found by the name PostgreSQL gives it, and keeps the ot
 SQLTy cannot tell the name (another dialect, a table that inherits or copies its columns, a
 column changed by an `ALTER TABLE`, a `CHECK ... NOT VALID` added), the table's columns lose
 their values. A column of a view declared before the `DROP CONSTRAINT` loses its values when they
-come from a column that lost some; its constants stay, and an enum column gets all its labels back. A MySQL
+come from a column that lost some; its constants stay, and an enum column gets all its labels back. `DROP COLUMN` drops each `CHECK` that names the column, as
+PostgreSQL does. A MySQL
 `ALTER TABLE ... MODIFY` or `CHANGE` makes the table unknown, and an `ALTER DOMAIN` that changes a constraint leaves the domain's
 type unknown.
 

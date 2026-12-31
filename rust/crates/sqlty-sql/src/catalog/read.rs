@@ -379,7 +379,7 @@ fn read_create_table(
             stmt => Some(stmt),
         });
     match parsed {
-        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), true)),
+        Some(Statement::CreateView(view)) => push(OpKind::View(Arc::new(view), true)),
         Some(Statement::CreateTable(create))
             if !create.columns.is_empty()
                 || postgres
@@ -512,7 +512,7 @@ fn read_view(
     let parsed = parse_ddl(&stmt.sql(), dialect)
         .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
     match parsed.and_then(|stmts| stmts.into_iter().next()) {
-        Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
+        Some(Statement::CreateView(view)) => push(OpKind::View(Arc::new(view), false)),
         _ => {
             skipped.push(("view", stmt.view_name()));
             if matches!(dialect, SqlDialect::Postgres(_)) {
@@ -761,7 +761,16 @@ pub(super) fn read_alter_or_drop(
         if action.first().is_some_and(|word| word == "attach") {
             push(OpKind::UnreadKey(stmt.name_parts_after("partition")));
         }
-        match (kind.as_str(), parsed()) {
+        let statement = parsed();
+        let postgres = matches!(dialect, SqlDialect::Postgres(_));
+        let unread = postgres && kind == "table" && statement.is_none();
+        if let Some(actions) = unread.then(|| stmt.alter_actions()).flatten() {
+            for action in ddl::split_statements(&actions, false) {
+                read_alter_or_drop(&action, dialect, push, skipped);
+            }
+            return;
+        }
+        match (kind.as_str(), statement) {
             ("table", Some(Statement::AlterTable(mut alter))) => {
                 alter.operations.retain(|op| {
                     !matches!(op, AlterTableOperation::AddConstraint {

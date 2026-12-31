@@ -13,6 +13,7 @@ use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::RawColumn;
+use super::losses::ViewQuery;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
 use super::view_writes::ViewKind;
@@ -41,17 +42,31 @@ pub(super) struct RawTable {
 #[derive(Clone, Default)]
 pub(super) struct NamedChecks {
     pub(super) checks: Vec<(String, Expr)>,
+    pub(super) unsure: bool,
     taken: FxHashSet<String>,
     next_suffix: FxHashMap<String, usize>,
 }
 
+impl RawTable {
+    pub(super) fn names_checks(&self) -> bool {
+        (self.named_checks.as_ref()).is_some_and(|named| !named.unsure)
+    }
+}
+
 impl PartialEq for NamedChecks {
     fn eq(&self, other: &Self) -> bool {
-        self.checks == other.checks
+        self.checks == other.checks && self.unsure == other.unsure
     }
 }
 
 impl NamedChecks {
+    pub(super) fn new(unsure: bool) -> Self {
+        NamedChecks {
+            unsure,
+            ..NamedChecks::default()
+        }
+    }
+
     fn free_name(&mut self, base: String) -> String {
         let suffixed = |n: usize| match n {
             0 => base.clone(),
@@ -69,6 +84,13 @@ impl NamedChecks {
     fn add(&mut self, name: String, expr: Expr) {
         self.taken.insert(name.clone());
         self.checks.push((name, expr));
+    }
+
+    pub(super) fn drop_reading(&mut self, column: &str, dialect: SqlDialect) -> bool {
+        let before = self.checks.len();
+        self.checks
+            .retain(|(_, check)| !policies::reads(check, column, dialect));
+        self.checks.len() < before
     }
 
     pub(super) fn remove(&mut self, name: &str) -> bool {
@@ -161,7 +183,7 @@ pub(super) enum RawReturn {
 #[derive(Clone)]
 pub(super) enum OpKind {
     Table(Box<CreateTable>, Vec<Like>),
-    View(Box<CreateView>, bool),
+    View(Arc<CreateView>, bool),
     Domain(ObjectName, DataType, Option<Vec<Value>>, bool),
     Type(ObjectName, TypeDef),
     AlterTable(Box<AlterTable>),
@@ -252,6 +274,8 @@ pub(super) struct Loader {
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
     pub(super) views: FxHashMap<String, ViewKind>,
+    pub(super) view_queries: FxHashMap<String, ViewQuery>,
+    pub(super) view_readers: FxHashMap<String, FxHashSet<String>>,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
@@ -292,6 +316,8 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: FxHashMap::default(),
+            view_queries: FxHashMap::default(),
+            view_readers: FxHashMap::default(),
             instead: FxHashMap::default(),
         }
     }
@@ -324,6 +350,8 @@ impl Loader {
             at: 0..0,
             defined: FxHashMap::default(),
             views: self.views.clone(),
+            view_queries: self.view_queries.clone(),
+            view_readers: self.view_readers.clone(),
             instead: self.instead.clone(),
         }
     }
@@ -422,6 +450,10 @@ impl Loader {
     }
 
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
+        self.outdate_view_queries(from);
+        if let Some(readers) = self.view_readers.remove(from) {
+            self.view_readers.insert(to.clone(), readers);
+        }
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined
@@ -506,6 +538,7 @@ impl Loader {
                 self.relations.remove(&key);
                 self.defined.remove(&key);
                 self.views.remove(&key);
+                self.view_queries.remove(&key);
                 self.instead.remove(&key);
             }
         }
@@ -653,10 +686,7 @@ pub(super) fn name_check(
             named.free_name(base)
         }
     };
-    if name.len() > 63 {
-        table.named_checks = None;
-        return;
-    }
+    named.unsure |= name.len() > 63;
     named.add(name, expr.clone());
 }
 

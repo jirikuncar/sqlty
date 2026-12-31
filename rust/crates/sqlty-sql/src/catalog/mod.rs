@@ -7,6 +7,7 @@ mod keys;
 mod linked;
 mod loader;
 mod lookup;
+mod losses;
 mod names;
 mod policies;
 mod read;

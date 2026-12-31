@@ -1240,3 +1240,31 @@ fn builtin_relations_read_no_type_of_the_schema() {
         assert_eq!(cols(&shadowed, &format!("copy{i}")), cols(&plain, name));
     }
 }
+
+#[test]
+fn a_view_whose_query_no_longer_matches_has_unknown_nullability() {
+    let start = "CREATE TABLE t (a INTEGER NOT NULL, b INTEGER NOT NULL);\n\
+                 CREATE VIEW v AS SELECT a, 1 AS one FROM t;\n";
+    let cases = [
+        (
+            "ALTER TABLE t RENAME COLUMN a TO old; ALTER TABLE t RENAME COLUMN b TO a;\n\
+             ALTER TABLE t ALTER COLUMN old DROP NOT NULL;",
+            Nullability::Unknown,
+        ),
+        (
+            "ALTER TABLE t RENAME TO u; CREATE TABLE t (a INTEGER NOT NULL);\n\
+             ALTER TABLE u ALTER COLUMN a DROP NOT NULL;",
+            Nullability::Unknown,
+        ),
+        (
+            "ALTER TABLE t ADD COLUMN c TEXT STORAGE external;\n\
+             ALTER TABLE t ALTER COLUMN a DROP NOT NULL;",
+            Nullability::NonNull,
+        ),
+    ];
+    for (change, one) in cases {
+        let found = columns(&pg(&format!("{start}{change}")), "postgres", "v").unwrap_or_default();
+        let nulls: Vec<_> = found.iter().map(|c| c.nullability).collect();
+        assert_eq!(nulls, [Nullability::Unknown, one], "{change}");
+    }
+}

@@ -91,14 +91,8 @@ fn is_public(to: Option<&[Owner]>) -> bool {
 
 pub(super) fn drop_column(policies: &mut Vec<Policy>, column: &str, dialect: SqlDialect) {
     policies.retain(|policy| {
-        let reads = |expr: &Option<Expr>| {
-            visit_expressions(expr, |expr| match last_ident(expr) {
-                Some(ident) if fold(ident, dialect) == column => ControlFlow::Break(()),
-                _ => ControlFlow::Continue(()),
-            })
-            .is_break()
-        };
-        !reads(&policy.using) && !reads(&policy.with_check)
+        let mut read = [&policy.using, &policy.with_check].into_iter().flatten();
+        !read.any(|expr| reads(expr, column, dialect))
     });
 }
 
@@ -106,19 +100,32 @@ pub(super) fn rename_column(policies: &mut [Policy], old: &str, new: &str, diale
     for expr in policies
         .iter_mut()
         .flat_map(|policy| [&mut policy.using, &mut policy.with_check])
+        .flatten()
     {
-        let _ = visit_expressions_mut(expr, |expr| {
-            let ident = match expr {
-                Expr::Identifier(ident) => Some(ident),
-                Expr::CompoundIdentifier(parts) => parts.last_mut(),
-                _ => None,
-            };
-            if let Some(ident) = ident.filter(|ident| fold(ident, dialect) == old) {
-                *ident = Ident::with_quote('"', new);
-            }
-            ControlFlow::<()>::Continue(())
-        });
+        rename_read(expr, old, new, dialect);
     }
+}
+
+pub(super) fn reads(expr: &Expr, column: &str, dialect: SqlDialect) -> bool {
+    visit_expressions(expr, |expr| match last_ident(expr) {
+        Some(ident) if fold(ident, dialect) == column => ControlFlow::Break(()),
+        _ => ControlFlow::Continue(()),
+    })
+    .is_break()
+}
+
+pub(super) fn rename_read(expr: &mut Expr, old: &str, new: &str, dialect: SqlDialect) {
+    let _ = visit_expressions_mut(expr, |expr| {
+        let ident = match expr {
+            Expr::Identifier(ident) => Some(ident),
+            Expr::CompoundIdentifier(parts) => parts.last_mut(),
+            _ => None,
+        };
+        if let Some(ident) = ident.filter(|ident| fold(ident, dialect) == old) {
+            *ident = Ident::with_quote('"', new);
+        }
+        ControlFlow::<()>::Continue(())
+    });
 }
 
 impl Policy {

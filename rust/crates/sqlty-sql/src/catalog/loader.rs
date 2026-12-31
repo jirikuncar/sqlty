@@ -21,8 +21,8 @@ use super::columns::{
 use super::names::{fold, key_of, parts, type_key};
 use super::policies;
 use super::state::{
-    forget_values, name_check, primary_key, Commented, Loader, Op, OpKind, RawForeignKey,
-    RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
+    forget_values, name_check, primary_key, Commented, Loader, NamedChecks, Op, OpKind,
+    RawForeignKey, RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
 use super::view_writes::{self, Shape, ViewKind};
 use crate::column::{Column, Nulls, MAX_COLUMNS};
@@ -363,8 +363,8 @@ impl Loader {
         if loose_keys {
             self.loosen_sqlite_keys(&mut table, create);
         }
-        if self.name_checks(create, &table, likes) {
-            table.named_checks = Some(Box::default());
+        if self.postgres && table.parents.is_empty() && likes.is_empty() && create.like.is_none() {
+            table.named_checks = Some(Box::new(NamedChecks::new(checks_before_columns(create))));
         }
         let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
         self.apply_constraints(&mut table, create, bare, loose_keys);
@@ -498,22 +498,6 @@ impl Loader {
                 column.not_null = false;
             }
         }
-    }
-
-    fn name_checks(&self, create: &CreateTable, table: &RawTable, likes: &[Like]) -> bool {
-        let last_column = create.columns.last().map(|c| c.name.span.start);
-        let declared_first = create.constraints.iter().any(|c| match (c, last_column) {
-            (TableConstraint::Check(check), Some(column)) => {
-                let at = check.expr.span().start;
-                (at.line, at.column) < (column.line, column.column)
-            }
-            _ => false,
-        });
-        self.postgres
-            && table.parents.is_empty()
-            && likes.is_empty()
-            && create.like.is_none()
-            && !declared_first
     }
 
     fn apply_constraints(
@@ -716,7 +700,7 @@ impl Loader {
 
     pub(super) fn create_view(
         &mut self,
-        view: &CreateView,
+        view: &Arc<CreateView>,
         table: bool,
         path: &[String],
         force: bool,
@@ -724,8 +708,8 @@ impl Loader {
         if view.if_not_exists && self.relations.contains_key(&self.new_key(&view.name, path)) {
             return true;
         }
-        let (relations_defined, undefined_calls) = self.view_sources(&view.query, path);
-        if !force && !relations_defined {
+        let (sources, undefined_calls) = self.view_sources(&view.query, path);
+        if !force && sources.is_none() {
             return false;
         }
         let key = self.new_key(&view.name, path);
@@ -756,6 +740,7 @@ impl Loader {
         match table {
             true => self.views.remove(&key),
             false => {
+                self.remember_view(&key, view, sources.unwrap_or_default(), &columns);
                 let kind = self.view_kind(view, &columns, path);
                 self.views.insert(key.clone(), kind)
             }
@@ -786,7 +771,11 @@ impl Loader {
         }
     }
 
-    pub(super) fn view_sources(&self, query: &Query, path: &[String]) -> (bool, bool) {
+    pub(super) fn view_sources(
+        &self,
+        query: &Query,
+        path: &[String],
+    ) -> (Option<Vec<String>>, bool) {
         struct Sources {
             relations: Vec<ObjectName>,
             calls: Vec<ObjectName>,
@@ -821,17 +810,19 @@ impl Loader {
             dialect: self.dialect,
         };
         let _ = query.visit(&mut sources);
-        let relations_defined = sources.relations.iter().all(|name| {
+        let read = |name: &ObjectName| {
             let parts = parts(name, self.dialect);
-            (parts.len() == 1 && sources.ctes.contains(&parts[0]))
-                || self.lookup(&self.relations, &parts, path).is_some()
-                || self.lookup(&self.functions, &parts, path).is_some()
-        });
+            let known = (parts.len() == 1 && sources.ctes.contains(&parts[0]))
+                || self.lookup(&self.functions, &parts, path).is_some();
+            let relation = self.lookup(&self.relations, &parts, path);
+            relation.or_else(|| known.then(String::new))
+        };
+        let relations = sources.relations.iter().map(read).collect();
         let undefined_calls = sources.calls.iter().any(|name| {
             self.lookup(&self.functions, &parts(name, self.dialect), path)
                 .is_none()
         });
-        (relations_defined, undefined_calls)
+        (relations, undefined_calls)
     }
 
     pub(super) fn allow(&mut self, schema: &str) {
@@ -1053,4 +1044,15 @@ fn table_comment(create: &CreateTable) -> Option<Box<str>> {
         })
         .filter(|text| !text.is_empty())
         .map(|text| text.as_str().into())
+}
+
+fn checks_before_columns(create: &CreateTable) -> bool {
+    let last_column = create.columns.last().map(|c| c.name.span.start);
+    create.constraints.iter().any(|c| match (c, last_column) {
+        (TableConstraint::Check(check), Some(column)) => {
+            let at = check.expr.span().start;
+            (at.line, at.column) < (column.line, column.column)
+        }
+        _ => false,
+    })
 }

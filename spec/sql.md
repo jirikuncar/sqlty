@@ -194,17 +194,15 @@ the rest of the schema loaded.
 Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/schema/functions.md, tests/mdtest/postgres/schema/inheritance.md, tests/mdtest/postgres/schema/search_path.md, tests/mdtest/postgres/schema/unsupported_syntax.md
 
 r[sql.schema.alter-actions]
-Each action of an `ALTER TABLE` MUST take effect on its own: one SQLTy cannot read does not hide
-the others.
+In PostgreSQL, each action of an `ALTER TABLE` MUST take effect on its own: one SQLTy cannot read
+does not hide the others.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
-Status: planned (tests/mdtest/postgres/schema/alter_table.md)
 
 r[sql.schema.drop-column]
 In PostgreSQL, `DROP COLUMN` MUST remove every `CHECK` that names the column, with the values and
 the non-null columns it proved, and keep the others, also after a rename. Where SQLTy does not
 know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
-Status: planned (tests/mdtest/postgres/schema/alter_table.md)
 
 r[sql.schema.builtin]
 The PostgreSQL built-in catalog (`pg_catalog`, `information_schema`) MUST be available
@@ -381,8 +379,7 @@ over it, direct or through other views, that was not nullable only thanks to it 
 nullable. A view whose query no longer matches the schema (a renamed column or table) gets
 unknown nullability (`r[sql.nullability.unknown]`) for its non-null columns. The cost is one
 typing of each view that reads the table.
-Verified by: tests/mdtest/postgres/views.md
-Status: planned (tests/mdtest/postgres/views.md)
+Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog.rs::a_view_whose_query_no_longer_matches_has_unknown_nullability
 
 r[sql.nullability.unenforced]
 A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with

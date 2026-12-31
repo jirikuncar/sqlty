@@ -997,6 +997,22 @@ impl Statement<'_> {
         Some(render(&pieces[..at]).trim_end().to_string())
     }
 
+    pub(crate) fn alter_actions(&self) -> Option<String> {
+        let sig = significant_at(&self.pieces);
+        let words: Vec<&Piece> = sig.iter().filter_map(|&at| self.pieces.get(at)).collect();
+        let is = |at: usize, word: &str| words.get(at).is_some_and(|p| is_word(p, word));
+        let mut at = 2;
+        at += 2 * usize::from(is(at, "if"));
+        at += usize::from(is(at, "only"));
+        let (_, used) = name_parts(words.get(at..)?);
+        let start = *sig.get(at + used)?;
+        let (head, actions) = self.pieces.split_at_checked(start)?;
+        let actions = split_top_level(actions, ",");
+        let head = render(head);
+        let alone = |action: &&[Piece]| format!("{head} {};", render(action).trim());
+        (actions.len() > 1).then(|| actions.iter().map(alone).collect())
+    }
+
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {
         let pieces = &self.pieces;
         let sig: Vec<usize> = significant_at(pieces);
