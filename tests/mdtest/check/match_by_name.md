@@ -15,12 +15,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Order and defaults do not matter
 
 Fields in a different order than the columns match, and fields with defaults are
@@ -220,7 +214,6 @@ lower case.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 select-star = "ignore"
@@ -259,7 +252,6 @@ q = SQL[Account]("-- sql\nSELECT * FROM accounts")
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -295,12 +287,6 @@ q = SQL[Account]("--sql\nSELECT userid, createdat FROM accounts")
 ```
 
 ### PostgreSQL
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

@@ -16,12 +16,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ```sql
 SELECT id, name, email FROM users
 -- inferred: tuple[int, str, str | None]
@@ -44,12 +38,6 @@ CREATE TABLE products (
     quantity INTEGER NOT NULL,
     price FLOAT NOT NULL
 );
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 ```
 
 `SUM` takes the type of its column:
@@ -99,12 +87,6 @@ CREATE TABLE orders (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ```sql
 SELECT users.id, users.name, orders.total, orders.created_at
 FROM users
@@ -119,11 +101,6 @@ JOIN orders ON users.id = orders.user_id
 CREATE TABLE users (id INTEGER, name TEXT, score NUMERIC(10, 2));
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ```sql
 SELECT * FROM users
 -- inferred: tuple[int | None, str | None, decimal.Decimal | None]
@@ -135,11 +112,6 @@ SELECT * FROM users
 ```sql
 CREATE TABLE users (id INTEGER, name TEXT);
 CREATE TABLE orders (id INTEGER, user_id INTEGER, placed TIMESTAMP);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 A qualified star and aliased columns resolve through table aliases:
@@ -163,11 +135,6 @@ PostgreSQL lists the merged columns first, in the order of the `USING` list.
 ```sql
 CREATE TABLE users (id INTEGER NOT NULL, name TEXT);
 CREATE TABLE orders (total INTEGER, id INTEGER, name TEXT NOT NULL);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```sql
@@ -240,11 +207,6 @@ The columns of `*` are unknown, so no type is inferred and nothing is guessed.
 `schema.sql`:
 ```sql
 CREATE TABLE users (id INTEGER, name TEXT);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```sql

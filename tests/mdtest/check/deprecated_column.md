@@ -1,9 +1,6 @@
 # Deprecated columns
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.deprecated-columns]
 "users.legacy_email" = { use = "email", remove-after = "2027-02-20" }
 "public.orders.note" = {}

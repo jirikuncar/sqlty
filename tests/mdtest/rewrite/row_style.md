@@ -10,7 +10,6 @@ their `tuple` and [row_style_composites.md](row_style_composites.md) one class p
 [tool.sqlty]
 row-style = "namedtuple"
 param-types = false
-schema = "schema.sql"
 ```
 
 `schema.sql`:

@@ -12,12 +12,6 @@ literal, `SQL[T]("...")` of one, or a name assigned once to one.
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## psycopg
 
 A cursor, a connection, a signed float, a connection an asyncpg pool lends, `executemany`

@@ -92,7 +92,7 @@ tests/test_agent_gates.py 7
 tests/test_check_comments.py 4
 tests/test_cli.py 2
 tests/test_compat_harness.py 2
-tests/test_core_invariants.py 2
+tests/test_core_invariants.py 1
 tests/test_docs.py 1
 tests/test_driver_values.py 4
 tests/test_duckdb_types.py 2

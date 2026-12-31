@@ -6,7 +6,6 @@ is a `typing.Literal` of the listed values.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:

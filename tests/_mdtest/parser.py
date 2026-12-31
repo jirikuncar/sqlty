@@ -249,6 +249,9 @@ def _add_block(
     match label, lang:
         case str(), _:
             section.files[label] = content
+            if label == "schema.sql":
+                default = {"tool": {"sqlty": {"schema": label}}}
+                section.config = _merge(default, section.config)
         case _, "toml":
             section.config = _merge(section.config, _parse_config(content, start, fail))
         case _, "python":

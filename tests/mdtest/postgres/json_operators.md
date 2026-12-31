@@ -10,12 +10,6 @@ operators, from the rules in `rules/postgres/json.inference.toml` and
 CREATE TABLE docs (j JSON NOT NULL, b JSONB NOT NULL, t TEXT NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Accessors, deleting and testing
 
 ```sql

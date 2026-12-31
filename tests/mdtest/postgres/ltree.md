@@ -10,12 +10,6 @@ CREATE EXTENSION ltree;
 CREATE TABLE nodes (id int PRIMARY KEY, path ltree NOT NULL, parent ltree);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Functions
 
 ```sql

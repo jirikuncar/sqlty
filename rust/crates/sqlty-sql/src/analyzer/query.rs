@@ -67,8 +67,13 @@ impl<'a> Analyzer<'a> {
                                     .filter(|source| source.table != Table::ExtraSources);
                                 let mut scope: Scope = targets.chain(sources).collect();
                                 analyzer.facts = analyzer.written_facts(stmt, &scope);
-                                analyzer.facts.join(analyzer.null_extended(from));
-                                analyzer.facts.join(unmatched_sources(stmt, self.dialect));
+                                analyzer.facts.join_all(analyzer.outer_joins(from));
+                                let unmatched = unmatched_sources(stmt);
+                                if unmatched.is_empty() {
+                                    let facts = std::mem::take(&mut analyzer.facts);
+                                    analyzer.facts = analyzer.matched_facts(facts, from, &scope);
+                                }
+                                analyzer.facts.join(unmatched);
                                 if merged.is_some() {
                                     scope.rotate_first_last();
                                 }

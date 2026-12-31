@@ -36,7 +36,7 @@ Each is one pull request, green alone.
 | 3 | `Typed` holds a `SqlType` instead of two strings; `type_algebra.rs` and `operators.rs` match on it. The Python string is made from it once per result column. |
 | 4 | `Column` hands the `SqlType` to the hosts; `sqlty-wasm` `kind.rs` stops parsing the type's text. |
 
-Nullability has its own rules and stages: [null origins](2026-12-29-null-origins.md).
+Nullability has its own rules: `r[sql.nullability.origin]` and `r[sql.nullability.relations]`.
 
 Stages 1 and 2 change results; 3 and 4 change none, and their pull requests show identical output
 under `make bench-ab`.

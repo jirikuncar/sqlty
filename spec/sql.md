@@ -419,10 +419,17 @@ always has a row. An outer join MUST raise every column of the side it can leave
 sides (`r[sql.types.postgres-resolution]`) and be `never` in an inner join, take the origin of
 the kept side in a `LEFT` or `RIGHT` join and the highest of both in a `FULL` one, each read
 before the join; so MUST `coalesce(a.x, b.x)` over `a FULL JOIN b ON a.x = b.x`. A condition MUST
-narrow alike in `WHERE`, `ON`, `USING`, a row comparison (`(a, b) = (%s, %s)`) and the joined
-source of a `MERGE`.
-Verified by: tests/test_pg_nullability.py, tests/mdtest/corpus/lateral_and_arrays.md
-Status: divergent (D12)
+narrow alike in `WHERE`, `ON`, `USING` and the joined source of a `MERGE`, and in a subquery that
+reads the column. A row comparison (`(a, b) = (%s, %s)`, `= ROW(..)`, `IN`) MUST narrow each column
+where both sides are row constructors or subqueries, except in DuckDB, where rows compare as
+values. A column or expression that `ROLLUP`, `CUBE` or `GROUPING SETS` groups MUST be `query`
+whatever `WHERE` proves, unless `HAVING` proves that same key outside an aggregate; an ordinal or an
+output name groups what it stands for. A merged column is the column of the side it is read from: in
+an inner join the left one, unless only the right one has the common type. Where that side needs a
+cast, and in a `FULL` join, it is a key of its own instead, but a subquery reads it from the columns
+it merges. A name
+that a subquery defines again MUST NOT change what the outer query's columns mean.
+Verified by: tests/test_pg_nullability.py, tests/mdtest/corpus/lateral_and_arrays.md, tests/mdtest/check/null_writes.md
 
 r[sql.nullability.server-agreement]
 Every rule of `r[sql.nullability.origin]` and `r[sql.nullability.relations]` MUST have a case in

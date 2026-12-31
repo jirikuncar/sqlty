@@ -10,12 +10,6 @@ CREATE EXTENSION pgcrypto;
 CREATE TABLE users (id int PRIMARY KEY, password text NOT NULL, secret bytea);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Functions
 
 ```sql

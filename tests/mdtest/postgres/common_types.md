@@ -23,12 +23,6 @@ CREATE TABLE t (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## COALESCE
 
 `COALESCE(int_col, 1.5)` is `numeric`, not `integer`.

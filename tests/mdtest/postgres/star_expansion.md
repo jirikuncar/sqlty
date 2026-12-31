@@ -14,12 +14,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ```sql
 SELECT * FROM users
 -- expanded: SELECT id::INT, name::TEXT, email::VARCHAR(255) FROM users
@@ -49,12 +43,6 @@ CREATE TABLE orders (
     user_id INTEGER NOT NULL,
     amount NUMERIC NOT NULL
 );
-```
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 ```
 
 ### Qualified star
@@ -135,11 +123,6 @@ SELECT * FROM users "U" JOIN orders o ON true
 CREATE TABLE users (id INTEGER, name TEXT, score NUMERIC(10,2));CREATE TABLE orders (oid INT4, user_id INT, placed TIMESTAMP WITH TIME ZONE);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 A numeric keeps its precision.
 
 ```sql
@@ -162,11 +145,6 @@ SELECT * FROM users, audit_log
 `schema.sql`:
 ```sql
 CREATE TABLE t (id INTEGER, "My Col" TEXT);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```sql

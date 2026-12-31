@@ -17,10 +17,41 @@ $ sqlty check -c 'rules.unknown-column = "warn"' q.py
 q.py:1: [unknown-column] column `nope` does not exist in `users`
 Found 1 warning(s)
 
-$ sqlty check --dialect sqlite q.py
+$ sqlty check --dialect SQLite q.py
 ? 1
 q.py:1: [unknown-column] column `nope` does not exist in `users`
 Found 1 error(s)
+
+$ sqlty check -c 'rules.unknown-column = "ignore"' --error unknown-column --warn unknown-column q.py
+q.py:1: [unknown-column] column `nope` does not exist in `users`
+Found 1 warning(s)
+
+$ sqlty check --warn unknown-column --ignore unknown-column q.py
+$ sqlty check -c 'overrides = [{ include = ["q.py"], rules = { unknown-column = "ignore" } }]' q.py
+$ sqlty check -c 'overrides = [{ include = ["q.py"], rules = { unknown-column = "ignore" } }]' --warn unknown-column q.py
+q.py:1: [unknown-column] column `nope` does not exist in `users`
+Found 1 warning(s)
+
+$ sqlty rewrite --diff q.py
+$ sqlty rewrite --diff --untyped sentinel q.py
+? 1
+--- q.py
++++ q.py
+@@ -1,2 +1,4 @@
+-q = """--sql
+-SELECT nope FROM users"""
++from sqlty import SQL
++from sqlty import UNTYPED
++q = SQL[UNTYPED]("""--sql
++SELECT nope FROM users""")
+
+$ sqlty rewrite --diff -c 'untyped = "sentinel"' --untyped skip q.py
+$ sqlty rewrite --untyped bogus q.py
+? 2
+error: invalid value 'bogus' for '--untyped <UNTYPED>'
+  [possible values: skip, sentinel]
+
+For more information, try '--help'.
 
 $ sqlty check --dialect nosuch q.py
 ? 2
@@ -57,14 +88,41 @@ python-version = "3.15"  # --config
 closed-params = true
 ...
 
-$ sqlty check --show-settings --isolated -c 'import-style = "import sqlty"' -c 'types = { "users.id" = "int" }' q.py
+$ sqlty check --show-settings --isolated -c 'import-style = "import sqlty"' -c 'types = { "users.id" = "int" }' -c 'coerce-row-types = ["app.Row"]' -c 'queries = ["sql"]' -c 'functions = [{ import-path = "db.fetch", query-param = "sql" }]' q.py
 # q.py
 dialect = "postgres"
-...
+python = "python3"  # discovered
+python-version = "3.12"  # requires-python
+schema = false
 import-style = "import sqlty"
-...
+untyped = "skip"
+param-types = true
+row-style = "tuple"
+closed-params = false
+rules = {}
 types = { "users.id" = "int" }
-...
+coerce-row-types = ["app.Row"]
+functions = ["db.fetch"]
+queries = ["sql"]
+sqruff = { files = [], rules = "core", exclude_rules = "layout" }
+
+$ sqlty check --show-settings --config-file other.toml q.py
+# q.py
+base = "[CWD]"
+dialect = "sqlite"
+python = "python3"  # discovered
+python-version = "3.14"  # python-version
+schema = true
+untyped = "skip"
+param-types = true
+row-style = "tuple"
+closed-params = false
+rules = { "unknown-column" = "ignore" }
+types = {}
+coerce-row-types = []
+functions = []
+queries = []
+sqruff = { files = [], rules = "core", exclude_rules = "layout" }
 
 $ sqlty check --python-version 3.9 q.py
 ? 2

@@ -2,11 +2,6 @@
 
 `literal-write` reports a constant written to a column whose values the schema lists.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -81,7 +76,6 @@ b = "--sql\nUPDATE person SET code = 'b' WHERE id = %s"
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ```python
@@ -131,11 +125,6 @@ refund = "--sql\nUPDATE orders SET status = 'refunded' WHERE id = %s"
 ```
 
 ## A long list is cut
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

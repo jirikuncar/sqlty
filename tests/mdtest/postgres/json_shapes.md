@@ -6,11 +6,6 @@ type, and `json-shape-mismatch` checks it against the row type. `-- json:` shows
 `{key: shape}` is an object (`key?` may be missing), `[shape]` an array, `{[key]: shape}` a
 map with arbitrary keys, and `| null` marks a value that can be `null`.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

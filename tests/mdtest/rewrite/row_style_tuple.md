@@ -7,7 +7,6 @@ query is run another way, its columns have no field names or the class could not
 [tool.sqlty]
 row-style = "namedtuple"
 param-types = false
-schema = "schema.sql"
 ```
 
 `schema.sql`:

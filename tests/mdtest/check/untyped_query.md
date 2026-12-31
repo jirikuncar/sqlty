@@ -26,11 +26,6 @@ q = SQL[UNTYPED]("--sql\nSELECT count(*) || %s AS v")
 With a schema, the message names what could not be typed and suggests the fix
 for it, not a schema.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -86,8 +81,6 @@ A result wider than MySQL's 4,096-column limit is not typed, however it is
 built: here each CTE joins the one before to itself, doubling its width.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
 [tool.sqlty.rules]
 select-star = "ignore"
 ```

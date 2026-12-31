@@ -5,9 +5,6 @@ are decoded before the query is analyzed, so `\"users\"` is the quoted name
 `"users"`, and `\n` or `\t` are whitespace.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 unparsed-query = "error"
 ```

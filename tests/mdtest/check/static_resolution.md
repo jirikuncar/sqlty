@@ -5,11 +5,6 @@ for annotations that go through module-level names, string annotations,
 standard-library classes and other modules, so the resolver can change without
 changing what users see.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Local aliases
 
 An alias by assignment, by a `type` statement or a `TypeAlias` annotation, an alias of an alias,

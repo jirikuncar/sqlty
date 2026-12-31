@@ -12,7 +12,6 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ## Expansion

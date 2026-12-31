@@ -9,11 +9,6 @@ at any depth.
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email VARCHAR(255));
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Nested scopes and calls that are not followed
 
 A call in a nested function of a method is found. A helper called through a subscript, a `**`

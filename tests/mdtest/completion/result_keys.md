@@ -10,11 +10,6 @@ CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, total NUMERIC);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Alias and positions
 
 `GROUP BY` offers the same, and after another key the list starts again.

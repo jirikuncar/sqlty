@@ -14,7 +14,6 @@ CREATE TABLE users (id INT NOT NULL PRIMARY KEY, name VARCHAR(20), active BOOLEA
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ## Shapes

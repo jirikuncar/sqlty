@@ -6,12 +6,6 @@
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, age INTEGER);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Placeholders
 
 `$2` alone means two parameters, as the server counts them. Positional arguments

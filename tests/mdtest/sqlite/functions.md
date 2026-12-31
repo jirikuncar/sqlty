@@ -21,7 +21,6 @@ CREATE TABLE events (
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ## Control flow

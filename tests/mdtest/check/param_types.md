@@ -17,12 +17,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Arguments of params, `*args` and `**params`
 
 Text is accepted for any type: the server coerces it, so a `str` is never a mismatch.

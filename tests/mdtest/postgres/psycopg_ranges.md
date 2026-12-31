@@ -8,11 +8,6 @@ CREATE TABLE bookings (id integer PRIMARY KEY, during tstzrange NOT NULL, days d
 
 ## Without a driver, a range has no Python type
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ```python
 from sqlty import SQL
 
@@ -39,7 +34,6 @@ d = SQL[tuple[object]]("--sql\nSELECT range_merge(range_agg(during)) FROM bookin
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 driver = "psycopg"
 ```
 
@@ -275,6 +269,7 @@ q = SQL[During]("--sql\nSELECT during FROM bookings")
 [tool.sqlty]
 dialect = "sqlite"
 driver = "psycopg"
+schema = []
 ```
 
 ```sql

@@ -6,11 +6,6 @@ How `CAST` targets, schema column types and driver placeholders read in each dia
 
 ### Casts in postgres
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```sql
 SELECT x::ARRAY FROM t
 -- inferred: None
@@ -317,7 +312,6 @@ SELECT CAST(x AS MAP<STRING, INT>) FROM t
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -388,7 +382,6 @@ SELECT * FROM t3
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -411,7 +404,6 @@ SELECT * FROM t0
 ```toml
 [tool.sqlty]
 dialect = "databricks"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -428,12 +420,6 @@ SELECT * FROM t0
 ```
 
 ### Column types in postgres
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -462,12 +448,6 @@ SELECT * FROM t1
 
 ### A MySQL-only column in PostgreSQL
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -484,7 +464,6 @@ SELECT a FROM t
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -501,12 +480,6 @@ SELECT a FROM t
 ## Driver placeholders
 
 ### Placeholders in postgres
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -536,7 +509,6 @@ SELECT E'it''s %s'::TEXT, id FROM users WHERE id = %s
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -557,7 +529,6 @@ Placeholders are not replaced in schema DDL, where MySQL rejects them.
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
@@ -736,11 +707,6 @@ SELECT CAST(x AS BYTES) AS c FROM t
 
 ### Spellings in postgres
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```sql
 SELECT CAST(x AS BIT VARYING(3)) AS c FROM t
 -- columns: c: str (VARBIT(3))
@@ -763,11 +729,6 @@ SELECT CAST(x AS INT8) AS c FROM t
 A cast to a number, date, time or duration gives a Python type that keeps the value; SQLite stores decimals as floats and dates as text.
 
 ### Values kept in postgres
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```sql
 SELECT CAST(x AS BIGINT) AS c FROM t

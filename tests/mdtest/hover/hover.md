@@ -12,11 +12,6 @@ CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, total INT
 CREATE VIEW user_names AS SELECT id, name FROM users;
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Column
 
 A column shows its SQL type, whether it can be NULL, and the relation it comes from.
@@ -294,7 +289,6 @@ With `version` set, a function links the documentation of the oldest allowed ver
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 version = ">=16"
 ```
 

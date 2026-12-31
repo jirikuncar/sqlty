@@ -18,12 +18,6 @@ CREATE TABLE a (m mood, p percent, tags TEXT[], ids INTEGER[]);
 CREATE TABLE b (m mood, p percent, tags TEXT[], ids BIGINT[]);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Numbers promote to the wider type
 
 ```sql

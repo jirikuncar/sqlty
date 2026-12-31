@@ -2,11 +2,6 @@
 
 The row type comes from the casts in the select list, whatever the query around it looks like.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## Casts and joins
 
 ```sql
@@ -163,11 +158,6 @@ SELECT (name IS NULL)::BOOLEAN AS isnull FROM users
 `TABLE name` is `SELECT * FROM name`, wherever a query can start: alone, after a `WITH`
 or a set operator, and in parentheses.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -197,7 +187,6 @@ SELECT 'a (TABLE tags' AS t, 'FOR NO KEY UPDATE' AS u /* (TABLE tags) */
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 ```sql

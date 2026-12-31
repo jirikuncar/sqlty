@@ -40,11 +40,6 @@ SELECT CAST(NULL AS SMALLINT) AS smallint, CAST(NULL AS INT) AS int, CAST(NULL A
 
 Same as the generic matrix.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ```sql
 SELECT CAST(NULL AS DECIMAL) AS decimal, CAST(NULL AS DATE) AS date, CAST(NULL AS TIME) AS time, CAST(NULL AS TIMESTAMP) AS timestamp, CAST(NULL AS INTERVAL) AS interval
 -- columns: decimal: decimal.Decimal | None (DECIMAL)
@@ -164,11 +159,6 @@ SELECT CAST(NULL AS DECIMAL) AS decimal, CAST(NULL AS UDECIMAL) AS udecimal, CAS
 ### In PostgreSQL
 
 PostgreSQL has no `GEOMETRYCOLLECTION` type, so it has no Python type there.
-
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
 
 ```sql
 SELECT CAST(NULL AS GEOMETRYCOLLECTION) AS shapes

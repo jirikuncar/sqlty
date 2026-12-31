@@ -6,9 +6,6 @@ table still see it.
 ## Tenant scope
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.tenancy]
 table = "orgs"
 ```
@@ -32,9 +29,6 @@ mine = SQL[tuple[str]]("--sql\nSELECT n FROM projects AS p(i, o, n) WHERE o = %s
 ## Deprecated column
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.deprecated-columns]
 "users.legacy_email" = { use = "email" }
 ```
@@ -53,11 +47,6 @@ emails = SQL[tuple[str | None]]("--sql\nSELECT old FROM users AS u(i, e, old)")
 ```
 
 ## Foreign key mismatch and fanout aggregate
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

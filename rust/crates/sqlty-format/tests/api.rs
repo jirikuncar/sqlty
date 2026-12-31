@@ -418,7 +418,11 @@ fn a_linter_forgets_a_query_after_4096_others() {
     let first = queries(0..100);
     timed(&first);
     let remembered = timed(&first);
-    timed(&queries(100..4196));
+    timed(
+        &(0..4096)
+            .map(|i| format!("x{i} = \"--sql\\nx{i}\"\n"))
+            .collect::<String>(),
+    );
     let forgotten = timed(&first);
     assert!(
         forgotten > remembered * 5,

@@ -7,7 +7,6 @@ A name without a mapping of its own is typed by its affinity.
 ```toml
 [tool.sqlty]
 dialect = "sqlite"
-schema = "schema.sql"
 ```
 
 ## Type names

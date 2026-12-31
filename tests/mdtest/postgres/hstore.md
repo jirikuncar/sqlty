@@ -12,12 +12,6 @@ CREATE EXTENSION IF NOT EXISTS hstore;
 CREATE TABLE items (id int PRIMARY KEY, tags hstore NOT NULL, extra hstore, name text NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Columns, operators, functions and parameters
 
 ```sql

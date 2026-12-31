@@ -4,11 +4,6 @@ Predefined and constructed types of ISO/IEC 9075-2 beyond the common ones. A
 type sqlty cannot map leaves its column untyped; the rest of the query is still
 typed.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## ISO types map to Python types
 
 Any `INTERVAL` is a `datetime.timedelta`, as psycopg loads it, and its

@@ -6,7 +6,6 @@
 ```toml
 [tool.sqlty]
 version = ">=16"
-schema = "schema.sql"
 
 [tool.sqlty.rules]
 stale-rewrite = "ignore"

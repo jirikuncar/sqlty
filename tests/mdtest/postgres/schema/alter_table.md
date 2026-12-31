@@ -3,12 +3,6 @@
 The schema is a catalog, not a list of `CREATE TABLE` statements: `ALTER TABLE`
 changes the columns a table has, so a migration history works as a schema file.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

@@ -14,6 +14,8 @@ use crate::signatures::{set_returning, signatures};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::facts::{shown, AnyOf};
+use super::merged::{Key, Merged};
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
@@ -84,6 +86,7 @@ pub(super) struct Resolved<'r, 'c> {
     pub(super) found: ColumnRef<'r, 'c>,
     parts: &'r [Ident],
     ambiguous: bool,
+    pub(super) merged: Option<(&'r Scope, Rc<Merged>)>,
 }
 
 impl<'a> Analyzer<'a> {
@@ -235,7 +238,19 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn find_column(&self, table: &str, column: &str) -> Option<ColumnRef<'_, 'a>> {
+    fn find_column<'r>(
+        &'r self,
+        source: &'r Source,
+        table: &str,
+        column: &str,
+    ) -> Option<ColumnRef<'r, 'a>> {
+        if let Some(rows) = &source.rows {
+            let column = rows.find(column, |name| self.same_column(name, column))?;
+            return Some(ColumnRef::Virtual {
+                column,
+                local: true,
+            });
+        }
         if let Some(found) = self.virtual_column(table, column) {
             return found.map(|column| ColumnRef::Virtual {
                 column,
@@ -302,7 +317,9 @@ impl<'a> Analyzer<'a> {
     fn qualifier(&self, resolved: &Resolved<'_, '_>) -> Highlight {
         let table = &*resolved.table;
         let named = table.rsplit('.').next().unwrap_or(table);
-        if self.virtuals.contains_key(table) || !resolved.reference.eq_ignore_ascii_case(named) {
+        if self.virtuals.contains_key(table)
+            || !shown(&resolved.reference).eq_ignore_ascii_case(named)
+        {
             Highlight::Variable { declaration: false }
         } else if self.schema.view(table).is_some() {
             Highlight::View
@@ -356,6 +373,14 @@ impl<'a> Analyzer<'a> {
                 let column = folded(ident, self.dialect);
                 let (source, read) = sources(scope, &self.outer)
                     .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
+                if let Some((merges, merged)) = self.merged_from(source, &column) {
+                    let kept = self.key(merged.keys.first()?, &merges.sources)?;
+                    return Some(Resolved {
+                        parts: std::slice::from_ref(ident),
+                        merged: Some((&merges.sources, merged)),
+                        ..kept
+                    });
+                }
                 (source, column, std::slice::from_ref(ident), read)
             }
             Expr::CompoundIdentifier(parts) if parts.len() >= 2 => {
@@ -379,10 +404,42 @@ impl<'a> Analyzer<'a> {
             column: original.map_or(column, Cow::Borrowed),
             found,
             parts,
+            merged: None,
         })
     }
 
-    fn source_column<'r>(
+    pub(super) fn key<'r>(&'r self, key: &Key, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
+        let source = scope.find(&key.reference)?;
+        let (table, original, found) = self.source_column(source, &key.column)?;
+        Some(Resolved {
+            reference: Cow::Borrowed(&source.reference),
+            table: Cow::Borrowed(table),
+            column: original.map_or_else(|| Cow::Owned(key.column.clone()), Cow::Borrowed),
+            found,
+            parts: &[],
+            ambiguous: false,
+            merged: None,
+        })
+    }
+
+    pub(super) fn merges_both_sides(&self, expr: &Expr, scope: &Scope) -> bool {
+        (self.merged_reference(expr, scope)).is_some_and(|(_, merged)| merged.keys.len() > 1)
+    }
+
+    pub(super) fn merged_reference<'r>(
+        &'r self,
+        expr: &'r Expr,
+        scope: &'r Scope,
+    ) -> Option<(&'r Scope, Rc<Merged>)> {
+        self.find_reference(expr, scope)?.merged
+    }
+
+    pub(super) fn merged_key(&self, expr: &Expr, scope: &Scope) -> Option<AnyOf> {
+        let (sources, merged) = self.merged_reference(expr, scope)?;
+        self.own_key(&merged, sources)
+    }
+
+    pub(super) fn source_column<'r>(
         &'r self,
         source: &'r Source,
         column: &str,
@@ -393,7 +450,7 @@ impl<'a> Analyzer<'a> {
             Some(Named::From(original)) => Some(original),
             Some(Named::Replaced) => return None,
         };
-        let found = self.find_column(table, original.unwrap_or(column))?;
+        let found = self.find_column(source, table, original.unwrap_or(column))?;
         Some((table, original, found))
     }
 
@@ -470,7 +527,14 @@ impl<'a> Analyzer<'a> {
                     self.check_deprecated(&resolved.table, &resolved.column);
                 }
                 let typed = resolved.found.typed(self.dialect);
-                let typed = self.narrowed_values(&resolved.reference, &resolved.column, typed);
+                let typed = match resolved
+                    .merged
+                    .as_ref()
+                    .and_then(|(_, merged)| merged.typed.clone())
+                {
+                    Some(typed) => typed,
+                    None => self.narrowed_values(&resolved.reference, &resolved.column, typed),
+                };
                 if typed.python.is_none() && self.diag.enabled() {
                     let origin = Self::origin(&resolved.found, &resolved.table, &resolved.column);
                     match (origin, &typed.sql) {
@@ -560,6 +624,7 @@ impl<'a> Analyzer<'a> {
         let column = folded(ident, self.dialect);
         if self
             .merged
+            .names
             .iter()
             .any(|merged| *merged == "*" || *merged == column)
         {
@@ -595,7 +660,7 @@ impl<'a> Analyzer<'a> {
             Rule::AmbiguousColumn,
             format!(
                 "column reference `{column}` is ambiguous: `{}` has more than one column of that name",
-                resolved.reference
+                shown(&resolved.reference)
             ),
         );
     }
@@ -686,8 +751,9 @@ impl<'a> Analyzer<'a> {
         }
         let mut tables: Vec<&str> = Vec::new();
         for source in &candidates {
-            if !tables.contains(&source.reference.as_str()) {
-                tables.push(&source.reference);
+            let reference = shown(&source.reference);
+            if !tables.contains(&reference) {
+                tables.push(reference);
             }
         }
         let suggestion = self.suggestion(column, &candidates);
@@ -734,13 +800,13 @@ impl<'a> Analyzer<'a> {
         };
         let references: Vec<&str> = all
             .iter()
-            .map(|source| source.reference.as_str())
+            .map(|source| shown(&source.reference))
             .filter(|reference| !reference.is_empty())
             .collect();
         all.iter()
             .copied()
             .find(named)
-            .map(|source| source.reference.as_str())
+            .map(|source| shown(&source.reference))
             .filter(|reference| !reference.is_empty())
             .or_else(|| suggest::closest(qualifier, &references))
     }

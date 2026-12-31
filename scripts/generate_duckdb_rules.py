@@ -331,6 +331,8 @@ def mdtest(rules: list[Rule]) -> str:
         "[tool.sqlty]",
         'dialect = "duckdb"',
         "```",
+        "",
+        "```sql",
     ]
     counts: dict[str, int] = defaultdict(int)
     for rule in rules:
@@ -338,13 +340,10 @@ def mdtest(rules: list[Rule]) -> str:
         suffix = f"-{counts[rule.name]}" if counts[rule.name] > 1 else ""
         rule_id = f"duckdb.catalog.{rule.name.replace('_', '-')}{suffix}"
         out += [
-            "",
-            "```sql",
             f"SELECT {rule.example} AS r",
             f"-- rules: r: {rule_id} / {rule_id}",
-            "```",
         ]
-    return "\n".join(out) + "\n"
+    return "\n".join([*out, "```"]) + "\n"
 
 
 def generate() -> tuple[dict[Path, str], list[str]]:

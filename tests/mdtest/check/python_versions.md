@@ -6,9 +6,6 @@ strings are still checked by line, but no row type is read
 shows the first version that reads the syntax and the one before it.
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-
 [tool.sqlty.rules]
 unparsed-query = "warn"
 ```

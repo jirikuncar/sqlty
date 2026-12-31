@@ -10,12 +10,6 @@ CREATE EXTENSION pg_trgm;
 CREATE TABLE users (id int PRIMARY KEY, name text NOT NULL, email text);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Functions and operators
 
 ```sql

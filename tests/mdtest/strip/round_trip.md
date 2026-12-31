@@ -5,7 +5,6 @@
 ```toml
 [tool.sqlty]
 python-version = "3.14"
-schema = "schema.sql"
 json-types = "typing.TypedDict"
 ```
 
@@ -153,7 +152,6 @@ print(time.time(), datetime.now())
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 row-style = "dataclass"
 ```
 
@@ -295,7 +293,6 @@ q = sy.SQL[tuple[int]]("--sql\nSELECT id::INTEGER FROM users")
 ```toml
 [tool.sqlty]
 json-types = "sqlty.JSON"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
