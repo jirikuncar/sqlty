@@ -488,14 +488,7 @@ impl Loader {
                 if let Rel::Table(table) = &mut rel {
                     let at = u32_range(&self.at);
                     if table.columns.iter().any(|c| c.at.end == 0) {
-                        let columns = &mut Arc::make_mut(table).columns;
-                        for column in columns.iter_mut().filter(|c| c.at.end == 0) {
-                            column.at = at.clone();
-                            if column.number == 0 {
-                                self.numbered += 1;
-                                column.number = self.numbered;
-                            }
-                        }
+                        self.numbered = placed(Arc::make_mut(table), &at, self.numbered);
                     }
                 }
                 let rel = self.within_limits(&key, rel);
@@ -612,6 +605,17 @@ pub(super) fn primary_key(table: &RawTable) -> Vec<String> {
     let mut key: Vec<_> = table.columns.iter().filter(|c| c.primary_key).collect();
     key.sort_by_key(|column| column.key_position);
     key.into_iter().map(|column| column.name.clone()).collect()
+}
+
+fn placed(table: &mut RawTable, at: &Range<u32>, mut numbered: u32) -> u32 {
+    for column in table.columns.iter_mut().filter(|c| c.at.end == 0) {
+        column.at = at.clone();
+        if column.number == 0 {
+            numbered += 1;
+            column.number = numbered;
+        }
+    }
+    numbered
 }
 
 pub(super) fn u32_range(at: &Range<usize>) -> Range<u32> {
