@@ -3,9 +3,11 @@ use std::collections::{BTreeSet, HashSet};
 use std::rc::Rc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sqlparser::ast::TableWithJoins;
 
 use super::hashing::ExprKey;
 use super::merged::Merges;
+use super::sources::{relation_name, relations};
 use crate::column::Nulls;
 use crate::values::Value;
 
@@ -37,16 +39,59 @@ pub(super) struct Facts {
     full: Rc<Vec<[Vec<String>; 2]>>,
     pub(super) natural: Rc<Vec<Rc<Merges>>>,
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
+    pub(super) group_exprs: Rc<FxHashSet<ExprKey>>,
     any_non_null: Rc<BTreeSet<AnyOf>>,
     pub(super) grouped: bool,
+    pub(super) by_sets: bool,
     pub(super) one_group: bool,
     pub(super) given_rows: bool,
     pub(super) lockstep: bool,
     rolled_up: Rc<Columns>,
+    pub(super) rolled_up_merged: Rc<BTreeSet<AnyOf>>,
     pub(super) rolled_up_exprs: Rc<FxHashSet<ExprKey>>,
     values: Rc<Values>,
     null: Rc<Columns>,
     pub(super) cases: Rc<Vec<Learned>>,
+}
+
+const OUTER: &str = " (outer)";
+
+pub(super) fn shown(reference: &str) -> &str {
+    reference.trim_end_matches(OUTER)
+}
+
+pub(super) struct Shadow(FxHashSet<String>);
+
+impl Shadow {
+    pub(super) fn of(from: &[TableWithJoins]) -> Self {
+        Shadow(relations(from).filter_map(relation_name).collect())
+    }
+
+    pub(super) fn hides(&self, reference: &str) -> bool {
+        self.0.contains(shown(reference))
+    }
+
+    pub(super) fn name(&self, reference: String) -> String {
+        match self.hides(&reference) {
+            true => reference + OUTER,
+            false => reference,
+        }
+    }
+
+    fn pairs(&self, pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+        let mut pairs: Vec<_> = (pairs.into_iter())
+            .map(|(reference, column)| (self.name(reference), column))
+            .collect();
+        pairs.sort_unstable();
+        pairs
+    }
+
+    fn rename<V: Clone>(&self, map: &mut Rc<FxHashMap<String, V>>) {
+        if map.keys().any(|reference| self.hides(reference)) {
+            let known = std::mem::take(Rc::make_mut(map)).into_iter();
+            *map = Rc::new(known.map(|(r, value)| (self.name(r), value)).collect());
+        }
+    }
 }
 
 impl Facts {
@@ -103,6 +148,7 @@ impl Facts {
     pub(super) fn without_exprs(&self) -> Self {
         Self {
             non_null_exprs: Rc::default(),
+            group_exprs: Rc::default(),
             ..self.clone()
         }
     }
@@ -171,18 +217,24 @@ impl Facts {
             .insert(column);
     }
 
-    pub(super) fn grouped_by_sets(mut self, kept: Learned) -> Self {
+    pub(super) fn lift(mut self, proven: Learned) -> Self {
         let rolled_up = Rc::make_mut(&mut self.rolled_up);
-        for (reference, column) in kept.any.into_iter().flatten().chain(kept.columns) {
+        for (reference, column) in proven.columns {
             if let Some(columns) = rolled_up.get_mut(&reference) {
                 columns.remove(&column);
             }
         }
-        for case in Rc::make_mut(&mut self.cases) {
-            case.exprs.clear();
+        if !self.rolled_up_merged.is_disjoint(&proven.any) {
+            Rc::make_mut(&mut self.rolled_up_merged).retain(|keys| !proven.any.contains(keys));
         }
-        self.non_null_exprs = Rc::new(kept.exprs);
+        self.group_exprs = Rc::new(proven.exprs);
         self
+    }
+
+    pub(super) fn is_grouped_by_sets(&self) -> bool {
+        !(self.rolled_up.is_empty()
+            && self.rolled_up_merged.is_empty()
+            && self.rolled_up_exprs.is_empty())
     }
 
     pub(super) fn contradicts(&self) -> bool {
@@ -209,45 +261,40 @@ impl Facts {
         }
     }
 
-    pub(super) fn without(&mut self, shadowed: impl Fn(&String) -> bool) {
-        fn forget<V: Clone>(map: &mut Rc<FxHashMap<String, V>>, gone: impl Fn(&String) -> bool) {
-            if map.keys().any(&gone) {
-                Rc::make_mut(map).retain(|r, _| !gone(r));
+    pub(super) fn hide(&mut self, by: &Shadow) {
+        by.rename(&mut self.null_extended);
+        by.rename(&mut self.non_null);
+        by.rename(&mut self.rolled_up);
+        by.rename(&mut self.values);
+        by.rename(&mut self.null);
+        by.rename(&mut self.matched);
+        if self.present.iter().any(|r| by.hides(r)) {
+            let present = std::mem::take(Rc::make_mut(&mut self.present));
+            self.present = Rc::new(present.into_iter().map(|r| by.name(r)).collect());
+        }
+        let mut matched = self.matched.values().flatten().flatten();
+        if matched.any(|(r, _)| by.hides(r)) {
+            let keys = Rc::make_mut(&mut self.matched).values_mut().flatten();
+            keys.for_each(|key| *key = by.pairs(std::mem::take(key)));
+        }
+        if self.full.iter().flatten().flatten().any(|r| by.hides(r)) {
+            let sides = Rc::make_mut(&mut self.full).iter_mut().flatten().flatten();
+            sides.for_each(|r| *r = by.name(std::mem::take(r)));
+        }
+        for merges in Rc::make_mut(&mut self.natural) {
+            *merges = merges.hidden(by);
+        }
+        for any in [&mut self.any_non_null, &mut self.rolled_up_merged] {
+            if any.iter().flatten().any(|(r, _)| by.hides(r)) {
+                let renamed = std::mem::take(Rc::make_mut(any)).into_iter();
+                *any = Rc::new(renamed.map(|keys| by.pairs(keys)).collect());
             }
         }
-        forget(&mut self.null_extended, &shadowed);
-        forget(&mut self.non_null, &shadowed);
-        if self.present.iter().any(&shadowed) {
-            Rc::make_mut(&mut self.present).retain(|r| !shadowed(r));
-        }
-        forget(&mut self.matched, &shadowed);
-        if self
-            .matched
-            .values()
-            .flatten()
-            .flatten()
-            .any(|(r, _)| shadowed(r))
-        {
-            Rc::make_mut(&mut self.matched).retain(|_, keys| {
-                keys.retain(|key| !key.iter().any(|(r, _)| shadowed(r)));
-                !keys.is_empty()
-            });
-        }
-        if self.full.iter().flatten().flatten().any(&shadowed) {
-            Rc::make_mut(&mut self.full).retain(|sides| !sides.iter().flatten().any(&shadowed));
-        }
-        let hidden = |merges: &Rc<Merges>| merges.sources.iter().any(|s| shadowed(&s.reference));
-        if self.natural.iter().any(hidden) {
-            Rc::make_mut(&mut self.natural).retain(|merges| !hidden(merges));
-        }
-        forget(&mut self.rolled_up, &shadowed);
-        forget(&mut self.values, &shadowed);
-        forget(&mut self.null, &shadowed);
-        if self.any_non_null.iter().flatten().any(|(r, _)| shadowed(r)) {
-            Rc::make_mut(&mut self.any_non_null)
-                .retain(|any| !any.iter().any(|(r, _)| shadowed(r)));
-        }
+    }
+
+    pub(super) fn forget_exprs(&mut self) {
         self.non_null_exprs = Rc::default();
+        self.group_exprs = Rc::default();
         self.rolled_up_exprs = Rc::default();
         self.cases = Rc::default();
     }
@@ -255,6 +302,8 @@ impl Facts {
     pub(super) fn ungrouped_rows(&self) -> Facts {
         Facts {
             rolled_up: Rc::default(),
+            rolled_up_merged: Rc::default(),
+            by_sets: false,
             rolled_up_exprs: Rc::default(),
             ..self.clone()
         }
@@ -462,10 +511,14 @@ impl Facts {
     }
 
     pub(super) fn knows_exprs(&self) -> bool {
-        !(self.non_null_exprs.is_empty() && self.rolled_up_exprs.is_empty())
+        !(self.non_null_exprs.is_empty()
+            && self.group_exprs.is_empty()
+            && self.rolled_up_exprs.is_empty())
     }
 
     pub(super) fn and(mut self, learned: Learned) -> Facts {
+        let alone = learned.any.iter().filter(|any| any.len() == 1);
+        add(&mut self.non_null, alone.flatten().cloned().collect());
         add(&mut self.non_null, learned.columns);
         if learned.present.iter().any(|r| !self.present.contains(r)) {
             Rc::make_mut(&mut self.present).extend(learned.present);

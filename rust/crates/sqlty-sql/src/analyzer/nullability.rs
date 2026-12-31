@@ -8,13 +8,13 @@ use sqlparser::ast::{
     TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, has_placeholder, tests_null};
+use super::ast::{conjuncts, has_placeholder, strip, tests_null};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::facts::{merge, Facts, Joins, Learned};
 use super::functions::{arg_list, function_name, positional_args};
-use super::grouping::has_aggregate;
+use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
     binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
@@ -418,31 +418,40 @@ fn is_now(expr: &Expr) -> bool {
 }
 
 fn rolled_up(select: &Select) -> Vec<&Expr> {
+    fn sets<'s>(expr: &'s Expr, into: &mut Vec<&'s Expr>) {
+        match expr {
+            Expr::Rollup(items) | Expr::Cube(items) | Expr::GroupingSets(items) => {
+                items.iter().flatten().for_each(|item| sets(item, into));
+            }
+            Expr::Tuple(items) => items.iter().for_each(|item| sets(item, into)),
+            Expr::Function(func) if matches!(&*function_name(func), "ROLLUP" | "CUBE") => {
+                (positional_args(&func.args).into_iter()).for_each(|item| sets(item, into));
+            }
+            other => into.push(other),
+        }
+    }
     let sqlparser::ast::GroupByExpr::Expressions(by, modifiers) = &select.group_by else {
         return Vec::new();
     };
     let mut found = Vec::new();
-    for expr in by {
-        match expr {
-            Expr::Rollup(sets) | Expr::Cube(sets) | Expr::GroupingSets(sets) => {
-                found.extend(sets.iter().flatten());
-            }
-            other if !modifiers.is_empty() => found.push(other),
-            _ => {}
-        }
-    }
+    by.iter()
+        .filter(|expr| !modifiers.is_empty() || is_grouping_set(expr))
+        .for_each(|expr| sets(expr, &mut found));
     found
+}
+
+fn is_grouping_set(expr: &Expr) -> bool {
+    matches!(
+        expr,
+        Expr::Rollup(_) | Expr::Cube(_) | Expr::GroupingSets(_)
+    )
 }
 
 fn is_grouped(select: &Select) -> bool {
     match &select.group_by {
         sqlparser::ast::GroupByExpr::Expressions(by, modifiers) if modifiers.is_empty() => {
             let aggregate_all = |expr: &Expr| {
-                matches!(expr, Expr::Tuple(items) if items.is_empty())
-                    || matches!(
-                        expr,
-                        Expr::Rollup(_) | Expr::Cube(_) | Expr::GroupingSets(_)
-                    )
+                matches!(expr, Expr::Tuple(items) if items.is_empty()) || is_grouping_set(expr)
             };
             !by.is_empty() && !by.iter().any(aggregate_all)
         }
@@ -453,36 +462,53 @@ fn is_grouped(select: &Select) -> bool {
 impl<'a> Analyzer<'a> {
     pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
-        facts.without(|reference| scope.reads(reference));
+        facts.forget_exprs();
         facts.join_all(self.outer_joins(&select.from));
         facts = self.with_using(facts);
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
         facts.given_rows = facts.one_group && self.rows_are_given(select);
         let sets = rolled_up(select);
+        facts.by_sets = !sets.is_empty();
         for expr in &sets {
-            let Some(resolved) = self.resolve_reference(expr, scope) else {
+            let expr = self.grouped_item(expr, select, scope);
+            if let Some(merged) = self.merged_key(expr, scope) {
+                Rc::make_mut(&mut facts.rolled_up_merged).insert(merged);
+            } else if let Some((reference, _, column)) = self.locate_column(expr, scope) {
+                facts.roll_up(reference, column);
+            } else {
                 Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
-                continue;
-            };
-            if let Some((sources, merged)) = &resolved.merged {
-                for key in merged.keys.iter().filter_map(|key| self.key(key, sources)) {
-                    facts.roll_up(key.reference.into_owned(), key.column.into_owned());
-                }
             }
-            facts.roll_up(
-                resolved.reference.into_owned(),
-                resolved.column.into_owned(),
-            );
         }
         let facts = self.narrow_select(select, scope, &facts);
-        if sets.is_empty() {
+        let Some(having) = select.having.as_ref().filter(|_| !sets.is_empty()) else {
             return facts;
+        };
+        let mut groups = self.clone();
+        groups.per_group = true;
+        facts.lift(groups.learn(having, true, scope))
+    }
+
+    fn grouped_item<'e>(&self, key: &'e Expr, select: &'e Select, scope: &Scope) -> &'e Expr {
+        let item = match (strip(key), position(key, self.dialect)) {
+            (_, Some(at)) => {
+                let at = usize::try_from(at).ok().and_then(|at| at.checked_sub(1));
+                at.and_then(|at| select.projection.get(at))
+            }
+            (Expr::Identifier(name), None) if !self.resolves(key, scope) => {
+                let name = fold(name, self.dialect);
+                select.projection.iter().find(|item| {
+                    matches!(item, SelectItem::ExprWithAlias { alias, .. } if fold(alias, self.dialect) == name)
+                })
+            }
+            _ => None,
+        };
+        match item {
+            Some(SelectItem::ExprWithAlias { expr, .. } | SelectItem::UnnamedExpr(expr)) => {
+                strip(expr)
+            }
+            _ => strip(key),
         }
-        let kept = (select.having.iter().flat_map(conjuncts)).filter(|term| !has_aggregate(term));
-        facts.grouped_by_sets(kept.fold(Learned::default(), |learned, term| {
-            learned.union(self.learn(term, true, scope))
-        }))
     }
 
     pub(super) fn column_key(&self, name: &str) -> String {
@@ -820,12 +846,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn keyed_nullability(&self, expr: &Expr, key: ExprKey, facts: &Facts) -> Option<Nullability> {
-        let known = if facts.non_null_exprs.contains(&key) {
-            Nullability::NonNull
-        } else if facts.rolled_up_exprs.contains(&key) {
-            Nullability::Nullable
-        } else {
-            return None;
+        let in_rows = !facts.by_sets && facts.non_null_exprs.contains(&key);
+        let known = match facts.group_exprs.contains(&key) {
+            true => Nullability::NonNull,
+            false if facts.rolled_up_exprs.contains(&key) => Nullability::Nullable,
+            false if in_rows => Nullability::NonNull,
+            false => return None,
         };
         if has_placeholder(expr) {
             self.param_nulls.set(true);
@@ -1344,7 +1370,10 @@ impl<'a> Analyzer<'a> {
         }
         let behavior = info.map_or(Behavior::Scalar, |info| info.behavior);
         if behavior != Behavior::Scalar {
-            let rows = facts.ungrouped_rows();
+            let rows = match func.over {
+                Some(_) => facts.clone(),
+                None => facts.ungrouped_rows(),
+            };
             let in_rows = |value: Option<&Expr>| {
                 value.map_or(Nulls::UNKNOWN, |value| {
                     self.nullability(value, scope, &rows)

@@ -13,6 +13,7 @@ use crate::catalog::fold;
 
 use super::context::Rows;
 use super::dialect::SqlDialect;
+use super::facts::Shadow;
 use super::names::{alias_name, object_name, table_key};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -109,6 +110,14 @@ impl Scope {
             .correlated
             .set((Rc::clone(outer), Rc::clone(&combined)));
         combined
+    }
+
+    pub(super) fn hidden(&self, by: &Shadow) -> Scope {
+        let hide = |source: &Source| Source {
+            reference: by.name(source.reference.clone()),
+            ..source.clone()
+        };
+        self.iter().map(hide).collect()
     }
 
     pub(super) fn position(&self, reference: &str) -> Option<usize> {

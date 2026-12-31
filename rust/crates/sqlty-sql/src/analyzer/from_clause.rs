@@ -13,7 +13,7 @@ use crate::column::{any_nullable, Column, Nullability, Nulls};
 
 use super::aliases::Renamed;
 use super::context::Analyzer;
-use super::facts::Facts;
+use super::facts::{Facts, Shadow};
 use super::fanout::inner_ons;
 use super::merged_star::{joined as joined_relations, MAX_JOINED};
 use super::names::{alias_name, object_name, rename_columns, table_key};
@@ -47,6 +47,28 @@ fn kept_ons(from: &[TableWithJoins]) -> Conditions<'_> {
 
 impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
+        if self.outer.is_empty() && self.facts == Facts::default() {
+            return self.scope_within(from, self);
+        }
+        let shadow = Shadow::of(from);
+        let mut inner = self.clone();
+        if self
+            .outer
+            .iter()
+            .any(|source| shadow.hides(&source.reference))
+        {
+            inner.outer = Rc::new(self.outer.hidden(&shadow));
+        }
+        inner.merged = self.merged.hidden(&shadow);
+        inner.facts.hide(&shadow);
+        inner.scope_within(from, self)
+    }
+
+    fn scope_within(
+        &self,
+        from: &[TableWithJoins],
+        beside: &Analyzer<'a>,
+    ) -> Inferred<(Analyzer<'a>, Scope)> {
         self.check_duplicate_names(from);
         let mut analyzer = self.clone();
         analyzer.merged = self.merges(&[], &Scope::new());
@@ -168,6 +190,10 @@ impl<'a> Analyzer<'a> {
                     if *lateral || !analyzer.dialect.checks_names() {
                         inner.outer = analyzer.outer_of(subquery, &scope);
                         inner.facts = facts;
+                    } else {
+                        inner.outer = Rc::clone(&beside.outer);
+                        inner.merged = beside.merges(&[], &Scope::new());
+                        inner.facts = beside.facts.clone();
                     }
                     let before: Vec<&Expr> = ons
                         .get(read..)
@@ -285,9 +311,8 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn joined_facts(&self, from: &[TableWithJoins]) -> Facts {
-        let names: HashSet<String> = relations(from).filter_map(relation_name).collect();
         let mut facts = self.facts.clone();
-        facts.without(|reference| names.contains(reference));
+        facts.forget_exprs();
         facts.join_all(self.outer_joins(from));
         facts
     }

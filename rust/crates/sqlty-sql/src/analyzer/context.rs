@@ -41,6 +41,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) barring: Option<Clause>,
     pub(super) barred: Option<Rc<Barred>>,
     pub(super) accepted: Option<Accepted>,
+    pub(super) per_group: bool,
 }
 
 #[derive(Clone, Default)]
@@ -81,6 +82,7 @@ impl<'a> Analyzer<'a> {
             barring: None,
             barred: None,
             accepted: None,
+            per_group: false,
         }
     }
 

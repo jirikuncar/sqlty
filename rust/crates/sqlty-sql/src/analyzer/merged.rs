@@ -1,6 +1,6 @@
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::facts::{Facts, Learned};
+use super::facts::{AnyOf, Facts, Learned, Shadow};
 use super::merged_star::{joined, shape, using_names, Shape, Side, MAX_JOINED};
 use super::narrowing::inner_joins;
 use super::resolve::{ColumnRef, Resolved};
@@ -41,7 +41,7 @@ impl Merged {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Step {
     left: Range<usize>,
     right: Range<usize>,
@@ -79,6 +79,20 @@ impl Eq for Merges {}
 impl Merges {
     pub(super) fn proves_shared_names(&self) -> bool {
         (self.steps.iter()).any(|step| step.kept && step.using.is_none())
+    }
+
+    pub(super) fn hidden(self: &Rc<Self>, by: &Shadow) -> Rc<Self> {
+        let outer = self.outer.as_ref().map(|outer| outer.hidden(by));
+        if outer == self.outer && !self.sources.iter().any(|s| by.hides(&s.reference)) {
+            return Rc::clone(self);
+        }
+        Rc::new(Merges {
+            names: self.names.clone(),
+            steps: self.steps.clone(),
+            sources: self.sources.hidden(by),
+            outer,
+            read: RefCell::default(),
+        })
     }
 
     fn level(self: &Rc<Self>) -> Option<Rc<Self>> {
@@ -317,19 +331,44 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn own_key(&self, merged: &Merged, scope: &Scope) -> Option<AnyOf> {
+        (merged.typed.is_some() || merged.keys.len() > 1).then(|| {
+            let mut keys: AnyOf = (merged.keys.iter())
+                .filter_map(|key| self.key(key, scope))
+                .map(|key| (key.reference.into_owned(), key.column.into_owned()))
+                .collect();
+            keys.sort_unstable();
+            keys
+        })
+    }
+
     pub(super) fn merged_nulls(&self, merged: &Merged, scope: &Scope, facts: &Facts) -> Nulls {
+        if !facts.is_grouped_by_sets() {
+            return self.merged_row_nulls(merged, scope, facts);
+        }
+        match self.is_rolled_up(merged, scope, facts) {
+            true => Nulls::NULLABLE,
+            false => self.merged_row_nulls(merged, scope, &facts.ungrouped_rows()),
+        }
+    }
+
+    pub(super) fn is_rolled_up(&self, merged: &Merged, scope: &Scope, facts: &Facts) -> bool {
+        let own = self.own_key(merged, scope);
+        let as_a_whole = own.is_some() && std::ptr::eq(scope, &self.merged.sources);
+        let by_key = || {
+            (merged.keys.iter())
+                .filter_map(|key| self.key(key, scope))
+                .any(|key| facts.is_rolled_up(&key.reference, &key.column))
+        };
+        own.is_some_and(|own| facts.rolled_up_merged.contains(&own)) || (!as_a_whole && by_key())
+    }
+
+    fn merged_row_nulls(&self, merged: &Merged, scope: &Scope, facts: &Facts) -> Nulls {
         let keys: Vec<(Resolved, bool)> = (merged.keys.iter())
             .filter_map(|key| Some((self.key(key, scope)?, key.proven)))
             .collect();
-        let named: Vec<(&str, &str)> = (keys.iter())
-            .map(|(key, _)| (&*key.reference, &*key.column))
-            .collect();
         let read = (keys.iter()).map(|(key, _)| self.resolved_nulls(key, facts));
-        let nulls = all_nullable(read.chain(self.full_join_nulls(&keys, facts)));
-        match facts.one_is_non_null(&named) {
-            true => nulls.narrowed(),
-            false => nulls,
-        }
+        all_nullable(read.chain(self.full_join_nulls(&keys, facts)))
     }
 
     pub(super) fn coalesced_nulls(
@@ -350,6 +389,15 @@ impl<'a> Analyzer<'a> {
     }
 
     fn full_join_nulls(&self, keys: &[(Resolved, bool)], facts: &Facts) -> Option<Nulls> {
+        let named: Vec<(&str, &str)> = (keys.iter())
+            .map(|(key, _)| (&*key.reference, &*key.column))
+            .collect();
+        if facts.one_is_non_null(&named) {
+            return Some(
+                all_nullable(keys.iter().map(|(key, _)| self.resolved_nulls(key, facts)))
+                    .narrowed(),
+            );
+        }
         let present = facts.one_is_present(keys.iter().map(|(key, _)| &*key.reference).collect());
         if present.is_empty() {
             return None;

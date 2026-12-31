@@ -15,7 +15,7 @@ use crate::signatures::{set_returning, signatures};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::facts::AnyOf;
+use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
 use super::names::table_key;
 use super::sources::{relations, Named, Scope, Source, Table};
@@ -318,7 +318,9 @@ impl<'a> Analyzer<'a> {
     fn qualifier(&self, resolved: &Resolved<'_, '_>) -> Highlight {
         let table = &*resolved.table;
         let named = table.rsplit('.').next().unwrap_or(table);
-        if self.virtuals.contains_key(table) || !resolved.reference.eq_ignore_ascii_case(named) {
+        if self.virtuals.contains_key(table)
+            || !shown(&resolved.reference).eq_ignore_ascii_case(named)
+        {
             Highlight::Variable { declaration: false }
         } else if self.schema.view(table).is_some() {
             Highlight::View
@@ -422,19 +424,20 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn merges_both_sides(&self, expr: &Expr, scope: &Scope) -> bool {
-        self.both_sides(expr, scope).is_some()
+        (self.merged_reference(expr, scope)).is_some_and(|(_, merged)| merged.keys.len() > 1)
     }
 
-    pub(super) fn both_sides(&self, expr: &Expr, scope: &Scope) -> Option<AnyOf> {
-        let (sources, merged) = self.find_reference(expr, scope)?.merged?;
-        (merged.keys.len() > 1).then(|| {
-            let mut keys: AnyOf = (merged.keys.iter())
-                .filter_map(|key| self.key(key, sources))
-                .map(|key| (key.reference.into_owned(), key.column.into_owned()))
-                .collect();
-            keys.sort_unstable();
-            keys
-        })
+    pub(super) fn merged_reference<'r>(
+        &'r self,
+        expr: &'r Expr,
+        scope: &'r Scope,
+    ) -> Option<(&'r Scope, Rc<Merged>)> {
+        self.find_reference(expr, scope)?.merged
+    }
+
+    pub(super) fn merged_key(&self, expr: &Expr, scope: &Scope) -> Option<AnyOf> {
+        let (sources, merged) = self.merged_reference(expr, scope)?;
+        self.own_key(&merged, sources)
     }
 
     pub(super) fn source_column<'r>(
@@ -657,7 +660,7 @@ impl<'a> Analyzer<'a> {
             Rule::AmbiguousColumn,
             format!(
                 "column reference `{column}` is ambiguous: `{}` has more than one column of that name",
-                resolved.reference
+                shown(&resolved.reference)
             ),
         );
     }
@@ -748,8 +751,9 @@ impl<'a> Analyzer<'a> {
         }
         let mut tables: Vec<&str> = Vec::new();
         for source in &candidates {
-            if !tables.contains(&source.reference.as_str()) {
-                tables.push(&source.reference);
+            let reference = shown(&source.reference);
+            if !tables.contains(&reference) {
+                tables.push(reference);
             }
         }
         let suggestion = self.suggestion(column, &candidates);
@@ -796,13 +800,13 @@ impl<'a> Analyzer<'a> {
         };
         let references: Vec<&str> = all
             .iter()
-            .map(|source| source.reference.as_str())
+            .map(|source| shown(&source.reference))
             .filter(|reference| !reference.is_empty())
             .collect();
         all.iter()
             .copied()
             .find(named)
-            .map(|source| source.reference.as_str())
+            .map(|source| shown(&source.reference))
             .filter(|reference| !reference.is_empty())
             .or_else(|| suggest::closest(qualifier, &references))
     }
