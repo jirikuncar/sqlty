@@ -673,7 +673,7 @@ SELECT s FROM source
 
 ## A dropped constraint SQLTy cannot name
 
-`SET STATISTICS` leaves `t` unknown, and a renamed column leaves the names of `e`'s constraints
+`STORAGE` leaves `t` unknown, and a renamed column leaves the names of `e`'s constraints
 unknown.
 
 `schema.sql`:
@@ -686,16 +686,18 @@ CREATE TABLE e (kind k NOT NULL, a INTEGER, n INTEGER NOT NULL, CONSTRAINT pairs
 CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')));
 CREATE VIEW v AS SELECT s FROM t;
 CREATE VIEW w AS SELECT r FROM e, o WHERE ((n = 1 AND r = 'p') OR (n = 2 AND r = 'q')) AND kind = 'a';
-ALTER TABLE t ALTER COLUMN id SET STATISTICS 5;
+CREATE VIEW more AS SELECT r FROM w UNION ALL SELECT 'z';
+ALTER TABLE t ADD COLUMN y TEXT STORAGE external;
 ALTER TABLE t DROP CONSTRAINT t_s_check;
 ALTER TABLE e RENAME COLUMN kind TO renamed;
 ALTER TABLE e DROP CONSTRAINT pairs;
 ```
 
 ```sql
-SELECT v.s, w.r FROM v, w
+SELECT v.s, w.r, more.r AS again FROM v, w, more
 -- columns: s: str (TEXT)
 -- columns: r: str (TEXT)
+-- columns: again: str (TEXT)
 ```
 
 ## An enum column gets its labels back
