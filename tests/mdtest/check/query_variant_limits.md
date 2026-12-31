@@ -4,9 +4,6 @@ The bounds of the walk that reads query variants. Past one, the query is reporte
 checked on part of its variants.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 dynamic-query = "warn"
 unchecked-query = "warn"
@@ -35,7 +32,6 @@ def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: ty
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 preview = false
 
 [tool.sqlty.rules]
@@ -56,7 +52,6 @@ def find(flag: bool) -> list[tuple[str]]:
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 max-query-variants = 1
 
 [tool.sqlty.rules]
@@ -77,7 +72,6 @@ def find(flag: bool) -> list[tuple[int]]:
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 max-query-variants = 1
 
 [tool.sqlty.rules]

@@ -8,11 +8,6 @@ NULL; `redundant-optional` (opt-in) reports an optional field for a column that 
 Unless a section says otherwise, the queries read a `users` table whose `name` can be
 NULL and `nick` cannot.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -229,8 +224,6 @@ only = fetch_all("SELECT id, owner_id FROM coupons WHERE owner_id = %(owner)s", 
 Casts with no schema carry no nullability, so they are neither optional nor reported.
 
 ```toml
-[tool.sqlty]
-
 [tool.sqlty.rules]
 redundant-optional = "error"
 ```
@@ -251,10 +244,6 @@ q = SQL[User]("--sql\nSELECT id::INTEGER, name::TEXT FROM users")
 
 A column that is the literal `NULL` is `None` in a row type: a tuple item or a field
 typed as anything else is reported, and an optional field fits it.
-
-```toml
-[tool.sqlty]
-```
 
 ```python
 from typing import NamedTuple
@@ -288,9 +277,6 @@ for that call; `None`, an optional or an unknown argument keeps it nullable. The
 calls here return tuples, which `tuple-rows` would report.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 tuple-rows = "ignore"
 ```
@@ -448,8 +434,6 @@ INSERT` row trigger may change the row, so it keeps the column nullable.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 
 [[tool.sqlty.functions]]
 import-path = "db.fetch_all"
@@ -528,8 +512,6 @@ resolve, and a union or alias of these.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 
 [[tool.sqlty.functions]]
 import-path = "db.fetch_all"
@@ -780,8 +762,6 @@ can be `None`; outside, the parameter keeps its type.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 
 [[tool.sqlty.functions]]
 import-path = "db.fetch_all"
@@ -1173,8 +1153,6 @@ class they belong to, and the first iterable of a comprehension outside the comp
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 
 [[tool.sqlty.functions]]
 import-path = "db.fetch_all"
@@ -1298,8 +1276,6 @@ stands for.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 
 [[tool.sqlty.functions]]
 import-path = "db.fetch_all"
@@ -1765,11 +1741,6 @@ def run(conn: psycopg.Connection, owner_id: OwnerId, maybe: OwnerId | None) -> N
 
 A `%s` inside a string literal is text, not an argument: binding the arguments leaves it.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -1812,11 +1783,6 @@ def commented(a: int, b: int | None) -> None:
 
 An argument that only filters rows leaves a nullable column nullable, and one written
 into the returned row makes that column non-null.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

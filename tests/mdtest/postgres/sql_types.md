@@ -10,10 +10,6 @@ CREATE TABLE t (n INTEGER NOT NULL, x TEXT NOT NULL);
 ```
 
 ```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

@@ -3,11 +3,6 @@
 Paths that bind the same names are merged only when the merged conditions take exactly
 those paths, so no variant combines conditions that no input can.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

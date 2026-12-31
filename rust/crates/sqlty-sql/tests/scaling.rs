@@ -1,6 +1,7 @@
 //! Editor and check work grows at worst linearly with the parts of a query: 16 times the
 //! CTEs, `WHEN`s or nesting may cost at most 32 times, far from the 256 of a quadratic pass.
 
+use std::cell::Cell;
 use std::hint::black_box;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -40,8 +41,12 @@ fn thread_time() -> Duration {
     START.get_or_init(std::time::Instant::now).elapsed()
 }
 
+thread_local! {
+    static RUNS: Cell<usize> = const { Cell::new(3) };
+}
+
 fn best<T>(run: impl Fn() -> T) -> Duration {
-    (0..3)
+    (0..RUNS.get())
         .map(|_| {
             let start = thread_time();
             black_box(run());
@@ -483,6 +488,27 @@ const CASES: [Case; 26] = [
     Case { name: "rejected values", small: 256, large: 4096, measure: rejected_values },
 ];
 
+fn over_bound(case: &Case) -> Vec<String> {
+    let small = (case.measure)(case.small);
+    let slow = |runs: usize| -> Vec<String> {
+        RUNS.set(runs);
+        let large = (case.measure)(case.large);
+        let slow = small.iter().zip(&large);
+        slow.filter(|((_, small), (_, large))| !within_linear(*small, *large))
+            .map(|((name, small), (_, large))| {
+                format!(
+                    "{} {name}: {small:?} for {}, {large:?} for {}",
+                    case.name, case.small, case.large
+                )
+            })
+            .collect()
+    };
+    match slow(1) {
+        once if once.is_empty() => once,
+        _ => slow(3),
+    }
+}
+
 #[test]
 fn work_grows_linearly_with_the_parts_of_a_query() {
     let slow: Vec<String> = std::thread::scope(|scope| {
@@ -490,21 +516,9 @@ fn work_grows_linearly_with_the_parts_of_a_query() {
             .iter()
             .map(|case| {
                 let segment = std::thread::Builder::new().stack_size(16 << 20);
-                let measured = move || {
-                    let (small, large) = ((case.measure)(case.small), (case.measure)(case.large));
-                    small
-                        .into_iter()
-                        .zip(large)
-                        .filter(|((_, small), (_, large))| !within_linear(*small, *large))
-                        .map(|((name, small), (_, large))| {
-                            format!(
-                                "{} {name}: {small:?} for {}, {large:?} for {}",
-                                case.name, case.small, case.large
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                };
-                segment.spawn_scoped(scope, measured).expect("a thread")
+                segment
+                    .spawn_scoped(scope, || over_bound(case))
+                    .expect("a thread")
             })
             .collect();
         threads

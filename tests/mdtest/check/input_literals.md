@@ -4,10 +4,6 @@ PostgreSQL turns a string literal into a value while it parses the query, so tex
 input function refuses fails before any row is read.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```

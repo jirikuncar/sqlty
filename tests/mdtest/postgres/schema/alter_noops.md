@@ -4,12 +4,6 @@ Only actions that change a table's columns or their types can leave it with an
 unknown shape. Constraints, storage options, tablespaces, partitions and the like
 leave the columns as they are, also when sqlparser cannot read the statement.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Storage and constraint options
 
 The last constraint uses an option sqlparser cannot read.

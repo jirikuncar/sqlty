@@ -9,11 +9,6 @@ A skeleton's detail is the snippet it inserts, in LSP syntax: `${1:name}` is a t
 CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 ## Empty query
 
 ```python

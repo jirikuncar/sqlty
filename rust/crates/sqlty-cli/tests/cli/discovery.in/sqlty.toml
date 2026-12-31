@@ -1,2 +1,3 @@
 schema = "schema.sql"
 extend-exclude = ["generated"]
+migrations = "m"

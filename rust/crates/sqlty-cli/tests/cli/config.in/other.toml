@@ -1,5 +1,6 @@
 dialect = "sqlite"
 schema = "schema.sql"
+python-version = "3.14"
 
 [rules]
 unknown-column = "ignore"

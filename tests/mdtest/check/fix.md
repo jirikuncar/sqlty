@@ -165,11 +165,6 @@ r = "--sql\nSELECT id::INTEGER FROM users"
 
 ## Star expansion
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -370,11 +365,6 @@ t = SQL[tuple[int]]("--sql\nselect  * from users")
 ```
 
 ## Stars over several tables
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

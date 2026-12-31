@@ -25,12 +25,6 @@ CREATE TABLE t (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Dates, times and intervals
 
 ```sql

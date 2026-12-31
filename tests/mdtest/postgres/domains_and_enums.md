@@ -4,12 +4,6 @@ A column typed by a domain gets the domain's base type; one typed by an enum is
 a `typing.Literal` of the enum's labels. The `-- columns:` SQL type is the base
 type for a domain and the enum's own (unqualified, upper-case) name for an enum.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Domain resolves to its base type
 
 `schema.sql`:

@@ -30,11 +30,6 @@ ALTER TABLE kept RENAME COLUMN id TO key;
 ALTER TABLE kept ALTER COLUMN key TYPE BIGINT;
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 A column shows its comment, and so does its result column:
 
 ```python
@@ -130,7 +125,6 @@ ALTER TABLE users MODIFY COLUMN email TEXT;
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 A column and the table show their comments:
@@ -181,7 +175,6 @@ COMMENT ON COLUMN t.a IS 'Counted';
 ```toml
 [tool.sqlty]
 dialect = "duckdb"
-schema = "schema.sql"
 ```
 
 ```python
@@ -213,11 +206,6 @@ COMMENT ON COLUMN v.id IS 'Gone';
 COMMENT ON COLUMN v.id IS NULL;
 ```
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 A view column whose comment was removed has none:
 
 ```python
@@ -246,7 +234,6 @@ ALTER TABLE u COMMENT = 'It\'s u';
 ```toml
 [tool.sqlty]
 dialect = "mysql"
-schema = "schema.sql"
 ```
 
 `COMMENT` without `=`, with a doubled quote:

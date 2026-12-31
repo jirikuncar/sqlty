@@ -3,11 +3,6 @@
 A JSON member built from a column with a value set is still a string or an integer
 scalar: the annotation `str` or `int` fits, and a `Literal` is not a mismatch.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

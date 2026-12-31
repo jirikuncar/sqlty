@@ -2,12 +2,6 @@
 
 A view column has the type and nullability of the expression that defines it.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

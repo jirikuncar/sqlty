@@ -3,12 +3,6 @@
 As in PostgreSQL, `CREATE ... IF NOT EXISTS` keeps what is already there, and
 `CREATE OR REPLACE` replaces it.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

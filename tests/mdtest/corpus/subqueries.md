@@ -3,12 +3,6 @@
 A scalar subquery reads as NULL when it returns no row. An aggregate without `GROUP BY` or
 `HAVING` always returns exactly one row; a grouped or filtered one can return none.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

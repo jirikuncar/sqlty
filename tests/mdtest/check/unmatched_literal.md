@@ -3,11 +3,6 @@
 `unmatched-literal` reports a `WHERE` term that compares a column of known values with
 constants it never holds.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

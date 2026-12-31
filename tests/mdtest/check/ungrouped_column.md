@@ -1,9 +1,6 @@
 # ungrouped-column
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 ungrouped-column = "error"
 stale-type = "ignore"

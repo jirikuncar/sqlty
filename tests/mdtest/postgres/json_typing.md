@@ -1,10 +1,5 @@
 # PostgreSQL JSON Typing
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 JSON and JSONB columns are `Any`; extracting a field with `->>` gives nullable text, and a cast picks the Python type.
 
 ## Casts and field extraction
@@ -106,11 +101,6 @@ path matches nothing.
 
 ```sql
 CREATE TABLE docs (id INTEGER NOT NULL, body JSONB NOT NULL, raw TEXT);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```sql

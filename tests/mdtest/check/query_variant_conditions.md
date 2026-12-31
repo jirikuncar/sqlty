@@ -3,11 +3,6 @@
 Two branches on one condition are checked only in the variants an input can reach, unless
 something between them can change the condition: then the crossed `SELECT id` is checked too.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

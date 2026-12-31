@@ -2,11 +2,6 @@
 
 A CTE is read like a table, whether it is plain, recursive or writable.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-```
-
 ## CTEs
 
 The columns of a CTE come from its query, so a nullable column stays nullable through the chain, and
@@ -24,11 +19,6 @@ CREATE TABLE users (
 );
 CREATE TABLE orders (id SERIAL PRIMARY KEY, user_id INTEGER NOT NULL);
 CREATE TABLE categories (id SERIAL PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER);
-```
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
 ```
 
 ```sql
@@ -126,9 +116,7 @@ WITH RECURSIVE t(j) AS (
 )
 SELECT * FROM t
 -- columns: j: int (INT)
-```
 
-```sql
 SELECT 1 AS n UNION ALL (WITH s(i) AS (VALUES (1) UNION ALL SELECT 2) SELECT i FROM s)
 -- columns: n: int (INT)
 ```

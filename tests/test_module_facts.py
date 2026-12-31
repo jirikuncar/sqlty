@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import itertools
 import re
+from collections import defaultdict
 from pathlib import Path
 
 import pytest
@@ -116,24 +117,27 @@ def assert_same(text: str) -> None:
 CLI_CASES = ROOT / "rust" / "crates" / "sqlty-cli" / "tests" / "cli"
 
 
-def _corpus() -> list[tuple[str, str]]:
-    found = [
-        (str(path.relative_to(ROOT)), path.read_text())
-        for path in sorted(ROOT.glob("**/*.py"))
-        if ".venv" not in path.parts
-        and "target" not in path.parts
-        and not path.is_relative_to(CLI_CASES)
-    ]
+def _corpus() -> dict[str, list[tuple[str, str]]]:
+    found: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
+    for path in sorted(ROOT.glob("**/*.py")):
+        if not {".venv", "target"} & set(path.parts) and not path.is_relative_to(CLI_CASES):
+            name = path.relative_to(ROOT)
+            found[str(name.parent)].append((str(name), path.read_text()))
     for path in sorted((ROOT / "tests" / "mdtest").glob("**/*.md")):
-        for index, block in enumerate(
-            re.findall(r"```python\n(.*?)```", path.read_text(), re.DOTALL)
-        ):
-            found.append((f"{path.relative_to(ROOT)}#{index}", block))
+        name = path.relative_to(ROOT)
+        blocks = re.findall(r"```python\n(.*?)```", path.read_text(), re.DOTALL)
+        found[str(name.parent)] += [(f"{name}#{i}", block) for i, block in enumerate(blocks)]
     return found
 
 
-@pytest.mark.parametrize(
-    ("name", "text"), _corpus(), ids=lambda value: value if "/" in value else ""
-)
-def test_corpus(name: str, text: str) -> None:
-    assert_same(text)
+CORPUS = _corpus()
+
+
+@pytest.mark.parametrize("folder", CORPUS)
+def test_corpus(folder: str) -> None:
+    for name, text in CORPUS[folder]:
+        try:
+            assert_same(text)
+        except AssertionError as error:
+            error.add_note(name)
+            raise

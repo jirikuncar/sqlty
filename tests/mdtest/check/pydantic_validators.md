@@ -6,12 +6,6 @@
 CREATE TABLE events (id INTEGER PRIMARY KEY, at TIMESTAMPTZ NOT NULL, ended TIMESTAMPTZ);
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## A validator in `Annotated`
 
 A field is checked by its declared type, whenever its validator runs.

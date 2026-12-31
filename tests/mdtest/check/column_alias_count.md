@@ -4,9 +4,6 @@
 relation it renames has, on the list.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-
 [tool.sqlty.rules]
 select-star = "ignore"
 stale-rewrite = "ignore"

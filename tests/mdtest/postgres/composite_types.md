@@ -4,12 +4,6 @@ A column of a composite type (`CREATE TYPE ... AS (...)`) is a `tuple` of its fi
 in declaration order. Every field can be NULL: a composite field has no `NOT NULL`, unless
 its type is a domain that rejects NULL.
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

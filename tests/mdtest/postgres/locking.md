@@ -19,12 +19,6 @@ CREATE TABLE orders (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Lock strengths
 
 The strength does not change the row type.

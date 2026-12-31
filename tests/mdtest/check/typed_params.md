@@ -3,11 +3,6 @@
 `SQL[R, P]`: `check` reads `R` as the row type, and `params-type-mismatch` compares `P`
 with the parameters of the query.
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql

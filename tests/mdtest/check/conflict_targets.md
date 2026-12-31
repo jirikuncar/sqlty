@@ -6,10 +6,6 @@ matching the ON CONFLICT specification`, and only when it plans the query, so pr
 not enough to notice.
 
 ```toml
-[tool.sqlty]
-schema = "schema.sql"
-dialect = "postgres"
-
 [tool.sqlty.rules]
 stale-rewrite = "ignore"
 ```
@@ -62,6 +58,7 @@ PostgreSQL: `ON CONFLICT DO UPDATE requires inference specification or constrain
 
 ```sql
 CREATE TABLE t (id INT);
+DO $$ BEGIN ALTER TABLE t ADD COLUMN note TEXT; END $$;
 ```
 
 ```python
@@ -69,6 +66,8 @@ from sqlty import SQL
 
 # error: [rejected-query] "PostgreSQL rejects `ON CONFLICT DO UPDATE` without the columns or constraint that conflict"
 a = SQL("--sql\nINSERT INTO t (id) VALUES (1) ON CONFLICT DO UPDATE SET id = 2")
+# error: [rejected-query] "PostgreSQL rejects `ON CONFLICT (id)`: `t` has no unique index on exactly these columns"
+b = SQL("--sql\nINSERT INTO t (id) VALUES (1) ON CONFLICT (id) DO NOTHING")
 ```
 
 ## Keys follow the migrations
@@ -163,6 +162,7 @@ dialect = "sqlite"
 CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, name TEXT, slug TEXT, code TEXT);
 CREATE UNIQUE INDEX users_slug ON users (slug) WHERE name IS NULL;
 CREATE UNIQUE INDEX users_code ON users ('code');
+CREATE UNIQUE INDEX users_constant ON users (1);
 ```
 
 ```python

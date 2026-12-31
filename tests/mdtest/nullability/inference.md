@@ -7,11 +7,6 @@ is optional: a column of unknown nullability keeps its plain type.
 
 ## Schema columns without NOT NULL
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -57,11 +52,6 @@ q = SQL[tuple[int, str]]("--sql\nSELECT id, name FROM users")
 
 ## Table-level and ALTER TABLE constraints
 
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
-
 `schema.sql`:
 
 ```sql
@@ -78,11 +68,6 @@ SELECT x, y, z FROM a
 
 A generated column is as nullable as the expression it is computed from.
 `DROP EXPRESSION` makes it a plain column.
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 
@@ -113,7 +98,6 @@ SQLite lets a generated column read another, which then stays nullable.
 
 ```toml
 [tool.sqlty]
-schema = "schema.sql"
 dialect = "sqlite"
 ```
 
@@ -136,10 +120,6 @@ SELECT upper_first, shout FROM people
 
 Nothing says `id` can be NULL, so a cast is not made optional.
 
-```toml
-[tool.sqlty]
-```
-
 ```sql
 SELECT id::INTEGER, name::TEXT FROM users
 -- inferred: tuple[int, str]
@@ -149,10 +129,6 @@ SELECT id::INTEGER, name::TEXT FROM users
 
 A column that is the literal `NULL` is always NULL, so its row type is `None`. A cast gives
 it a type, and a set operation takes the type of its other branches.
-
-```toml
-[tool.sqlty]
-```
 
 ```sql
 SELECT NULL, NULL AS nothing, (NULL), 1 AS id
@@ -193,11 +169,6 @@ SELECT * FROM (SELECT NULL AS x) AS t
 ```
 
 ## Derived tables, CTEs and views carry their nullability
-
-```toml
-[tool.sqlty]
-schema = "schema.sql"
-```
 
 `schema.sql`:
 

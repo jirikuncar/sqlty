@@ -19,12 +19,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## Functions
 
 ```sql
@@ -105,8 +99,6 @@ SELECT error_on_null(name) AS a, tid_block(ctid) AS b, tid_offset(ctid) AS c, uu
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 driver = "psycopg"
 ```
 
@@ -124,8 +116,6 @@ psycopg loads `oid8` as text, asyncpg as an integer.
 
 ```toml
 [tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
 driver = "asyncpg"
 ```
 

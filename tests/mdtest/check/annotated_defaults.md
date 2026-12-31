@@ -11,12 +11,6 @@ CREATE TABLE users (
 );
 ```
 
-```toml
-[tool.sqlty]
-dialect = "postgres"
-schema = "schema.sql"
-```
-
 ## TypedDict fields with a default
 ## TypedDict fields with a default
 

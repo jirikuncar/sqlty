@@ -8,7 +8,6 @@ T-strings parse from Python 3.14 (`r[hosts.python.versions]`, syntax row), so th
 ```toml
 [tool.sqlty]
 python-version = "3.14"
-schema = "schema.sql"
 ```
 
 `schema.sql`:
