@@ -142,6 +142,25 @@ WITH o AS (SELECT owner_id AS id FROM pet) SELECT id FROM o RIGHT JOIN visit USI
 
 SELECT tag FROM pet WHERE ROW(id, tag) = ROW(2, 'n')
 -- columns: tag: str (TEXT)
+
+SELECT v.id, p.tag FROM pet p JOIN visit v ON v.id = p.id GROUP BY v.id, ROLLUP (p.tag) HAVING v.id > 0
+-- columns: id: int (BIGINT)
+-- columns: tag: str | None (TEXT)
+
+SELECT tag FROM pet WHERE tag || 'x' = 'ax' OR (tag = 'b' AND id = 1) GROUP BY ROLLUP (tag)
+-- columns: tag: str | None (TEXT)
+
+SELECT k FROM (SELECT owner_id AS k FROM pet) a FULL JOIN (SELECT owner_id AS k FROM pet) b USING (k) WHERE k = 1 OR k > 4
+-- columns: k: int (INT)
+
+SELECT k FROM (SELECT owner_id AS k FROM pet) a FULL JOIN (SELECT owner_id AS k FROM pet) b USING (k) WHERE EXISTS (SELECT 1 FROM person WHERE person.id = k)
+-- columns: k: int (INT)
+
+SELECT (SELECT max(a.k) FROM (SELECT owner_id AS k FROM pet) a) AS top FROM (SELECT owner_id AS k FROM pet) a FULL JOIN (SELECT owner_id AS k FROM pet) b USING (k) WHERE k IS NOT NULL
+-- columns: top: int | None (INT)
+
+UPDATE person SET nickname = 'x' FROM (SELECT owner_id AS k FROM pet) a FULL JOIN (SELECT owner_id AS k FROM pet) b USING (k) WHERE k IS NOT NULL RETURNING k
+-- columns: k: int (INT)
 ```
 
 ## DuckDB compares rows as values
