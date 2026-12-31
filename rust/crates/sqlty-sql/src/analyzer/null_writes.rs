@@ -1,10 +1,12 @@
+use std::cell::LazyCell;
+
 use sqlparser::ast::{
     Assignment, CastKind, Expr, Merge, MergeAction, MergeClauseKind, MergeInsertExpr,
-    MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr, Spanned,
-    TableWithJoins, Value,
+    MergeInsertKind, MergeUpdateExpr, MergeUpdateKind, ObjectName, Query, SetExpr, SetOperator,
+    Spanned, TableWithJoins, Value,
 };
 
-use super::ast::has_placeholder;
+use super::ast::as_written;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::facts::Facts;
@@ -12,9 +14,9 @@ use super::facts::Learned;
 use super::names::{object_name, table_key};
 use super::sources::{table_scope, Scope};
 use super::writes::{assigned_values, written_rows, WRITE};
-use crate::column::{Column, Nullability};
+use crate::column::{all_nullable, Column, Nulls, Origin};
 use crate::ddl::RowEvents;
-use crate::diagnostics::NameDiagnostic;
+use crate::diagnostics::{Diagnostics, NameDiagnostic};
 use crate::rule_patterns::{given, judged, NOT_NULL, NULL, NULLABLE};
 
 impl Analyzer<'_> {
@@ -39,18 +41,23 @@ impl Analyzer<'_> {
         let mut rows = Vec::new();
         written_rows(&source.body, &mut rows);
         let mut non_null = vec![!rows.is_empty(); listed.len()];
-        for row in rows {
+        let read = |at: usize| {
+            columns
+                .and_then(|columns| columns.get(at))
+                .map_or(Nulls::UNKNOWN, Column::nulls)
+        };
+        let branches = LazyCell::new(|| self.branch_nulls(source));
+        for (branch, row) in rows.into_iter().enumerate() {
             for (at, (column, value)) in listed.iter().zip(row).enumerate() {
-                let nullability = || match (source.body.as_ref(), columns) {
+                let nulls = || match (source.body.as_ref(), read(at)) {
                     (SetExpr::Values(_), _) => self.nullability(value, &Scope::new(), &self.facts),
-                    (SetExpr::Select(select), Some(columns)) if !has_placeholder(&select.from) => {
-                        columns
-                            .get(at)
-                            .map_or(Nullability::Unknown, |column| column.nullability)
-                    }
-                    _ => Nullability::Unknown,
+                    (SetExpr::Select(_), read) => read,
+                    (_, read) if read.null != Origin::Query => read,
+                    _ => (branches.get(branch))
+                        .and_then(|nulls| nulls.get(at))
+                        .map_or(Nulls::UNKNOWN, |nulls| *nulls),
                 };
-                non_null[at] &= self.check_null_write(table, column.as_deref(), value, nullability);
+                non_null[at] &= self.check_null_write(table, column.as_deref(), value, nulls);
             }
         }
         let excluded = |(column, non_null): (&Option<String>, bool)| {
@@ -60,24 +67,79 @@ impl Analyzer<'_> {
         Learned::columns(listed.iter().zip(non_null).filter_map(excluded).collect())
     }
 
+    fn branch_nulls(&self, source: &Query) -> Vec<Vec<Nulls>> {
+        let mut quiet = self.clone();
+        quiet.diag = Diagnostics::default();
+        let mut branches = Vec::new();
+        quiet.add_query_nulls(source, &mut branches);
+        branches
+    }
+
+    fn add_query_nulls(&self, query: &Query, into: &mut Vec<Vec<Nulls>>) {
+        match &query.with {
+            Some(with) => {
+                let Ok(inner) = self.with_ctes(with, None, |_, _| {});
+                inner.add_branch_nulls(&query.body, into);
+            }
+            None => self.add_branch_nulls(&query.body, into),
+        }
+    }
+
+    #[recursive::recursive]
+    fn add_branch_nulls(&self, body: &SetExpr, into: &mut Vec<Vec<Nulls>>) {
+        match body {
+            SetExpr::SetOperation {
+                op, left, right, ..
+            } => {
+                let first = into.len();
+                self.add_branch_nulls(left, into);
+                match op {
+                    SetOperator::Union => self.add_branch_nulls(right, into),
+                    SetOperator::Intersect => {
+                        let Ok(right) = self.set_columns(right, None);
+                        let right = right.unwrap_or_default();
+                        for row in into.iter_mut().skip(first) {
+                            for (nulls, column) in row.iter_mut().zip(&right) {
+                                *nulls = all_nullable([*nulls, column.nulls()]);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            SetExpr::Query(query) => self.add_query_nulls(query, into),
+            SetExpr::Select(select) => {
+                let mut rows = Vec::new();
+                written_rows(body, &mut rows);
+                if !rows.is_empty() {
+                    let Ok(columns) = self.select_columns(select, None);
+                    into.push(columns.iter().map(Column::nulls).collect());
+                }
+            }
+            SetExpr::Values(values) => {
+                let of = |value| self.nullability(value, &Scope::new(), &self.facts);
+                into.extend(values.rows.iter().map(|row| row.iter().map(of).collect()));
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn check_assigned_nulls(
         &self,
         table: &ObjectName,
         assignments: &[Assignment],
-        selection: Option<&Expr>,
-        (analyzer, scope, from): (&Analyzer, &Scope, &[TableWithJoins]),
+        (analyzer, scope, conditions): (&Analyzer, &Scope, &[&Expr]),
         known: Learned,
     ) {
-        let learned = selection.map(|cond| analyzer.learn(cond, true, scope));
-        let facts = self.facts.with(known).with(learned.unwrap_or_default());
-        let parameters = from.iter().any(has_placeholder);
+        let facts = conditions
+            .iter()
+            .fold(self.facts.with(known), |facts, cond| {
+                facts.with(analyzer.learn(cond, true, scope))
+            });
         for (column, value) in assigned_values(assignments) {
             let column = self.target_name(column);
-            let nullability = || match parameters {
-                true => Nullability::Unknown,
-                false => analyzer.nullability(value, scope, &facts),
-            };
-            self.check_null_write(table, column.as_deref(), value, nullability);
+            let nulls = || analyzer.nullability(value, scope, &facts);
+            self.check_null_write(table, column.as_deref(), value, nulls);
         }
     }
 
@@ -95,7 +157,6 @@ impl Analyzer<'_> {
             .into_iter()
             .for_each(|target| read.push(target));
         let matched = reader.learn(&merge.on, true, &read);
-        let parameters = has_placeholder(&merge.source);
         let mut skipped: Vec<(&MergeClauseKind, Facts)> = Vec::new();
         for clause in &merge.clauses {
             let kind = by_target(&clause.clause_kind);
@@ -114,11 +175,8 @@ impl Analyzer<'_> {
                 facts = facts.with(matched.clone());
             }
             let check = |column: Option<&str>, value: &Expr| {
-                let nullability = || match parameters {
-                    true => Nullability::Unknown,
-                    false => reader.nullability(value, &read, &facts),
-                };
-                self.check_null_write(name, column, value, nullability);
+                let nulls = || reader.nullability(value, &read, &facts);
+                self.check_null_write(name, column, value, nulls);
             };
             match &clause.action {
                 MergeAction::Update(MergeUpdateExpr {
@@ -151,27 +209,22 @@ impl Analyzer<'_> {
         table: &ObjectName,
         column: Option<&str>,
         value: &Expr,
-        nullability: impl FnOnce() -> Nullability,
+        nulls: impl FnOnce() -> Nulls,
     ) -> bool {
         let key = table_key(table, self.dialect);
         let column = column.and_then(|column| self.schema.column(&key, column).flatten());
-        let nullability = if is_null(value) {
-            Nullability::Nullable
-        } else if has_placeholder(value) {
-            Nullability::Unknown
-        } else {
-            nullability()
+        let null = is_null(value);
+        let origin = match null {
+            true => Origin::Query,
+            false => nulls().null,
         };
-        let written = nullability == Nullability::NonNull;
+        let written = origin == Origin::Nobody;
         let Some(column) = column.filter(|column| column.not_null && !written) else {
             return written;
         };
-        let null = is_null(value);
-        let have = NOT_NULL
-            | given(NULL, null)
-            | given(NULLABLE, !null && nullability == Nullability::Nullable);
+        let have = NOT_NULL | given(NULL, null) | given(NULLABLE, !null && origin == Origin::Query);
         let named = || {
-            let value = (!null).then(|| value.to_string());
+            let value = (!null).then(|| as_written(value));
             let column = format!("{}.{}", object_name(table), column.ident);
             [column, value.unwrap_or_default()]
         };

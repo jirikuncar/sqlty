@@ -15,6 +15,7 @@ use sqlparser::tokenizer::Span;
 use super::ast::{is_do_select, selects_into};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::narrowing::inner_conditions;
 use super::sources::{relation_name, relations, table_scope, Scope, Source, Table};
 use super::writes::{assigned_values, written_rows};
 
@@ -23,7 +24,7 @@ use super::facts::Learned;
 use super::names::{object_name, table_key};
 use super::operand_types::untyped_string;
 use crate::catalog::fold;
-use crate::column::Nullability;
+use crate::column::Nulls;
 use crate::ddl::RowEvents;
 use crate::diagnostics::{Diagnostics, NameDiagnostic, Related, Rule};
 use crate::rule_patterns::{judged, Given, UNLISTED};
@@ -321,7 +322,7 @@ impl Analyzer<'_> {
             }
             _ => seen.clone(),
         };
-        let non_null = |nullability| nullability == Nullability::NonNull;
+        let non_null = |nulls: Nulls| nulls.is_non_null();
         let written: Vec<String> = match stmt {
             Statement::Insert(insert) => {
                 let table = key
@@ -386,7 +387,7 @@ impl Analyzer<'_> {
                 let inserted: Vec<String> = columns
                     .into_iter()
                     .zip(values.flatten().unwrap_or_default())
-                    .filter(|(_, value)| non_null(value.nullability))
+                    .filter(|(_, value)| non_null(value.nulls()))
                     .map(|(column, _)| column)
                     .chain(defaulted)
                     .collect();
@@ -571,11 +572,12 @@ impl Analyzer<'_> {
                             update.assignments.iter().for_each(assigned);
                             update.selection.iter().for_each(check);
                             if checked.update {
+                                let conditions: Vec<_> = update.selection.iter().collect();
+                                let read = (&analyzer, &upsert, conditions.as_slice());
                                 self.check_assigned_nulls(
                                     name,
                                     &update.assignments,
-                                    update.selection.as_ref(),
-                                    (&analyzer, &upsert, &[]),
+                                    read,
                                     excluded,
                                 );
                             }
@@ -598,18 +600,15 @@ impl Analyzer<'_> {
                     self.check_target_columns(name, &targets);
                     self.check_assigned_values(name, &update.assignments);
                     if self.null_checked(name).update {
-                        let from = match &update.from {
-                            Some(
-                                UpdateTableFromKind::BeforeSet(tables)
-                                | UpdateTableFromKind::AfterSet(tables),
-                            ) => tables.as_slice(),
-                            None => &[],
-                        };
+                        let mut conditions = joined_tables(stmt)
+                            .map(inner_conditions)
+                            .unwrap_or_default();
+                        conditions.extend(&update.selection);
+                        let read = (&analyzer, &scope, conditions.as_slice());
                         self.check_assigned_nulls(
                             name,
                             &update.assignments,
-                            update.selection.as_ref(),
-                            (&analyzer, &scope, from),
+                            read,
                             Learned::default(),
                         );
                     }

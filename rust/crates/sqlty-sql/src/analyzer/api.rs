@@ -32,7 +32,7 @@ use super::subjects::Searched;
 use super::text_names::Offsets;
 use super::views::{empty, view_columns};
 use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
-use crate::column::{Column, Nullability};
+use crate::column::{Column, Nulls};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see
 /// `crate::catalog`), to type queries against; with the [`SkippedObject`]s it could not read.
@@ -124,13 +124,7 @@ pub fn composite_columns(name: &str, dialect: &str, schema: &SchemaData) -> Opti
     Some(
         fields
             .iter()
-            .map(|field| {
-                Column::from_typed(
-                    field.name.clone(),
-                    field.typed(dialect),
-                    Nullability::declared(field.not_null),
-                )
-            })
+            .map(|field| field.column(dialect, Nulls::declared(field.not_null)))
             .collect(),
     )
 }

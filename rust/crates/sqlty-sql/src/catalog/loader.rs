@@ -25,7 +25,7 @@ use super::state::{
     RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
 };
 use super::view_writes::{self, Shape, ViewKind};
-use crate::column::{Column, Nullability, MAX_COLUMNS};
+use crate::column::{Column, Nulls, MAX_COLUMNS};
 
 impl Loader {
     pub(super) fn run(&mut self, pending: Vec<Op>) {
@@ -745,7 +745,7 @@ impl Loader {
                     (column.python_type, column.sql_type) = typed(sql.to_string(), None, dialect);
                 }
                 if !matches!(dialect, SqlDialect::MySql(_)) {
-                    column.nullability = Nullability::Nullable;
+                    column.set_nulls(Nulls::NULLABLE);
                 }
             }
         }

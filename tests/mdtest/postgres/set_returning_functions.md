@@ -47,11 +47,63 @@ SELECT generate_series('2024-01-01'::DATE, '2024-01-07'::DATE, '1 day') AS day
 -- columns: day: datetime.datetime (TIMESTAMPTZ)
 
 -- unnest
--- Each array gives a column of its element type, which can be NULL.
+-- Each array gives a column of its element type, NULL where an element can be.
 SELECT * FROM unnest(ARRAY['a', 'b'])
+-- columns: unnest: str (TEXT)
+
+SELECT * FROM unnest(ARRAY['a', NULL])
 -- columns: unnest: str | None (TEXT)
 
+SELECT * FROM unnest((ARRAY['a', 'b'])::text[]) AS s
+-- columns: s: str (TEXT)
+
+SELECT * FROM unnest('{a,NULL}'::text[]) AS s
+-- columns: s: str | None (TEXT)
+
+SELECT s FROM posts p, unnest(ARRAY[p.id, 1]) AS s
+-- columns: s: int (INT)
+
+SELECT unnest(ARRAY['a', 'b']) AS s, unnest(ARRAY[1, 2]) AS n
+-- columns: s: str | None (TEXT)
+-- columns: n: int | None (INT)
+
+-- In a select list, PostgreSQL pads next to any other set-returning function of the query.
+SELECT unnest(ARRAY['a', 'b']) AS s
+-- columns: s: str | None (TEXT)
+
+SELECT unnest(ARRAY['a', NULL]) AS s
+-- columns: s: str | None (TEXT)
+
+SELECT s FROM posts p LEFT JOIN posts q ON q.id = p.id + 1, unnest(ARRAY[q.id]) AS s
+-- columns: s: int | None (INT)
+
+-- Every dimension is unnested; an element that is an array from elsewhere can hold a NULL.
+SELECT * FROM unnest(ARRAY[ARRAY[1, 2], ARRAY[3, 4]]) AS n
+-- columns: n: int (INT)
+
+SELECT * FROM unnest(ARRAY[[1, 2], [3, NULL]]) AS n
+-- columns: n: int | None (INT)
+
+SELECT * FROM unnest(ARRAY[ARRAY[1], '{NULL}']) AS n
+-- columns: n: int | None (INT)
+
+SELECT s FROM posts p, unnest(ARRAY[p.tags]) AS s
+-- columns: s: str | None (TEXT)
+
+-- Shorter arrays are padded with NULL, so only equal lengths prove anything.
 SELECT * FROM unnest(ARRAY[1, 2], ARRAY['a', 'b']) AS u(n, s)
+-- columns: n: int (INT)
+-- columns: s: str (TEXT)
+
+SELECT * FROM unnest(ARRAY[1, 2], ARRAY['a', NULL]) AS u(n, s)
+-- columns: n: int (INT)
+-- columns: s: str | None (TEXT)
+
+SELECT * FROM unnest(ARRAY[1, 2], ARRAY['a']) AS u(n, s)
+-- columns: n: int | None (INT)
+-- columns: s: str | None (TEXT)
+
+SELECT u.n, u.s FROM posts p, unnest(ARRAY[1, 2], p.tags) AS u(n, s)
 -- columns: n: int | None (INT)
 -- columns: s: str | None (TEXT)
 
@@ -225,7 +277,7 @@ SELECT * FROM XMLTABLE('/r' PASSING ('<r/>'::xml) COLUMNS a int, b numeric(5, 2)
 -- `*` and `t.*` expand to the columns of a function in `FROM`, with or without
 -- `WITH ORDINALITY`, and to the columns of a `JSON_TABLE`.
 SELECT * FROM unnest(ARRAY[1, 2]) WITH ORDINALITY AS u(x, o)
--- columns: x: int | None (INT)
+-- columns: x: int (INT)
 -- columns: o: int (BIGINT)
 
 SELECT p.id, u.* FROM posts p, unnest(p.tags) WITH ORDINALITY u
@@ -234,7 +286,7 @@ SELECT p.id, u.* FROM posts p, unnest(p.tags) WITH ORDINALITY u
 -- columns: ordinality: int (BIGINT)
 
 SELECT unnest.* FROM unnest(ARRAY['a'])
--- columns: unnest: str | None (TEXT)
+-- columns: unnest: str (TEXT)
 
 SELECT p.id, jt.* FROM posts p, JSON_TABLE(p.doc, '$.items[*]' COLUMNS (n FOR ORDINALITY, name text PATH '$.name')) AS jt
 -- columns: id: int (INT)

@@ -18,7 +18,7 @@ use super::registry::{lookup, Behavior};
 use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
-use crate::column::{Column, Nullability};
+use crate::column::Column;
 use crate::diagnostics::NameDiagnostic;
 use crate::rule_patterns::{given, judged, shape, Known, UNLISTED};
 use crate::values::Value;
@@ -89,6 +89,13 @@ fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
 }
 
 pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
+    let mut found = inner_conditions(&select.from);
+    found.extend(select.selection.iter());
+    found.extend(select.having.iter());
+    found
+}
+
+pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
     fn extends_left(join: &Join) -> bool {
         matches!(
             join.join_operator,
@@ -136,11 +143,9 @@ pub(super) fn conditions(select: &Select) -> Vec<&Expr> {
         }
     }
     let mut found = Vec::new();
-    for table in &select.from {
+    for table in from {
         chain(table, &mut found);
     }
-    found.extend(select.selection.iter());
-    found.extend(select.having.iter());
     found
 }
 
@@ -299,7 +304,7 @@ impl<'a> Analyzer<'a> {
                     }
                     ControlFlow::<()>::Continue(())
                 });
-                if self.nullability(&check, scope, facts) == Nullability::NonNull {
+                if self.nullability(&check, scope, facts).is_non_null() {
                     found.push(check);
                 }
             }
@@ -533,7 +538,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn learn_not_true(&self, cond: &Expr, scope: &Scope, facts: &Facts) -> Learned {
-        if self.nullability(cond, scope, facts) == Nullability::NonNull {
+        if self.nullability(cond, scope, facts).is_non_null() {
             self.learn(cond, false, scope)
         } else {
             Learned::default()

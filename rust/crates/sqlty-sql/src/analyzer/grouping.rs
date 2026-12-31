@@ -9,6 +9,7 @@ use sqlparser::ast::{
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::is_aggregate_call;
+use super::misplaced_calls::any_call;
 use super::names::{column_name, object_name};
 use super::query::names_result_column;
 use super::sources::{any_merging_join, Scope, Source};
@@ -349,28 +350,7 @@ impl Visitor for Ungrouped<'_, '_> {
 }
 
 pub(super) fn has_aggregate(expr: &Expr) -> bool {
-    struct Find {
-        queries: usize,
-    }
-    impl Visitor for Find {
-        type Break = ();
-        fn pre_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries += 1;
-            ControlFlow::Continue(())
-        }
-        fn post_visit_query(&mut self, _query: &Query) -> ControlFlow<()> {
-            self.queries -= 1;
-            ControlFlow::Continue(())
-        }
-        fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-            if self.queries == 0 && is_aggregate_call(expr) {
-                ControlFlow::Break(())
-            } else {
-                ControlFlow::Continue(())
-            }
-        }
-    }
-    expr.visit(&mut Find { queries: 0 }).is_break()
+    any_call(expr, |call, _| is_aggregate_call(call))
 }
 
 pub(super) fn grouping_keys(keys: &[Expr]) -> Vec<&Expr> {

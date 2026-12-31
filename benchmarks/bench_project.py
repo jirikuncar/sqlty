@@ -364,6 +364,7 @@ def scaling_queries(parts: int) -> dict[str, str]:
     where = terms("c# IS NULL", range(half)) + terms("c# = 1", range(half, parts))
     compared = "c0 = 1" + " = true" * parts
     proven = " + ".join(["c0"] * parts)
+    path = " -> 'a'" * parts
     joins = " ".join(f"JOIN chain t{i} ON t{i}.id = t{i - 1}.next" for i in range(1, parts))
     return {
         "joins": f"SELECT SUM(t0.next) FROM chain t0 {joins}",
@@ -371,6 +372,7 @@ def scaling_queries(parts: int) -> dict[str, str]:
         "rollup": f"SELECT {columns} FROM wide GROUP BY ROLLUP ({columns})",
         "compared": f"SELECT {compared} FROM wide WHERE ({compared}) IS NOT NULL",
         "proven": f"SELECT {proven} FROM wide WHERE ({proven}) IS NOT NULL",
+        "json": f"SELECT doc{path} AS v FROM docs",
         "case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $#', range(1, parts)))} END FROM wide",
         "mixed_case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $# WHEN c# = 2 THEN c#', range(1, parts // 2)))} END FROM wide",
     }
@@ -409,6 +411,7 @@ def scaling_checks(arg: str) -> None:
     name, parts, calls = arg.split(",")
     columns = ", ".join(f"c{i} INT" for i in range(4 * SCALING_PARTS))
     schema = f"CREATE TABLE wide ({columns}); CREATE TABLE chain (id INT PRIMARY KEY, next INT);"
+    schema += " CREATE TABLE docs (doc JSONB NOT NULL);"
     settings = core.Settings(schema_sql=core.load_schema(schema))
     module = core.rewrite_source(scaling_modules(int(parts))[name], settings)
     for _ in range(int(calls)):

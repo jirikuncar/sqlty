@@ -3,7 +3,7 @@ use std::rc::Rc;
 use sqlparser::ast::{ObjectName, TableFactor, TableWithJoins};
 
 use crate::catalog::FunctionReturn;
-use crate::column::MAX_COLUMNS;
+use crate::column::{Nulls, MAX_COLUMNS};
 
 use super::context::{Analyzer, Barred};
 use super::dialect::SqlDialect;
@@ -11,23 +11,16 @@ use super::names::{object_name, table_key};
 use super::sources::{any_merging_join, derived_table, relation_name, relations, Scope, Source};
 use super::typed::Typed;
 use super::SchemaColumn;
-use crate::column::{Column, Nullability};
+use crate::column::Column;
 
 impl<'a> Analyzer<'a> {
     pub(super) fn function_rows(&self, name: &ObjectName, args: usize) -> Option<Vec<Column>> {
-        let column =
-            |name: String, typed: Typed| Column::from_typed(name, typed, Nullability::Unknown);
+        let column = |name: String, typed: Typed| Column::from_typed(name, typed, Nulls::UNKNOWN);
         Some(
             match self.schema.function(&table_key(name, self.dialect), args)? {
                 FunctionReturn::Rows(columns) | FunctionReturn::Row(_, columns) => columns
                     .iter()
-                    .map(|col| {
-                        Column::from_typed(
-                            col.name.clone(),
-                            col.typed(self.dialect),
-                            Nullability::declared(col.not_null),
-                        )
-                    })
+                    .map(|col| col.column(self.dialect, Nulls::declared(col.not_null)))
                     .collect(),
                 FunctionReturn::Scalar(typed) | FunctionReturn::SetOf(typed) => {
                     vec![column(object_name(name), typed.clone().into())]
@@ -125,19 +118,16 @@ impl<'a> Analyzer<'a> {
                         columns
                             .iter()
                             .filter(|col| !col.invisible)
-                            .map(|col| {
-                                Column::from_typed(
-                                    col.output_name(),
-                                    col.typed(self.dialect),
-                                    Nullability::declared(col.not_null),
-                                )
+                            .map(|col| Column {
+                                name: col.output_name(),
+                                ..col.column(self.dialect, Nulls::declared(col.not_null))
                             })
                             .collect()
                     })
                 })?;
             for column in &mut columns {
                 let key = self.column_key(&column.name);
-                column.nullability = self.facts.column(reference, &key, column.nullability);
+                column.set_nulls(self.facts.column(reference, &key, column.nulls()));
                 column.null = false;
             }
             for (rename, column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {

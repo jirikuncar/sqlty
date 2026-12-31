@@ -8,7 +8,7 @@ use sqlparser::ast::{
     TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, has_placeholder};
+use super::ast::{conjuncts, has_placeholder, tests_null};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
@@ -19,6 +19,7 @@ use super::inference::{
     binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
+use super::json::Extracted;
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
@@ -28,13 +29,15 @@ use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
 use super::typed::Typed;
 use crate::catalog::{fold, SchemaColumn};
-use crate::column::Nullability;
+use crate::column::{all_nullable, any_nullable, Column, Nullability, Nulls};
 
 impl Analyzer<'_> {
-    pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nullability {
+    pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nulls {
         let (table, column) = (&*resolved.table, &*resolved.column);
         match &resolved.found {
-            ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => Nullability::NonNull,
+            ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => {
+                Nulls::declared(true)
+            }
             ColumnRef::Schema(SchemaColumn {
                 not_null: false,
                 generated: Some(expr),
@@ -43,7 +46,7 @@ impl Analyzer<'_> {
                 let scope = Scope::from(vec![Source::named(table.to_string(), table.to_string())]);
                 self.nullability(expr, &scope, &Facts::default())
             }
-            found => found.nullability(),
+            found => found.nulls(),
         }
     }
 
@@ -83,7 +86,7 @@ impl Analyzer<'_> {
             };
             match &join.join_operator {
                 JoinOperator::Left(_) | JoinOperator::LeftOuter(_) | JoinOperator::OuterApply
-                    if !always_matches(join, self.dialect) =>
+                    if !self.always_matches(join) =>
                 {
                     extend(&left, &right, extended);
                 }
@@ -103,6 +106,17 @@ impl Analyzer<'_> {
             left.extend(right);
         }
         left
+    }
+
+    fn always_matches(&self, join: &Join) -> bool {
+        let unconditional = match &join.join_operator {
+            JoinOperator::Left(constraint) | JoinOperator::LeftOuter(constraint) => {
+                matches!(constraint, JoinConstraint::On(on) if is_true(on))
+            }
+            other => matches!(other, JoinOperator::OuterApply),
+        };
+        unconditional
+            && matches!(&join.relation, TableFactor::Derived { subquery, .. } if self.always_returns_a_row(subquery))
     }
 
     fn factor_references<'f>(
@@ -265,7 +279,7 @@ impl Analyzer<'_> {
             if child.get_or_insert_with(|| (reference.clone(), table.clone()))
                 != &(reference, table)
                 || column != outer.1
-                || self.nullability(outer_expr, scope, facts) != Nullability::NonNull
+                || !self.nullability(outer_expr, scope, facts).is_non_null()
             {
                 return false;
             }
@@ -313,47 +327,12 @@ impl Analyzer<'_> {
     }
 }
 
-fn always_matches(join: &Join, dialect: SqlDialect) -> bool {
-    let unconditional = match &join.join_operator {
-        JoinOperator::Left(constraint) | JoinOperator::LeftOuter(constraint) => {
-            matches!(constraint, JoinConstraint::On(on) if is_true(on))
-        }
-        other => matches!(other, JoinOperator::OuterApply),
-    };
-    unconditional
-        && matches!(&join.relation, TableFactor::Derived { subquery, .. } if returns_one_row(subquery, dialect))
-}
-
 fn is_true(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => is_true(inner),
         Expr::Value(value) => matches!(value.value, Value::Boolean(true)),
         _ => false,
     }
-}
-
-fn any_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
-    let mut result = Nullability::NonNull;
-    for part in parts {
-        match part {
-            Nullability::Nullable => return Nullability::Nullable,
-            Nullability::Unknown => result = Nullability::Unknown,
-            Nullability::NonNull => {}
-        }
-    }
-    result
-}
-
-fn all_nullable(parts: impl IntoIterator<Item = Nullability>) -> Nullability {
-    let mut result = Nullability::Nullable;
-    for part in parts {
-        match part {
-            Nullability::NonNull => return Nullability::NonNull,
-            Nullability::Unknown => result = Nullability::Unknown,
-            Nullability::Nullable => {}
-        }
-    }
-    result
 }
 
 fn frame_holds_current_row(over: Option<&sqlparser::ast::WindowType>) -> bool {
@@ -371,7 +350,7 @@ pub(super) fn rows_pass_where(select: &Select, dialect: SqlDialect) -> bool {
     select.having.is_none() && (is_grouped(select) || !aggregates(select, dialect))
 }
 
-fn aggregates(select: &Select, dialect: SqlDialect) -> bool {
+pub(super) fn aggregates(select: &Select, dialect: SqlDialect) -> bool {
     select.projection.iter().any(|item| match item {
         SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
             contains_aggregate(expr, dialect)
@@ -465,18 +444,6 @@ fn is_grouped(select: &Select) -> bool {
     }
 }
 
-fn returns_one_row(query: &Query, dialect: SqlDialect) -> bool {
-    let SetExpr::Select(select) = query.body.as_ref() else {
-        return false;
-    };
-    if select.having.is_some() || query.limit_clause.is_some() {
-        return false;
-    }
-    let ungrouped = !is_grouped(select);
-    ungrouped
-        && (aggregates(select, dialect) || (select.from.is_empty() && select.selection.is_none()))
-}
-
 impl<'a> Analyzer<'a> {
     pub(super) fn select_facts(&self, select: &Select, scope: &Scope) -> Facts {
         let mut facts = self.facts.clone();
@@ -486,6 +453,7 @@ impl<'a> Analyzer<'a> {
         facts.join_matched(matched);
         facts.grouped = is_grouped(select);
         facts.one_group = !facts.grouped && aggregates(select, self.dialect);
+        facts.given_rows = facts.one_group && self.rows_are_given(select);
         for expr in rolled_up(select) {
             match self.locate_column(expr, scope) {
                 Some((reference, _, column)) => {
@@ -504,9 +472,9 @@ impl<'a> Analyzer<'a> {
     }
 
     #[recursive::recursive]
-    pub(super) fn nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+    pub(super) fn nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         if let Some(known) = self.known_nullability(expr, facts) {
-            return known;
+            return self.known_from(expr, known, scope, facts);
         }
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
         match expr {
@@ -521,7 +489,7 @@ impl<'a> Analyzer<'a> {
                     .expr(inner, scope)
                     .is_ok_and(|typed| python_kind(&typed) == Some("bytes")) =>
             {
-                Nullability::Nullable
+                Nulls::NULLABLE
             }
             Expr::Convert {
                 expr: inner,
@@ -530,7 +498,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => match data_type {
                 Some(data_type) if self.mysql_cast_can_fail(inner, data_type, scope) => {
-                    Nullability::Nullable
+                    Nulls::NULLABLE
                 }
                 _ => of(inner),
             },
@@ -540,38 +508,30 @@ impl<'a> Analyzer<'a> {
                 data_type,
                 ..
             } => match kind {
-                CastKind::TryCast | CastKind::SafeCast => Nullability::Nullable,
-                _ if self.mysql_cast_can_fail(inner, data_type, scope) => Nullability::Nullable,
+                CastKind::TryCast | CastKind::SafeCast => Nulls::NULLABLE,
+                _ if self.mysql_cast_can_fail(inner, data_type, scope) => Nulls::NULLABLE,
                 _ => of(inner),
             },
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
                 self.column_nullability(expr, scope, facts)
             }
             Expr::Value(value) => match &value.value {
-                Value::Null => Nullability::Nullable,
+                Value::Null => Nulls::NULL,
                 Value::Placeholder(text) if PSYCOPG.contains(&text.as_str()) => {
                     self.param_nulls.set(true);
-                    Nullability::Nullable
+                    Nulls::parameter(Nullability::Nullable)
                 }
-                Value::Placeholder(text) if BOUND.contains(&text.as_str()) => Nullability::NonNull,
-                Value::Placeholder(_) => Nullability::Unknown,
-                _ => Nullability::NonNull,
+                Value::Placeholder(text) if BOUND.contains(&text.as_str()) => {
+                    Nulls::parameter(Nullability::Unknown).narrowed()
+                }
+                Value::Placeholder(_) => Nulls::parameter(Nullability::Unknown),
+                _ => Nulls::NON_NULL,
             },
-            Expr::TypedString(_)
-            | Expr::Interval(_)
-            | Expr::Array(_)
-            | Expr::Tuple(_)
-            | Expr::Exists { .. }
-            | Expr::IsNull(_)
-            | Expr::IsNotNull(_)
-            | Expr::IsTrue(_)
-            | Expr::IsNotTrue(_)
-            | Expr::IsFalse(_)
-            | Expr::IsNotFalse(_)
-            | Expr::IsUnknown(_)
-            | Expr::IsNotUnknown(_)
-            | Expr::IsDistinctFrom(..)
-            | Expr::IsNotDistinctFrom(..) => Nullability::NonNull,
+            Expr::TypedString(_) | Expr::Interval(_) | Expr::Tuple(_) | Expr::Exists { .. } => {
+                Nulls::NON_NULL
+            }
+            _ if tests_null(expr) => Nulls::NON_NULL,
+            Expr::Array(array) => self.non_null_over(|| any_nullable(array.elem.iter().map(of))),
             Expr::UnaryOp { expr: inner, .. }
             | Expr::IsJson { expr: inner, .. }
             | Expr::IsNormalized { expr: inner, .. } => of(inner),
@@ -608,10 +568,8 @@ impl<'a> Analyzer<'a> {
             } => any_nullable([
                 self.operand_nullability(inner, scope, facts),
                 match &*self.subquery_columns(subquery, scope, Reporting::Silent) {
-                    Ok(Some(columns)) => {
-                        any_nullable(columns.iter().map(|column| column.nullability))
-                    }
-                    _ => Nullability::Unknown,
+                    Ok(Some(columns)) => any_nullable(columns.iter().map(Column::nulls)),
+                    _ => Nulls::UNKNOWN,
                 },
             ]),
             Expr::In {
@@ -683,12 +641,11 @@ impl<'a> Analyzer<'a> {
                     .chain(trim_characters.iter().flatten().map(of)),
             ),
             Expr::Subquery(query) => {
-                if returns_one_row(query, self.dialect)
-                    || self.finds_its_reference(query, scope, facts)
+                if self.always_returns_a_row(query) || self.finds_its_reference(query, scope, facts)
                 {
                     self.subquery_column(query, scope)
                 } else {
-                    Nullability::Nullable
+                    Nulls::NULLABLE
                 }
             }
             Expr::Case {
@@ -707,7 +664,7 @@ impl<'a> Analyzer<'a> {
                 self.access_nullability(root, access_chain, scope, facts)
             }
             Expr::Function(func) => self.function_nullability(func, scope, facts),
-            _ => Nullability::Unknown,
+            _ => Nulls::UNKNOWN,
         }
     }
 
@@ -721,7 +678,7 @@ impl<'a> Analyzer<'a> {
             return false;
         };
         if matches!(self.dialect, SqlDialect::MySql(_))
-            && self.declared_nullability(&resolved) == Nullability::NonNull
+            && self.declared_nullability(&resolved).is_non_null()
         {
             return false;
         }
@@ -732,16 +689,16 @@ impl<'a> Analyzer<'a> {
         null(facts) || (!facts.cases.is_empty() && facts.cases().all(|case| null(&case)))
     }
 
-    fn column_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+    fn column_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         let Some(resolved) = self.resolve_reference(expr, scope) else {
-            return Nullability::Unknown;
+            return Nulls::NULLABLE.undecided();
         };
         let declared = self.declared_nullability(&resolved);
         let (reference, table, column) =
             (&*resolved.reference, &*resolved.table, &*resolved.column);
         let nullability = facts.column(reference, column, declared);
-        if nullability == Nullability::NonNull
-            || facts.column(reference, column, Nullability::NonNull) != Nullability::NonNull
+        if nullability.is_non_null()
+            || !(facts.column(reference, column, Nulls::NON_NULL)).is_non_null()
         {
             return nullability;
         }
@@ -751,7 +708,7 @@ impl<'a> Analyzer<'a> {
         }
         columns.push(column);
         if self.checked_non_null(table, &columns) {
-            Nullability::NonNull
+            nullability.narrowed()
         } else {
             nullability
         }
@@ -766,7 +723,7 @@ impl<'a> Analyzer<'a> {
             let Some((reference, table, column)) = self.locate_column(arg, scope) else {
                 continue;
             };
-            if facts.column(&reference, &column, Nullability::NonNull) != Nullability::NonNull {
+            if !(facts.column(&reference, &column, Nulls::NON_NULL)).is_non_null() {
                 continue;
             }
             match by_relation.iter_mut().find(|(r, _, _)| *r == reference) {
@@ -800,7 +757,7 @@ impl<'a> Analyzer<'a> {
             })
     }
 
-    fn operand_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+    fn operand_nullability(&self, expr: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         match expr {
             Expr::Tuple(items) => any_nullable(
                 items
@@ -809,6 +766,15 @@ impl<'a> Analyzer<'a> {
             ),
             Expr::Nested(inner) => self.operand_nullability(inner, scope, facts),
             _ => self.nullability(expr, scope, facts),
+        }
+    }
+
+    fn known_from(&self, expr: &Expr, known: Nullability, scope: &Scope, facts: &Facts) -> Nulls {
+        match known {
+            Nullability::NonNull => {
+                self.non_null_over(|| self.nullability(expr, scope, &facts.without_exprs()))
+            }
+            _ => Nulls::NULLABLE,
         }
     }
 
@@ -833,12 +799,7 @@ impl<'a> Analyzer<'a> {
         Some(known)
     }
 
-    fn binary_nullability(
-        &self,
-        operation: Operation<'_>,
-        scope: &Scope,
-        facts: &Facts,
-    ) -> Nullability {
+    fn binary_nullability(&self, operation: Operation<'_>, scope: &Scope, facts: &Facts) -> Nulls {
         if !matches!(operation.1, Expr::BinaryOp { .. }) {
             return self.spine_nullability(&[operation], &[Level::default()], 0, scope, facts);
         }
@@ -905,6 +866,28 @@ impl<'a> Analyzer<'a> {
     }
 
     #[recursive::recursive]
+    fn spine_extract<'l>(
+        &self,
+        spine: &[Operation<'_>],
+        levels: &'l [Level],
+        at: usize,
+        scope: &Scope,
+    ) -> Option<&'l Extracted> {
+        let &(_, left, op, right) = spine.get(at)?;
+        let shape = || {
+            let child = spine
+                .get(at + 1)
+                .filter(|child| std::ptr::eq(left, child.0));
+            child
+                .and_then(|_| self.spine_extract(spine, levels, at + 1, scope))
+                .map_or_else(|| self.shape_of(left, scope), |value| value.shape.clone())
+        };
+        let base = || self.operand_typed(spine, levels, at, left, scope);
+        let extract = || self.extracted(op, right, base, shape);
+        levels.get(at)?.extracted.get_or_init(extract).as_ref()
+    }
+
+    #[recursive::recursive]
     fn spine_nullability(
         &self,
         spine: &[Operation<'_>],
@@ -912,7 +895,7 @@ impl<'a> Analyzer<'a> {
         at: usize,
         scope: &Scope,
         facts: &Facts,
-    ) -> Nullability {
+    ) -> Nulls {
         use BinaryOperator::*;
         let (node, left, op, right) = spine[at];
         if at > 0 {
@@ -921,13 +904,7 @@ impl<'a> Analyzer<'a> {
                 .and_then(|level| level.key)
                 .and_then(|key| self.keyed_nullability(node, key, facts));
             if let Some(known) = known {
-                return known;
-            }
-            if self
-                .json_extract(node, scope)
-                .is_some_and(|value| !value.missing)
-            {
-                return self.nullability(left, scope, facts);
+                return self.known_from(node, known, scope, facts);
             }
         }
         let of = |inner: &Expr| match spine.get(at + 1) {
@@ -936,6 +913,10 @@ impl<'a> Analyzer<'a> {
             }
             _ => self.operand_nullability(inner, scope, facts),
         };
+        let extracted = || self.spine_extract(spine, levels, at, scope);
+        if at > 0 && extracted().is_some_and(|value| !value.missing) {
+            return of(left);
+        }
         let typed = |operand: &Expr| Ok(self.operand_typed(spine, levels, at, operand, scope));
         if matches!(self.dialect, SqlDialect::MySql(_))
             && matches!(op, Plus | Minus)
@@ -943,7 +924,7 @@ impl<'a> Analyzer<'a> {
                 .iter()
                 .any(|side| matches!(side, Expr::Interval(_)))
         {
-            return Nullability::Nullable;
+            return Nulls::NULLABLE;
         }
         let found = match self.agreed_rule(op) {
             Some(rule) => Some(rule),
@@ -956,14 +937,14 @@ impl<'a> Analyzer<'a> {
         if let Some(rule) = found {
             return match rule.nullability {
                 RuleNullability::Operands => any_nullable([of(left), of(right)]),
-                RuleNullability::Nullable => Nullability::Nullable,
-                RuleNullability::NonNull => Nullability::NonNull,
+                RuleNullability::Nullable => self.null_over(|| of(left), || of(right)),
+                RuleNullability::NonNull => Nulls::NON_NULL,
                 RuleNullability::ShortCircuit => {
                     let left_nullability = of(left);
-                    if *op != And && left_nullability != Nullability::NonNull {
+                    if *op != And && !left_nullability.is_non_null() {
                         return any_nullable([left_nullability, of(right)]);
                     }
-                    let Some(known) = self.stashed_known(spine, levels, at, scope, facts) else {
+                    let Some(known) = self.stashed_known(spine, levels, facts, at, scope) else {
                         let cases = self.left_cases(spine, levels, at, *op == And, scope);
                         let right_nullability =
                             self.nullability(right, scope, &facts.with(merge(cases)));
@@ -973,9 +954,7 @@ impl<'a> Analyzer<'a> {
                     levels[at].known.set(Some(known));
                     any_nullable([left_nullability, right_nullability])
                 }
-                RuleNullability::NonzeroDivisor if !is_nonzero_number(right) => {
-                    Nullability::Nullable
-                }
+                RuleNullability::NonzeroDivisor if !is_nonzero_number(right) => Nulls::NULLABLE,
                 RuleNullability::NonzeroDivisor => any_nullable([of(left), of(right)]),
             };
         }
@@ -986,9 +965,9 @@ impl<'a> Analyzer<'a> {
         &self,
         spine: &[Operation<'_>],
         levels: &[Level],
+        facts: &Facts,
         at: usize,
         scope: &Scope,
-        facts: &Facts,
     ) -> Option<Facts> {
         let (_, left, op, _) = spine[at];
         let truth = *op == BinaryOperator::And;
@@ -1059,20 +1038,21 @@ impl<'a> Analyzer<'a> {
         length: Option<&Expr>,
         scope: &Scope,
         facts: &Facts,
-    ) -> Nullability {
+    ) -> Nulls {
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
         let by_pattern = matches!(self.dialect, SqlDialect::Postgres(_))
             && from.is_some_and(|from| {
                 !matches!(self.expr(from, scope), Ok(typed) if python_kind(&typed) == Some("int"))
             });
+        let value = of(inner);
         let missed = if by_pattern {
-            Nullability::Nullable
+            value.may_miss()
         } else {
-            Nullability::NonNull
+            Nulls::NON_NULL
         };
         any_nullable(
-            std::iter::once(of(inner))
-                .chain([missed])
+            [value, missed]
+                .into_iter()
                 .chain(from.map(of))
                 .chain(length.map(of)),
         )
@@ -1084,7 +1064,7 @@ impl<'a> Analyzer<'a> {
         access_chain: &[AccessExpr],
         scope: &Scope,
         facts: &Facts,
-    ) -> Nullability {
+    ) -> Nulls {
         let mut bare = root;
         while let Expr::Nested(inner) = bare {
             bare = inner;
@@ -1102,34 +1082,83 @@ impl<'a> Analyzer<'a> {
         let mut result = self.nullability(&root, scope, facts);
         for access in chain {
             result = match access {
-                AccessExpr::Subscript(Subscript::Index { .. }) => Nullability::Nullable,
+                AccessExpr::Subscript(Subscript::Index { index }) => {
+                    self.null_over(|| result, || self.nullability(index, scope, facts))
+                }
                 AccessExpr::Subscript(Subscript::Slice { .. }) => result,
-                AccessExpr::Dot(_) => Nullability::Nullable,
+                AccessExpr::Dot(_) => result.may_miss(),
             };
         }
         result
     }
 
-    fn element_nullability(&self, set: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+    fn element_nullability(&self, set: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         match set {
             Expr::Nested(inner) => self.element_nullability(inner, scope, facts),
-            Expr::Array(array) => any_nullable(
-                array
-                    .elem
-                    .iter()
-                    .map(|elem| self.nullability(elem, scope, facts)),
-            ),
             Expr::Subquery(query) => self.subquery_column(query, scope),
-            _ => Nullability::Nullable,
+            _ => self.constructed_elements(set, scope, facts).map_or_else(
+                || self.nullability(set, scope, facts).may_miss(),
+                |(_, nullability)| nullability,
+            ),
         }
     }
 
-    fn subquery_column(&self, query: &Query, scope: &Scope) -> Nullability {
+    #[recursive::recursive]
+    pub(super) fn constructed_elements(
+        &self,
+        array: &Expr,
+        scope: &Scope,
+        facts: &Facts,
+    ) -> Option<(Option<usize>, Nulls)> {
+        let elements = match array {
+            Expr::Nested(inner)
+            | Expr::Cast {
+                expr: inner,
+                kind: CastKind::Cast | CastKind::DoubleColon,
+                data_type: DataType::Array(_),
+                ..
+            } => return self.constructed_elements(inner, scope, facts),
+            Expr::Array(array) => &array.elem,
+            _ => return None,
+        };
+        let mut found = (Some(0), Nulls::NON_NULL);
+        let (mut arrays, mut scalars) = (false, false);
+        for element in elements {
+            let (count, nullability) = match self.constructed_elements(element, scope, facts) {
+                Some(inner) => {
+                    arrays = true;
+                    inner
+                }
+                None if self.is_array(element, scope) => {
+                    (None, self.nullability(element, scope, facts).may_miss())
+                }
+                None => {
+                    scalars = true;
+                    (Some(1), self.nullability(element, scope, facts))
+                }
+            };
+            let length = found.0.zip(count).map(|(length, more)| length + more);
+            found = (length, any_nullable([found.1, nullability]));
+        }
+        Some(match arrays && scalars {
+            true => (None, found.1.may_miss()),
+            false => found,
+        })
+    }
+
+    fn is_array(&self, element: &Expr, scope: &Scope) -> bool {
+        !matches!(element, Expr::Value(_))
+            && self
+                .expr(element, scope)
+                .is_ok_and(|typed| typed.sql().is_some_and(|sql| sql.starts_with("ARRAY")))
+    }
+
+    fn subquery_column(&self, query: &Query, scope: &Scope) -> Nulls {
         let columns = self.subquery_columns(query, scope, Reporting::Silent);
         first_column(&columns)
             .ok()
             .flatten()
-            .map_or(Nullability::Unknown, |col| col.nullability)
+            .map_or(Nulls::UNKNOWN, Column::nulls)
     }
 
     fn case_nullability(
@@ -1139,7 +1168,7 @@ impl<'a> Analyzer<'a> {
         else_result: Option<&Expr>,
         scope: &Scope,
         facts: &Facts,
-    ) -> Nullability {
+    ) -> Nulls {
         let reached = |branch: &Facts| !branch.contradicts() || facts.contradicts();
         let mut skipped = facts.clone();
         let mut results = Vec::new();
@@ -1164,17 +1193,17 @@ impl<'a> Analyzer<'a> {
                 .and(self.learn_skipped(&condition, scope));
         }
         if reached(&skipped) {
-            results.push(else_result.map_or(Nullability::Nullable, |expr| {
+            results.push(else_result.map_or(Nulls::NULLABLE, |expr| {
                 self.branch_nullability(expr, scope, &skipped)
             }));
         }
         any_nullable(results)
     }
 
-    fn branch_nullability(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nullability {
+    fn branch_nullability(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         let nullability = self.nullability(result, scope, facts);
         let checked = self.checked(vec![Learned::default()], scope, facts);
-        if nullability == Nullability::NonNull || checked.len() < 2 {
+        if nullability.is_non_null() || checked.len() < 2 {
             return nullability;
         }
         let arms = checked
@@ -1183,9 +1212,9 @@ impl<'a> Analyzer<'a> {
             .filter(|arm| !arm.contradicts());
         let mut arms = arms.peekable();
         if arms.peek().is_some()
-            && arms.all(|arm| self.nullability(result, scope, &arm) == Nullability::NonNull)
+            && arms.all(|arm| self.nullability(result, scope, &arm).is_non_null())
         {
-            Nullability::NonNull
+            nullability.narrowed()
         } else {
             nullability
         }
@@ -1196,17 +1225,25 @@ impl<'a> Analyzer<'a> {
         func: &sqlparser::ast::Function,
         scope: &Scope,
         facts: &Facts,
-    ) -> Nullability {
+    ) -> Nulls {
         let name = function_name(func);
-        if facts.lockstep && self.is_set_returning(func) {
-            return Nullability::Nullable;
-        }
         let info = lookup(&name);
         let args = positional_args(&func.args);
         let all_positional = arg_list(&func.args).len() == args.len();
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
-        let first = || args.first().map_or(Nullability::Unknown, |arg| of(arg));
+        let first = || args.first().map_or(Nulls::UNKNOWN, |arg| of(arg));
         let postgres = matches!(self.dialect, SqlDialect::Postgres(_));
+        let null_over_first = || {
+            let others = args.iter().skip(1).filter(|_| name != "NULLIF");
+            self.null_over(
+                || args.first().map_or(Nulls::NON_NULL, |arg| of(arg)),
+                || any_nullable(others.map(|arg| of(arg))),
+            )
+        };
+
+        if facts.lockstep && self.is_set_returning(func) {
+            return null_over_first();
+        }
 
         let declared = |nullability| {
             !matches!(
@@ -1222,12 +1259,14 @@ impl<'a> Analyzer<'a> {
         {
             if let Ok(Some((rule, _))) = self.function_rule(&name, &args, scope) {
                 match rule.nullability {
-                    FunctionNullability::NonNull => return Nullability::NonNull,
-                    FunctionNullability::Nullable => return Nullability::Nullable,
+                    FunctionNullability::NonNull => {
+                        return self.non_null_over(|| any_nullable(args.iter().map(|arg| of(arg))));
+                    }
+                    FunctionNullability::Nullable => return null_over_first(),
                     FunctionNullability::AllArguments
                         if self.coalesces_checked_group(&args, scope, facts) =>
                     {
-                        return Nullability::NonNull;
+                        return Nulls::declared(true);
                     }
                     FunctionNullability::AllArguments => {
                         return all_nullable(args.iter().map(|arg| of(arg)));
@@ -1239,13 +1278,13 @@ impl<'a> Analyzer<'a> {
                 }
             }
         }
-        if name == "ARRAY" && matches!(func.args, FunctionArguments::Subquery(_)) {
-            return Nullability::NonNull;
+        if let ("ARRAY", FunctionArguments::Subquery(query)) = (name.as_str(), &func.args) {
+            return self.non_null_over(|| self.subquery_column(query, scope));
         }
         if matches!(self.dialect, SqlDialect::MySql(_))
             && matches!(name.as_str(), "BIT_AND" | "BIT_OR" | "BIT_XOR")
         {
-            return Nullability::NonNull;
+            return Nulls::NON_NULL;
         }
         if self.dialect == SqlDialect::Sqlite
             && matches!(
@@ -1257,22 +1296,25 @@ impl<'a> Analyzer<'a> {
                     | "JSONB_GROUP_OBJECT"
             )
         {
-            return Nullability::NonNull;
+            return Nulls::NON_NULL;
         }
         if matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2 {
             return any_nullable(args.iter().map(|arg| of(arg)));
         }
         if matches!(self.dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE" && !facts.one_group {
             let rows = facts.ungrouped_rows();
-            return args.first().map_or(Nullability::Unknown, |arg| {
-                self.nullability(arg, scope, &rows)
-            });
+            return args
+                .first()
+                .map_or(Nulls::UNKNOWN, |arg| self.nullability(arg, scope, &rows));
         }
         let behavior = info.map_or(Behavior::Scalar, |info| info.behavior);
         if behavior != Behavior::Scalar {
-            if behavior == Behavior::NullOnFewRows {
-                return Nullability::Nullable;
-            }
+            let rows = facts.ungrouped_rows();
+            let in_rows = |value: Option<&Expr>| {
+                value.map_or(Nulls::UNKNOWN, |value| {
+                    self.nullability(value, scope, &rows)
+                })
+            };
             let framed = match &func.over {
                 Some(sqlparser::ast::WindowType::WindowSpec(spec)) => spec.window_frame.is_some(),
                 Some(_) => true,
@@ -1283,47 +1325,47 @@ impl<'a> Analyzer<'a> {
             } else {
                 !facts.grouped
             } || func.filter.is_some();
-            let arg = if behavior == Behavior::AlwaysValued {
-                Nullability::NonNull
-            } else {
-                let rows = facts.ungrouped_rows();
-                args.first().map_or(Nullability::Unknown, |arg| {
-                    self.nullability(arg, scope, &rows)
-                })
-            };
-            return if empty_possible {
-                Nullability::Nullable
-            } else {
-                arg
+            return match behavior {
+                _ if empty_possible || behavior == Behavior::NullOnFewRows => {
+                    let ordered = func.within_group.first().map(|key| &key.expr);
+                    let value = || in_rows(ordered.or(args.first().copied()));
+                    let missing_row = match facts.given_rows && func.filter.is_none() {
+                        true => Nulls::NON_NULL,
+                        false => Nulls::NULLABLE,
+                    };
+                    self.null_over(value, || missing_row)
+                }
+                Behavior::AlwaysValued => self.non_null_over(|| in_rows(args.first().copied())),
+                _ => in_rows(args.first().copied()),
             };
         }
         if name == "CURRENT_SETTING" && args.len() == 2 {
-            return Nullability::Nullable;
+            return null_over_first();
         }
         if name == "STRING_TO_TABLE" && args.len() == 3 {
-            return Nullability::Nullable;
+            return null_over_first();
         }
         match name.as_str() {
-            "NVL" if self.coalesces_checked_group(&args, scope, facts) => Nullability::NonNull,
+            "NVL" if self.coalesces_checked_group(&args, scope, facts) => Nulls::declared(true),
             "NVL" => all_nullable(args.iter().map(|arg| of(arg))),
             "IF" | "IIF" | "NVL2" if args.len() == 3 => any_nullable([of(args[1]), of(args[2])]),
             "LAG" | "LEAD" => match args.as_slice() {
                 [value, _, default] => any_nullable([of(value), of(default)]),
-                _ => Nullability::Nullable,
+                _ => Nulls::NULLABLE,
             },
             "MOD" if !postgres && args.get(1).is_some_and(|d| is_nonzero_number(d)) => {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }
-            "MOD" if !postgres => Nullability::Nullable,
+            "MOD" if !postgres => Nulls::NULLABLE,
             "FIRST_VALUE" | "LAST_VALUE" if frame_holds_current_row(func.over.as_ref()) => first(),
-            "FIRST_VALUE" | "LAST_VALUE" => Nullability::Nullable,
+            "FIRST_VALUE" | "LAST_VALUE" => Nulls::NULLABLE,
             "DATE" | "TIME" | "DATETIME" | "JULIANDAY" | "UNIXEPOCH"
                 if self.dialect == SqlDialect::Sqlite =>
             {
                 match args.as_slice() {
-                    [] => Nullability::NonNull,
-                    [time] if is_now(time) => Nullability::NonNull,
-                    _ => Nullability::Nullable,
+                    [] => Nulls::NON_NULL,
+                    [time] if is_now(time) => Nulls::NON_NULL,
+                    _ => Nulls::NULLABLE,
                 }
             }
             _ if typed_by_rule(&name, self.dialect, self.schema.server()) && all_positional => {
@@ -1334,8 +1376,13 @@ impl<'a> Analyzer<'a> {
                 .function_strict(&table_key(&func.name, self.dialect), args.len())
             {
                 Some(true) => any_nullable(args.iter().map(|arg| of(arg))),
-                Some(false) => Nullability::Nullable,
-                None => Nullability::Unknown,
+                Some(false) => null_over_first(),
+                None => self
+                    .null_over(
+                        || any_nullable(args.iter().map(|arg| of(arg))),
+                        || Nulls::NON_NULL,
+                    )
+                    .undecided(),
             },
         }
     }
@@ -1344,6 +1391,7 @@ impl<'a> Analyzer<'a> {
 #[derive(Default)]
 struct Level {
     typed: OnceCell<Typed>,
+    extracted: OnceCell<Option<Extracted>>,
     cases: [OnceCell<Vec<Learned>>; 2],
     known: Cell<Option<Facts>>,
     key: Option<ExprKey>,

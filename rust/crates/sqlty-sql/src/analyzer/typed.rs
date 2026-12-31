@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use super::sql_type::mapped;
 use super::{SchemaColumn, SqlDialect};
-use crate::column::{Column, Nullability};
+use crate::column::{Column, Nulls};
 use crate::values::{self, Value};
 
 pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
@@ -95,7 +95,7 @@ impl Typed {
 }
 
 impl Column {
-    pub(super) fn from_typed(name: String, typed: Typed, nullability: Nullability) -> Self {
+    pub(super) fn from_typed(name: String, typed: Typed, nulls: Nulls) -> Self {
         let values = typed.values.clone();
         let untyped_null = typed.null;
         let (python_type, sql_type) = typed.into_strings();
@@ -103,7 +103,9 @@ impl Column {
             name,
             python_type,
             sql_type,
-            nullability,
+            nullability: nulls.row,
+            null_from: nulls.null,
+            value_from: nulls.value,
             json: None,
             values,
             null: false,
@@ -136,6 +138,10 @@ impl From<(Option<String>, Option<String>)> for Typed {
 }
 
 impl SchemaColumn {
+    pub(super) fn column(&self, dialect: SqlDialect, nulls: Nulls) -> Column {
+        Column::from_typed(self.name.clone(), self.typed(dialect), nulls)
+    }
+
     pub(super) fn typed(&self, dialect: SqlDialect) -> Typed {
         match &self.python_type {
             Some(python_type) => Typed {

@@ -56,6 +56,7 @@ struct Case {
     tables: Vec<Table>,
     query: String,
     items: usize,
+    parameters: Vec<&'static str>,
 }
 
 fn ddl((name, columns): &Table) -> String {
@@ -75,24 +76,39 @@ impl Case {
     fn schema(&self) -> String {
         self.tables.iter().map(ddl).collect::<Vec<_>>().join("\n")
     }
+
+    fn bound(&self) -> String {
+        let numbered = self.parameters.iter().enumerate().rev();
+        numbered.fold(self.query.clone(), |query, (at, kind)| {
+            query.replace(&format!("${}", at + 1), &format!("({})", literal(kind)))
+        })
+    }
 }
 
-fn expression(d: &mut Draw<'_>, columns: &[(&str, String, &str)], aggregate: bool) -> String {
+type Selected = (&'static str, String, &'static str);
+
+fn parameter(kind: &'static str, parameters: &mut Vec<&'static str>) -> String {
+    parameters.push(kind);
+    format!("${}::{kind}", parameters.len())
+}
+
+fn expression(
+    d: &mut Draw<'_>,
+    columns: &[Selected],
+    aggregate: bool,
+    parameters: &mut Vec<&'static str>,
+) -> String {
     let (alias, name, kind) = d.pick(columns);
     let column = format!("{alias}.{name}");
     let mut choices = if aggregate {
         vec!["count", "count_star", "sum_number"]
     } else {
-        vec![
-            "column",
-            "cast_text",
-            "coalesce",
-            "is_null",
-            "case",
-            "number",
-            "null",
-            "nullif",
-        ]
+        #[rustfmt::skip]
+        let scalar = vec![
+            "column", "cast_text", "coalesce", "is_null", "case", "number", "null", "nullif",
+            "parameter", "coalesce_parameter", "one_row", "maybe_row",
+        ];
+        scalar
     };
     let (numeric, text) = (NUMERIC.contains(&kind), TEXT.contains(&kind));
     match aggregate {
@@ -102,7 +118,7 @@ fn expression(d: &mut Draw<'_>, columns: &[(&str, String, &str)], aggregate: boo
                 choices.push("mod");
             }
         }
-        false if text => choices.extend(["lower", "concat"]),
+        false if text => choices.extend(["lower", "concat", "concat_parameter"]),
         true if numeric || text || TEMPORAL.contains(&kind) => choices.extend(["max", "min"]),
         _ => {}
     }
@@ -140,18 +156,25 @@ fn expression(d: &mut Draw<'_>, columns: &[(&str, String, &str)], aggregate: boo
         "arith" => format!("{column} + {}", d.pick(&NUMBERS)),
         "coalesce_number" => format!("COALESCE({column}, {})", d.pick(&NUMBERS)),
         "concat" => format!("{column} || 'x'"),
+        "parameter" => parameter(kind, parameters),
+        "coalesce_parameter" => format!("COALESCE({column}, {})", parameter(kind, parameters)),
+        "concat_parameter" => format!("{column} || {}", parameter(kind, parameters)),
+        "one_row" => format!("(SELECT {column})"),
+        "maybe_row" => format!("(SELECT {column} WHERE {column} IS NOT NULL)"),
         "count_star" => "count(*)".into(),
         function => format!("{function}({column})"),
     }
 }
 
 fn cases(d: &mut Draw<'_>) -> Case {
-    let tables: Vec<Table> = (0..d.int(1, 2))
-        .map(|i| {
+    let tables: Vec<Table> = ["c", "d"][..d.int(1, 2)]
+        .iter()
+        .enumerate()
+        .map(|(i, prefix)| {
             (
                 format!("t{i}"),
                 (0..d.int(1, 4))
-                    .map(|j| (format!("c{j}"), d.pick(&TYPES).0, d.bool()))
+                    .map(|j| (format!("{prefix}{j}"), d.pick(&TYPES).0, d.bool()))
                     .collect(),
             )
         })
@@ -160,10 +183,14 @@ fn cases(d: &mut Draw<'_>) -> Case {
     if let Some((right, _)) = tables.get(1) {
         from += &match d.pick(&["JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", ","]) {
             "," => format!(", {right} b"),
-            join => format!(" {join} {right} b ON b.id = a.id"),
+            join => match d.pick(&["ON", "USING", "NATURAL"]) {
+                "ON" => format!(" {join} {right} b ON b.id = a.id"),
+                "USING" => format!(" {join} {right} b USING (id)"),
+                natural => format!(" {natural} {join} {right} b"),
+            },
         };
     }
-    let columns: Vec<(&str, String, &str)> = tables
+    let mut columns: Vec<Selected> = tables
         .iter()
         .zip(["a", "b"])
         .flat_map(|((_, columns), alias)| {
@@ -172,8 +199,19 @@ fn cases(d: &mut Draw<'_>) -> Case {
                 .map(move |(name, kind, _)| (alias, name.clone(), *kind))
         })
         .collect();
+    if d.bool() {
+        let (alias, name, kind) = d.pick(&columns);
+        from += &format!(", LATERAL (SELECT {alias}.{name} AS v) l");
+        columns.push(("l", "v".into(), kind));
+    }
     let aggregate = d.bool();
-    let items = d.list(1, 4, |d| expression(d, &columns, aggregate));
+    let mut parameters = Vec::new();
+    let mut items = d.list(1, 4, |d| {
+        expression(d, &columns, aggregate, &mut parameters)
+    });
+    if !aggregate && (from.contains("USING") || from.contains("NATURAL")) {
+        items.push("id".into());
+    }
     let select: Vec<String> = items
         .iter()
         .enumerate()
@@ -201,10 +239,15 @@ fn cases(d: &mut Draw<'_>) -> Case {
             format!("{query} UNION ALL ({nulls} UNION ALL {query})"),
         ]);
     }
+    if d.bool() {
+        let names: Vec<String> = (0..items.len()).map(|i| format!("x{i}")).collect();
+        query = format!("WITH s AS ({query}) SELECT {} FROM s", names.join(", "));
+    }
     Case {
         tables,
         query,
         items: items.len(),
+        parameters,
     }
 }
 
@@ -357,10 +400,10 @@ fn server_agrees() {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             load(client, &case, rows);
-            let (Ok(statement), Ok(results)) = (
-                client.prepare(&case.query),
-                client.simple_query(&case.query),
-            ) else {
+            let bound = case.bound();
+            let (Ok(statement), Ok(results)) =
+                (client.prepare(&bound), client.simple_query(&bound))
+            else {
                 return Err(TestCaseError::reject("the server rejects the query"));
             };
             prop_assert_eq!(ours.len(), statement.columns().len());
@@ -541,7 +584,8 @@ fn driver_values_have_the_python_types() {
             } else {
                 ("psycopg", engine::schema(&case.schema(), "postgres"))
             };
-            let columns = engine::analyze_select(&case.query, "postgres", Some(&schema));
+            let query = case.bound();
+            let columns = engine::analyze_select(&query, "postgres", Some(&schema));
             prop_assert!(columns.is_some(), "not analyzed");
             let types: Vec<String> = columns
                 .unwrap_or_default()
@@ -556,12 +600,12 @@ fn driver_values_have_the_python_types() {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             load(client, &case, rows);
-            if client.prepare(&case.query).is_err() {
+            if client.prepare(&query).is_err() {
                 return Err(TestCaseError::reject("the server rejects the query"));
             }
             let checked = crate::python::run(&format!(
                 "{FETCH}\ncheck({driver:?}, {}, [{}])\n",
-                crate::python::literal(&case.query),
+                crate::python::literal(&query),
                 types.join(", ")
             ));
             prop_assert!(

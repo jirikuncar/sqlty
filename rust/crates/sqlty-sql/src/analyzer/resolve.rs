@@ -22,7 +22,7 @@ use super::type_algebra::value_set;
 use super::typed::Typed;
 use super::Candidate;
 use super::SchemaColumn;
-use crate::column::{Column, Nullability};
+use crate::column::{Column, Nullability, Nulls};
 
 type Taken<'a> = (Option<Span>, Span, FxHashMap<Cow<'a, str>, Span>);
 
@@ -69,11 +69,11 @@ impl ColumnRef<'_, '_> {
         }
     }
 
-    pub(super) fn nullability(&self) -> Nullability {
+    pub(super) fn nulls(&self) -> Nulls {
         match self {
-            ColumnRef::Virtual { column, .. } => column.nullability,
-            ColumnRef::Schema(column) => Nullability::declared(column.not_null),
-            ColumnRef::System(_) => Nullability::NonNull,
+            ColumnRef::Virtual { column, .. } => column.nulls(),
+            ColumnRef::Schema(column) => Nulls::declared(column.not_null),
+            ColumnRef::System(_) => Nulls::declared(true),
         }
     }
 }

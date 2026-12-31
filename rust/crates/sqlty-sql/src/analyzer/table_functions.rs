@@ -1,6 +1,6 @@
 use sqlparser::ast::{
     DataType, Expr, Function, FunctionArg, FunctionArgExpr, FunctionArgumentList,
-    FunctionArguments, Ident, ObjectName, SelectItem, TableAlias,
+    FunctionArguments, Ident, ObjectName, SelectItem, TableAlias, Visit,
 };
 
 use crate::catalog::FunctionReturn;
@@ -9,14 +9,15 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
-use super::functions::{arg_list, function_name, is_aggregate_call, positional_args};
+use super::functions::{arg_list, function_name, is_aggregate_call};
 use super::inference::Returns;
+use super::misplaced_calls::any_call;
 use super::names::{rename_columns, table_key};
 use super::pg_record_functions::record_columns;
 use super::sources::Scope;
 
 use super::Inferred;
-use crate::column::{Column, Nullability};
+use crate::column::{any_nullable, Column, Nulls};
 
 pub(super) struct FunctionRows {
     pub(super) columns: Vec<Column>,
@@ -34,7 +35,7 @@ impl FunctionRows {
             self.columns.push(Column::from_typed(
                 "ordinality".to_string(),
                 from_sql_type("BIGINT", dialect),
-                Nullability::NonNull,
+                Nulls::NON_NULL,
             ));
         }
         if let Some(alias) = alias {
@@ -93,24 +94,8 @@ impl Analyzer<'_> {
             .count()
     }
 
-    pub(super) fn calls_set_returning(&self, expr: &Expr) -> bool {
-        match expr {
-            Expr::Function(func) => {
-                self.is_set_returning(func)
-                    || positional_args(&func.args)
-                        .into_iter()
-                        .any(|arg| self.calls_set_returning(arg))
-            }
-            Expr::Nested(inner)
-            | Expr::Cast { expr: inner, .. }
-            | Expr::UnaryOp { expr: inner, .. }
-            | Expr::Collate { expr: inner, .. } => self.calls_set_returning(inner),
-            Expr::BinaryOp { left, right, .. } => {
-                self.calls_set_returning(left) || self.calls_set_returning(right)
-            }
-            Expr::CompoundFieldAccess { root, .. } => self.calls_set_returning(root),
-            _ => false,
-        }
+    pub(super) fn calls_set_returning<V: Visit>(&self, node: &V) -> bool {
+        any_call(node, |_, func| self.is_set_returning(func))
     }
 
     pub(super) fn builtin_rows(
@@ -118,6 +103,7 @@ impl Analyzer<'_> {
         name: &str,
         args: &[&Expr],
         scope: &Scope,
+        facts: &Facts,
     ) -> Inferred<Option<FunctionRows>> {
         let column = |name: &str, sql: &str, nullability| {
             Column::from_typed(
@@ -134,7 +120,19 @@ impl Analyzer<'_> {
             columns,
             scalar: false,
         };
-        let (non_null, nullable) = (Nullability::NonNull, Nullability::Nullable);
+        let of = |arg: &Expr| self.nullability(arg, scope, facts);
+        let filling = match name {
+            "jsonb_populate_record"
+            | "json_populate_record"
+            | "jsonb_populate_recordset"
+            | "json_populate_recordset" => args.get(1),
+            _ => args.first(),
+        };
+        let non_null = self.non_null_over(|| any_nullable(args.iter().map(|arg| of(arg))));
+        let nullable = self.null_over(
+            || filling.map_or(non_null, |arg| of(arg)),
+            || Nulls::NON_NULL,
+        );
         if self.dialect == SqlDialect::Sqlite {
             return Ok(match name {
                 "json_each" | "json_tree" | "jsonb_each" | "jsonb_tree" => Some(named(vec![
@@ -173,10 +171,29 @@ impl Analyzer<'_> {
                     .collect(),
             )),
             "unnest" => {
+                let constructed: Vec<_> = args
+                    .iter()
+                    .map(|arg| self.constructed_elements(arg, scope, facts))
+                    .collect();
+                let lengths = || {
+                    constructed
+                        .iter()
+                        .map(|array| array.and_then(|(length, _)| length))
+                };
+                let longest = lengths().flatten().max();
+                let padded = args.len() > 1 && lengths().any(|length| length != longest);
                 let mut columns = Vec::new();
-                for arg in args {
+                for (arg, array) in args.iter().zip(&constructed) {
                     let typed = self.unnested_typed(self.expr(arg, scope)?.sql());
-                    columns.push(Column::from_typed(name.to_string(), typed, nullable));
+                    let composite = typed.sql().and_then(|sql| self.composite_fields(sql));
+                    let nullability = match array {
+                        Some(_) if composite.is_some() => nullable,
+                        Some((_, nullability)) if !padded => *nullability,
+                        Some((length, _)) if length.is_some() && *length < longest => nullable,
+                        Some((_, nullability)) => any_nullable([*nullability, non_null]).may_miss(),
+                        None => self.null_over(|| of(arg), || Nulls::NON_NULL),
+                    };
+                    columns.push(Column::from_typed(name.to_string(), typed, nullability));
                 }
                 Some(FunctionRows {
                     scalar: columns.len() == 1,
@@ -221,13 +238,7 @@ impl Analyzer<'_> {
                         named(
                             fields
                                 .iter()
-                                .map(|field| {
-                                    Column::from_typed(
-                                        field.name.clone(),
-                                        field.typed(self.dialect),
-                                        nullable,
-                                    )
-                                })
+                                .map(|field| field.column(self.dialect, nullable))
                                 .collect(),
                         )
                     })

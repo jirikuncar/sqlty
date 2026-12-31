@@ -51,6 +51,8 @@ from sqlty import SQL
 
 # error[17:23]: [missing-where] "`WHERE 1 = 1` always holds, so `DELETE` removes every row of `sessions`: fix the `WHERE`, or write `WHERE true` to mean it"
 a = SQL("--sql\nDELETE FROM sessions WHERE 1 = 1")
+# error: [missing-where] "`WHERE %s IS NULL OR true` always holds, so `DELETE` removes every row of `sessions`: fix the `WHERE`, or write `WHERE true` to mean it"
+given = "--sql\nDELETE FROM sessions WHERE %s IS NULL OR true"
 # error: [missing-where] "`WHERE 'a' = 'a'` always holds, so `UPDATE` changes every row of `users`: fix the `WHERE`, or write `WHERE true` to mean it"
 b = SQL("--sql\nUPDATE users SET name = 'x' WHERE 'a' = 'a'")
 # error: [missing-where] "`WHERE id = $1 OR 1 = 1` always holds, so `DELETE` removes every row of `sessions`: fix the `WHERE`, or write `WHERE true` to mean it"

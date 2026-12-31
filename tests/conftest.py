@@ -50,6 +50,11 @@ def _server(variable: str) -> str:
 
 
 @pytest.fixture(scope="session")
+def postgres_dsn() -> str:
+    return _server("SQLTY_PG_DSN")
+
+
+@pytest.fixture(scope="session")
 def cockroachdb_dsn() -> str:
     return _server("SQLTY_COCKROACHDB_DSN")
 

@@ -5,7 +5,7 @@ use std::rc::Rc;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::hashing::ExprKey;
-use crate::column::Nullability;
+use crate::column::Nulls;
 use crate::values::Value;
 
 pub(super) type Matched = (String, Vec<(String, String)>);
@@ -27,6 +27,7 @@ pub(super) struct Facts {
     pub(super) non_null_exprs: Rc<FxHashSet<ExprKey>>,
     pub(super) grouped: bool,
     pub(super) one_group: bool,
+    pub(super) given_rows: bool,
     pub(super) lockstep: bool,
     rolled_up: Rc<Columns>,
     pub(super) rolled_up_exprs: Rc<FxHashSet<ExprKey>>,
@@ -52,6 +53,13 @@ impl Facts {
     pub(super) fn without_joins(&self) -> Self {
         Self {
             null_extended: Rc::default(),
+            ..self.clone()
+        }
+    }
+
+    pub(super) fn without_exprs(&self) -> Self {
+        Self {
+            non_null_exprs: Rc::default(),
             ..self.clone()
         }
     }
@@ -121,18 +129,13 @@ impl Facts {
             })
     }
 
-    pub(super) fn column(
-        &self,
-        reference: &str,
-        column: &str,
-        declared: Nullability,
-    ) -> Nullability {
+    pub(super) fn column(&self, reference: &str, column: &str, declared: Nulls) -> Nulls {
         let rolled = has(&self.rolled_up, reference, column);
         if !rolled && self.is_non_null(reference, column) {
-            return Nullability::NonNull;
+            return declared.narrowed();
         }
         if rolled || self.is_null_extended(reference) {
-            Nullability::Nullable
+            Nulls::NULLABLE
         } else {
             declared
         }

@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod aliases;
 mod api;
+mod argument_nulls;
 mod arguments;
 pub(crate) mod ast;
 mod cardinality;
@@ -125,6 +126,7 @@ pub(crate) use inference::tests::allocations;
 pub use inference::RuleRef;
 pub(crate) use input::iso_types;
 pub use input::placeholders_after_in;
+pub(crate) use misplaced_calls::any_call;
 pub use params::Param;
 pub(crate) use preprocess::{
     arrays_too_deep, parse_ddl, parse_function_without_hints, parse_query,
