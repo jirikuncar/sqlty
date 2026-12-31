@@ -185,7 +185,17 @@ fn cases(d: &mut Draw<'_>) -> Case {
     let mut items = d.list(1, 4, |d| {
         expression(d, &columns, aggregate, &mut parameters)
     });
-    if !aggregate && (from.contains("USING") || from.contains("NATURAL")) {
+    let (alias, name, _) = d.pick(&columns);
+    let read = format!("{alias}.{name}");
+    let merges = from.contains("USING") || from.contains("NATURAL");
+    let key = match merges && d.bool() {
+        true => "id".to_string(),
+        false => read,
+    };
+    let grouped = aggregate && d.bool();
+    if grouped {
+        items.push(key.clone());
+    } else if merges && !aggregate {
         items.push("id".into());
     }
     let select: Vec<String> = items
@@ -194,9 +204,18 @@ fn cases(d: &mut Draw<'_>) -> Case {
         .map(|(i, item)| format!("{item} AS x{i}"))
         .collect();
     let mut query = format!("SELECT {} FROM {from}", select.join(", "));
-    if d.bool() {
-        let (alias, name, _) = d.pick(&columns);
-        query += &format!(" WHERE {alias}.{name} IS NOT NULL");
+    query += &match d.pick(&["", "proven", "read"]) {
+        "proven" => format!(" WHERE {key} IS NOT NULL"),
+        "read" => format!(
+            " WHERE EXISTS (SELECT 1 FROM (SELECT 1 AS w) a WHERE w = 1 AND {key} IS NOT NULL)"
+        ),
+        _ => String::new(),
+    };
+    if grouped {
+        query += &format!(" GROUP BY ROLLUP ({key})");
+        if d.bool() {
+            query += &format!(" HAVING count(*) > 0 AND {key} IS NOT NULL");
+        }
     }
     if d.bool() && !aggregate {
         query = format!("{query} UNION ALL {query}");
