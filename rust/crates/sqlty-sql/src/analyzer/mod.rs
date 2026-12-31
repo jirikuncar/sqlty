@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 mod aliases;
 mod api;
+mod argument_nulls;
 mod arguments;
 pub(crate) mod ast;
 mod cardinality;
@@ -59,7 +60,6 @@ mod nullable_sides;
 mod operand_types;
 mod operators;
 mod outer_ons;
-mod parameter_nulls;
 mod params;
 mod pg_record_functions;
 mod preprocess;

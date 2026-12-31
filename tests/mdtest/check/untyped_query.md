@@ -11,6 +11,16 @@ make the row type known.
 
 The second query is inferable by now, so the message suggests its row type.
 
+## A placeholder is quoted as it is written
+
+```python
+from sqlty import SQL, UNTYPED
+
+# error: [unsupported-syntax] "expression `count(*) || %s` is not typed"
+# error: [untyped-query] "SQL[UNTYPED] has no inferable row type"
+q = SQL[UNTYPED]("--sql\nSELECT count(*) || %s AS v")
+```
+
 ## The cause is named
 
 With a schema, the message names what could not be typed and suggests the fix

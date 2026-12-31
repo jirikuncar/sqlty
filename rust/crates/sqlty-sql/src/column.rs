@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::json::JsonShape;
+pub(crate) use crate::nulls::{all_nullable, any_nullable, Nulls, Origin};
 use crate::values;
 
 pub(crate) const MAX_COLUMNS: usize = 4096;
@@ -41,6 +42,8 @@ pub struct Column {
     pub sql_type: Option<String>,
     /// Whether the column can be NULL.
     pub nullability: Nullability,
+    pub(crate) null_from: Origin,
+    pub(crate) value_from: Origin,
     /// The shape of the JSON value the column holds, when the query spells it out.
     pub json: Option<JsonShape>,
     pub(crate) values: Option<Arc<[values::Value]>>,
@@ -49,15 +52,32 @@ pub struct Column {
 
 impl Column {
     pub(crate) fn unknown(name: &str) -> Self {
+        let unknown = Nulls::UNKNOWN;
         Column {
             name: name.to_string(),
             python_type: None,
             sql_type: None,
-            nullability: Nullability::Unknown,
+            nullability: unknown.row,
+            null_from: unknown.null,
+            value_from: unknown.value,
             json: None,
             values: None,
             null: false,
         }
+    }
+
+    pub(crate) fn nulls(&self) -> Nulls {
+        Nulls {
+            row: self.nullability,
+            null: self.null_from,
+            value: self.value_from,
+        }
+    }
+
+    pub(crate) fn set_nulls(&mut self, nulls: Nulls) {
+        self.nullability = nulls.row;
+        self.null_from = nulls.null;
+        self.value_from = nulls.value;
     }
 
     pub(crate) fn nullable(&self) -> bool {

@@ -30,6 +30,15 @@ CREATE TABLE rates (code TEXT, day INTEGER, rate NUMERIC, PRIMARY KEY (code, day
 CREATE VIEW code_labels AS SELECT code, label FROM codes;
 ```
 
+## A placeholder is quoted as it is written
+
+```python
+from sqlty import SQL
+
+# error: [fanout-aggregate] "sum(o.total * %s) aggregates orders, whose rows repeat once per order_items row"
+q = SQL[tuple[float]]("--sql\nSELECT sum(o.total * %s) FROM orders o JOIN order_items i ON i.order_id = o.id")
+```
+
 ## Fan-out, keys and chasm joins
 
 A parent's column aggregated over a join to its children; the children's

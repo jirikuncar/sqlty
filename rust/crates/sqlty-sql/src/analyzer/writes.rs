@@ -6,7 +6,7 @@ use sqlparser::ast::{
 };
 use sqlparser::tokenizer::Span;
 
-use super::ast::{always_holds, strip};
+use super::ast::{always_holds, as_written, strip};
 use super::context::Analyzer;
 use super::names::table_key;
 use crate::catalog::fold;
@@ -55,7 +55,7 @@ pub(super) fn whole_table(stmt: &Statement) -> Option<(Vec<Match>, Span)> {
     words.extend(
         selection
             .iter()
-            .flat_map(|expr| ["where".into(), expr.to_string().into()]),
+            .flat_map(|expr| ["where".into(), as_written(expr).into()]),
     );
     let found = state.matches(&Candidate::new(words, have)).collect();
     Some((found, token.0.span))
