@@ -316,7 +316,7 @@ pub(super) struct Loader {
     pub(super) search_path: Vec<String>,
     pub(super) cache: Option<Catalog>,
     pub(super) stale_functions: FxHashSet<String>,
-    pub(super) stale_relations: FxHashSet<String>,
+    pub(super) stale_relations: FxHashMap<String, usize>,
     pub(super) type_aliases: FxHashMap<String, String>,
     pub(super) skipped: Vec<SkippedObject>,
     pub(super) overrides: Arc<TypeOverrides>,
@@ -358,7 +358,7 @@ impl Loader {
             search_path: vec!["public".to_string()],
             cache: None,
             stale_functions: FxHashSet::default(),
-            stale_relations: FxHashSet::default(),
+            stale_relations: FxHashMap::default(),
             skipped: Vec::new(),
             type_aliases: FxHashMap::default(),
             returned_by: BTreeMap::default(),
@@ -392,7 +392,7 @@ impl Loader {
             search_path: self.search_path.clone(),
             cache: None,
             stale_functions: self.stale_functions.clone(),
-            stale_relations: FxHashSet::default(),
+            stale_relations: FxHashMap::default(),
             type_aliases: self.type_aliases.clone(),
             skipped: self.skipped.clone(),
             overrides: Arc::clone(&self.overrides),
@@ -617,7 +617,7 @@ impl Loader {
         for reader in readers {
             self.refresh_function(reader);
         }
-        self.stale_relations.insert(key);
+        self.stale_relations.insert(key, 0);
     }
 
     fn within_limits(&mut self, key: &str, rel: Rel) -> Rel {

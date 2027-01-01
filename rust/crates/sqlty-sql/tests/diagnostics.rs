@@ -1293,7 +1293,7 @@ fn each_flavor_rejects_what_its_server_does() {
 
 #[test]
 fn a_query_compares_a_bounded_number_of_names_for_suggestions() {
-    let columns: String = (0..1023).map(|i| format!("c{i} INT, ")).collect();
+    let columns: String = (0..1024).map(|i| format!("c{i} INT, ")).collect();
     let schema = format!("CREATE TABLE t ({columns}total INT);");
     let (schema, _) = analyzer::load_schema_with_skipped(&schema, "postgres");
     let suggested = |unknown: fn(usize) -> String, from: &str| {
@@ -1303,7 +1303,7 @@ fn a_query_compares_a_bounded_number_of_names_for_suggestions() {
         let meant = found.iter().filter(|d| d.message.contains("did you mean"));
         meant.count()
     };
-    assert_eq!(suggested(|i| format!("total{i}"), "t"), 64);
+    assert_eq!(suggested(|i| format!("total{i}"), "t"), 63);
     let joined: String = (0..1023).map(|i| format!(", t j{i}")).collect();
     let from = format!("t total{joined}");
     assert_eq!(suggested(|i| format!("total{i}.c1"), &from), 64);

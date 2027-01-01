@@ -192,7 +192,7 @@ impl Loader {
 
     fn keep_proven(&mut self, key: &str, typed: &[Column]) -> bool {
         let typed: FxHashMap<&str, &Column> = typed.iter().map(|c| (c.name.as_str(), c)).collect();
-        self.stale_relations.insert(key.to_string());
+        self.stale_relations.insert(key.to_string(), 0);
         let view = self.relations.get_mut(key).and_then(Rel::view_mut);
         let mut kept = false;
         for column in view.into_iter().flatten().filter(|c| proven(c)) {

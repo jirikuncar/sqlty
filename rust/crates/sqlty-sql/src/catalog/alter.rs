@@ -334,10 +334,15 @@ impl Loader {
         if changes {
             let dialect = self.dialect;
             let at = key.clone();
+            let resolved = (self.stale_relations.get(&key)).copied();
+            let resolved = resolved.unwrap_or(table.columns.len());
             self.change_table(key, |table| {
                 let _ = alter_op(table, &at, op, true, &mut None, dialect);
                 table.foreign_keys.extend(fk);
             });
+            if let Some(stale) = (self.stale_relations.get_mut(&at)).filter(|_| only_appends(op)) {
+                *stale = resolved;
+            }
         }
         true
     }
@@ -477,6 +482,23 @@ fn alter_field(
 fn renamed(name: &RenameTableNameKind) -> &ObjectName {
     let (RenameTableNameKind::As(name) | RenameTableNameKind::To(name)) = name;
     name
+}
+
+fn only_appends(op: &AlterTableOperation) -> bool {
+    let AlterTableOperation::AddColumn {
+        column_def,
+        column_position: None,
+        ..
+    } = op
+    else {
+        return false;
+    };
+    (column_def.options.iter()).all(|option| {
+        matches!(
+            option.option,
+            ColumnOption::Null | ColumnOption::NotNull | ColumnOption::Default(_)
+        )
+    })
 }
 
 pub(super) fn alter_op(

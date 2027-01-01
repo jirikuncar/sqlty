@@ -114,9 +114,12 @@ impl Loader {
         let mut user_relations = 0;
         for (key, rel) in &self.relations {
             user_relations += usize::from(!is_builtin(key));
-            let (key, relation) = self
-                .builtin_relation(key, rel)
-                .unwrap_or_else(|| (Arc::from(key.as_str()), resolver.relation(key, rel)));
+            let (key, relation) = self.builtin_relation(key, rel).unwrap_or_else(|| {
+                (
+                    Arc::from(key.as_str()),
+                    resolver.relation(key, rel, Known::default()),
+                )
+            });
             relations.insert(key, relation);
         }
         let mut composites: FxHashMap<String, Vec<SchemaColumn>> = self
@@ -211,14 +214,20 @@ impl Loader {
     fn resolve_stale_relations(&mut self) {
         let stale = std::mem::take(&mut self.stale_relations);
         if let Some(cache) = self.cache.as_mut() {
+            let stale: Vec<_> = (stale.into_iter())
+                .map(|(key, resolved)| {
+                    let known = cache.take_columns(&key, resolved);
+                    (key, known)
+                })
+                .collect();
             let resolver = cache.resolver(self.dialect);
             let resolved: Vec<_> = stale
                 .into_iter()
-                .map(|key| {
+                .map(|(key, known)| {
                     let relation = self
                         .relations
                         .get(&key)
-                        .map(|rel| resolver.relation(&key, rel));
+                        .map(|rel| resolver.relation(&key, rel, known));
                     (key, relation)
                 })
                 .collect();
@@ -356,24 +365,27 @@ impl Loader {
     ) -> Option<UserType> {
         let short = key.rsplit('.').next().unwrap_or(key).to_uppercase();
         Some(match self.types.get(key)? {
-            TypeDef::Enum(labels) => UserType {
-                sql_type: short,
-                python_type: (!labels.is_empty()).then(|| literal_of(labels)),
-                allowed_values: Some(labels.as_slice().into()),
-                values: labelled(labels),
-                not_null: false,
-            },
+            TypeDef::Enum(labels) => {
+                let (python_type, values) = labelled(labels);
+                UserType {
+                    sql_type: short,
+                    python_type,
+                    labelled: true,
+                    values,
+                    not_null: false,
+                }
+            }
             TypeDef::Composite(_) => UserType {
                 sql_type: short,
                 python_type: composites.get(key).cloned().flatten(),
-                allowed_values: None,
+                labelled: false,
                 values: None,
                 not_null: false,
             },
             TypeDef::Unknown => UserType {
                 sql_type: short,
                 python_type: None,
-                allowed_values: None,
+                labelled: false,
                 values: None,
                 not_null: false,
             },
@@ -384,7 +396,7 @@ impl Loader {
                 let mut user = inner.unwrap_or_else(|| UserType {
                     sql_type: canonical_type(base, self.dialect),
                     python_type: None,
-                    allowed_values: None,
+                    labelled: false,
                     values: None,
                     not_null: false,
                 });
@@ -397,7 +409,26 @@ impl Loader {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Known {
+    columns: Vec<SchemaColumn>,
+    by_name: Vec<(u32, u32)>,
+}
+
 impl Catalog {
+    fn take_columns(&mut self, key: &str, resolved: usize) -> Known {
+        match self.relations.get_mut(key) {
+            Some(Relation::Table(table)) if resolved > 0 && table.columns.len() == resolved => {
+                let table = Arc::make_mut(table);
+                Known {
+                    columns: std::mem::take(&mut table.columns),
+                    by_name: std::mem::take(&mut table.by_name),
+                }
+            }
+            _ => Known::default(),
+        }
+    }
+
     pub(super) fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
         Resolver {
             types: &self.types,
@@ -424,10 +455,10 @@ pub(super) struct Resolver<'a> {
     pub(super) overrides: &'a TypeOverrides,
 }
 
-pub(super) struct Resolved<'a> {
+pub(super) struct Resolved {
     pub(super) sql_type: String,
     pub(super) python_type: Option<String>,
-    pub(super) allowed_values: Option<&'a Arc<[String]>>,
+    labelled: bool,
     pub(super) values: Option<ValueSet>,
 }
 
@@ -473,20 +504,20 @@ impl<'a> Resolver<'a> {
         self.user_type(dt).is_some_and(|user| user.not_null)
     }
 
-    pub(super) fn resolve(&self, dt: &DataType) -> Resolved<'a> {
+    pub(super) fn resolve(&self, dt: &DataType) -> Resolved {
         let mut resolved = self.resolve_declared(dt);
         if matches!(dt, DataType::Array(element) if *element != ArrayElemTypeDef::None) {
             return resolved;
         }
         if let Some(python) = self.overrides.for_type(&resolved.sql_type) {
             resolved.python_type = Some(python.to_string());
-            resolved.allowed_values = None;
+            resolved.labelled = false;
             resolved.values = None;
         }
         resolved
     }
 
-    fn resolve_declared(&self, dt: &DataType) -> Resolved<'a> {
+    fn resolve_declared(&self, dt: &DataType) -> Resolved {
         let dialect = self.dialect;
         if let DataType::Array(
             ArrayElemTypeDef::AngleBracket(inner)
@@ -522,7 +553,7 @@ impl<'a> Resolver<'a> {
             return Resolved {
                 sql_type: format!("ARRAY<{sql}>{size}"),
                 python_type,
-                allowed_values: None,
+                labelled: false,
                 values: None,
             };
         }
@@ -535,24 +566,25 @@ impl<'a> Resolver<'a> {
                     EnumMember::Name(name) | EnumMember::NamedValue(name, _) => name.clone(),
                 })
                 .collect();
+            let (python_type, values) = labelled(&labels);
             return Resolved {
                 sql_type: canonical_type(dt, dialect),
-                python_type: (!labels.is_empty()).then(|| literal_of(&labels)),
-                allowed_values: None,
-                values: labelled(&labels),
+                python_type,
+                labelled: false,
+                values,
             };
         }
         match self.user_type(dt) {
             Some(found) => Resolved {
                 sql_type: found.sql_type.clone(),
                 python_type: found.python_type.clone(),
-                allowed_values: found.allowed_values.as_ref(),
+                labelled: found.labelled,
                 values: found.values.clone(),
             },
             None => Resolved {
                 sql_type: canonical_type(dt, dialect),
                 python_type: None,
-                allowed_values: None,
+                labelled: false,
                 values: None,
             },
         }
@@ -569,15 +601,15 @@ impl<'a> Resolver<'a> {
     ) -> SchemaColumn {
         let resolved = self.resolve(ty);
         let overridden = resolved.python_type.is_some();
-        let python_type = checked.apply(
-            resolved.python_type,
-            &resolved.sql_type,
-            resolved.allowed_values.is_some(),
-        );
+        let python_type =
+            checked.apply(resolved.python_type, &resolved.sql_type, resolved.labelled);
         let relies = checked.relied_on();
         let declared = (resolved.values.as_ref()).and_then(|set| set.without_checks().cloned());
-        let values =
-            literal_values(python_type.as_deref()).map(|set| set.relying(&relies).within(declared));
+        let allowed = match (resolved.values, checked.values) {
+            (Some(values), None) if python_type.is_some() => Some(values),
+            _ => literal_values(python_type.as_deref()),
+        };
+        let values = allowed.map(|set| set.relying(&relies).within(declared));
         let checked = checked
             .padded(&resolved.sql_type)
             .filter(|_| values.is_none() && !overridden)
@@ -595,50 +627,55 @@ impl<'a> Resolver<'a> {
             generated: None,
             primary_key: false,
             foreign_key: false,
-            allowed_values: resolved.allowed_values.cloned(),
             invisible: false,
         }
     }
 
-    pub(super) fn relation(&self, key: &str, rel: &Rel) -> Relation {
+    fn columns(
+        &self,
+        key: &str,
+        table: &RawTable,
+        mut known: Vec<SchemaColumn>,
+    ) -> Vec<SchemaColumn> {
+        let added = table.columns.iter().skip(known.len()).map(|c| {
+            let mut column = SchemaColumn {
+                primary_key: c.primary_key,
+                foreign_key: table
+                    .foreign_keys
+                    .iter()
+                    .any(|fk| fk.key.columns.contains(&c.name)),
+                invisible: c.invisible,
+                default: c.default.clone(),
+                generated: c
+                    .generated()
+                    .filter(|expr| !reads_generated(expr, &table.columns))
+                    .map(|expr| Box::new(expr.clone())),
+                ..self.column(
+                    &c.name,
+                    &c.ident,
+                    &c.ty,
+                    c.not_null,
+                    c.has_default,
+                    c.checks(),
+                )
+            };
+            if let Some(python) = self.overrides.for_column(key, &c.name) {
+                column.python_type = Some(python.to_string());
+                column.values = None;
+                column.checked = None;
+            }
+            column
+        });
+        known.extend(added);
+        known
+    }
+
+    pub(super) fn relation(&self, key: &str, rel: &Rel, known: Known) -> Relation {
         match rel {
             Rel::Table(table) if table.unknown => Relation::Unknown,
             Rel::Table(table) => Relation::Table(Arc::new(
                 TableRelation {
-                    columns: table
-                        .columns
-                        .iter()
-                        .map(|c| {
-                            let mut column = SchemaColumn {
-                                primary_key: c.primary_key,
-                                foreign_key: table
-                                    .foreign_keys
-                                    .iter()
-                                    .any(|fk| fk.key.columns.contains(&c.name)),
-                                invisible: c.invisible,
-                                default: c.default.clone(),
-                                generated: c
-                                    .generated()
-                                    .filter(|expr| !reads_generated(expr, &table.columns))
-                                    .map(|expr| Box::new(expr.clone())),
-                                ..self.column(
-                                    &c.name,
-                                    &c.ident,
-                                    &c.ty,
-                                    c.not_null,
-                                    c.has_default,
-                                    c.checks(),
-                                )
-                            };
-                            if let Some(python) = self.overrides.for_column(key, &c.name) {
-                                column.python_type = Some(python.to_string());
-                                column.values = None;
-                                column.checked = None;
-                                column.allowed_values = None;
-                            }
-                            column
-                        })
-                        .collect(),
+                    columns: self.columns(key, table, known.columns),
                     nonnull_groups: table
                         .nonnull_groups
                         .iter()
@@ -693,7 +730,7 @@ impl<'a> Resolver<'a> {
                     force_row_security: table.force_row_security,
                     row_security_at: table.row_security_at.clone(),
                     policies: table.policies.clone(),
-                    by_name: Vec::new(),
+                    by_name: known.by_name,
                 }
                 .indexed(),
             )),
@@ -798,14 +835,11 @@ pub(super) fn literal_values(python: Option<&str>) -> Option<ValueSet> {
     Some(ValueSet::new(values, Reliance::Nothing))
 }
 
-fn labelled(labels: &[String]) -> Option<ValueSet> {
+fn labelled(labels: &[String]) -> (Option<String>, Option<ValueSet>) {
     let values: Vec<Value> = labels.iter().cloned().map(Value::Str).collect();
-    (!values.is_empty()).then(|| ValueSet::new(values, Reliance::Nothing))
-}
-
-pub(super) fn literal_of(labels: &[String]) -> String {
-    let labels: Vec<Value> = labels.iter().cloned().map(Value::Str).collect();
-    values::render(&labels).unwrap_or_default()
+    let python = values::render(&values);
+    let values = (!values.is_empty()).then(|| ValueSet::new(values, Reliance::Nothing));
+    (python, values)
 }
 
 fn function(
@@ -879,7 +913,7 @@ fn function(
         .collect()
 }
 
-fn scalar_return(returned: Resolved<'_>, dialect: SqlDialect) -> (Option<String>, Option<String>) {
+fn scalar_return(returned: Resolved, dialect: SqlDialect) -> (Option<String>, Option<String>) {
     match returned.sql_type.as_str() {
         "VOID" => (Some("None".to_string()), Some(returned.sql_type)),
         "" | "ANYARRAY" => (None, None),
@@ -899,7 +933,6 @@ fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
         generated: None,
         primary_key: false,
         foreign_key: false,
-        allowed_values: None,
         values: column.values.clone().map(Box::new),
         checked: None,
         invisible: false,
