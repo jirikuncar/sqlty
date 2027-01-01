@@ -58,7 +58,7 @@ pub(super) struct Facts {
 thread_local! {
     static NOTHING: Facts = Facts {
         null_extended: Rc::default(),
-        non_null: Rc::default(),
+        non_null: Layers::default(),
         present: Rc::default(),
         matched: Rc::default(),
         full: Rc::default(),
@@ -74,8 +74,9 @@ thread_local! {
         rolled_up: Rc::default(),
         rolled_up_merged: Rc::default(),
         rolled_up_exprs: Rc::default(),
-        values: Rc::default(),
-        null: Rc::default(),
+        values: Layers::default(),
+        null: Layers::default(),
+        contradicted: false,
         cases: Rc::default(),
         relies_on_checks: false,
     };
