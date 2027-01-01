@@ -181,6 +181,8 @@ impl Index {
     }
 }
 
+const CHAIN: usize = 32;
+
 #[derive(Clone, Debug)]
 struct TableRelation {
     columns: Vec<SchemaColumn>,
@@ -864,24 +866,52 @@ impl Catalog {
     }
 
     pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {
-        let mut table = self.table_id(name)?;
-        let mut column = column;
-        for _ in 0..32 {
-            let next = self.table_at(table)?.foreign_keys.iter().find_map(|fk| {
-                let at = fk.columns.iter().position(|c| *c == column)?;
-                let (parent, _) = self.relations.get_key_value(fk.table.as_str())?;
-                Some((&**parent, fk.referred.get(at)?.as_str()))
-            });
-            match next {
-                Some(found) if found != (table, column) => (table, column) = found,
-                _ => {
-                    let keys = self.unique_keys(table)?;
-                    let keyed = keys.iter().flatten().any(|c| *c == column);
-                    return keyed.then_some((table, column));
-                }
+        let (table, column) = self.chain_end(name, column)?;
+        let keys = self.unique_keys(table)?;
+        let keyed = keys.iter().flatten().any(|c| *c == column);
+        keyed.then_some((table, column))
+    }
+
+    pub(crate) fn identifies_a_row(&self, name: &str, column: &str) -> bool {
+        let end = self.chain_end(name, column);
+        end.is_some_and(|(table, column)| {
+            let keys = self.unique_keys(table).unwrap_or_default();
+            keys.iter().any(|key| *key == [column])
+        })
+    }
+
+    fn chain_end<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {
+        let mut at = (self.table_id(name)?, column);
+        for _ in 0..CHAIN {
+            match self.referenced(at) {
+                Some(next) => at = next,
+                None => return Some(at),
             }
         }
+        let (mut least, mut next) = (at, self.referenced(at)?);
+        for _ in 0..CHAIN {
+            if next == at {
+                return Some(least);
+            }
+            least = least.min(next);
+            next = self.referenced(next)?;
+        }
         None
+    }
+
+    fn referenced<'c>(&'c self, (table, column): (&str, &str)) -> Option<(&'c str, &'c str)> {
+        let held = self.table_at(table)?;
+        let keys = held.foreign_keys.iter().chain(&held.declared_foreign_keys);
+        let links = keys.filter_map(|fk| {
+            let at = fk.columns.iter().position(|c| *c == column)?;
+            let referred = fk.referred.get(at)?;
+            let (parent, target) = self.relations.get_key_value(fk.table.as_str())?;
+            let next = (&**parent, referred.as_str());
+            let current =
+                matches!(target, Relation::Table(target) if target.position(referred).is_some());
+            (current && next != (table, column)).then_some((fk.columns.len(), next))
+        });
+        links.min_by_key(|(width, _)| *width).map(|(_, next)| next)
     }
 
     pub(crate) fn is_unmodelled_system_relation(&self, name: &str) -> bool {
