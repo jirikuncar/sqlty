@@ -1,10 +1,9 @@
 use std::rc::Rc;
-use std::sync::Arc;
 
 use super::sql_type::mapped;
 use super::{SchemaColumn, SqlDialect};
 use crate::column::{Column, Nulls};
-use crate::values::{self, Value};
+use crate::values::{self, ValueSet};
 
 pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
 
@@ -12,7 +11,8 @@ pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
 pub(super) struct Typed {
     pub(super) python: Option<Rc<str>>,
     pub(super) sql: Option<Rc<str>>,
-    pub(super) values: Option<Arc<[Value]>>,
+    pub(super) values: Option<ValueSet>,
+    pub(super) null: bool,
 }
 
 impl Typed {
@@ -20,20 +20,26 @@ impl Typed {
         python: None,
         sql: None,
         values: None,
+        null: false,
+    };
+
+    pub(super) const NULL: Typed = Typed {
+        null: true,
+        ..Typed::UNKNOWN
     };
 
     pub(super) fn new(python: Option<String>, sql: Option<String>) -> Self {
         Typed {
             python: python.map(Rc::from),
             sql: sql.map(Rc::from),
-            values: None,
+            ..Typed::UNKNOWN
         }
     }
 
     pub(super) fn with_values(
         python: Option<String>,
         sql: Option<String>,
-        values: Option<Arc<[Value]>>,
+        values: Option<ValueSet>,
     ) -> Self {
         Typed {
             values,
@@ -41,20 +47,20 @@ impl Typed {
         }
     }
 
-    pub(super) fn of_values(set: Vec<Value>, sql: Option<Rc<str>>) -> Option<Self> {
+    pub(super) fn of_values(set: ValueSet, sql: Option<Rc<str>>) -> Option<Self> {
         let python = values::render(&set)?;
         Some(Typed {
             python: Some(Rc::from(python)),
             sql,
-            values: Some(set.into()),
+            values: Some(set),
+            null: false,
         })
     }
 
     pub(super) fn python_only(python: &str) -> Self {
         Typed {
             python: Some(Rc::from(python)),
-            sql: None,
-            values: None,
+            ..Typed::UNKNOWN
         }
     }
 
@@ -63,7 +69,7 @@ impl Typed {
         Typed {
             python,
             sql: Some(sql),
-            values: None,
+            ..Typed::UNKNOWN
         }
     }
 
@@ -90,6 +96,7 @@ impl Typed {
 impl Column {
     pub(super) fn from_typed(name: String, typed: Typed, nulls: Nulls) -> Self {
         let values = typed.values.clone();
+        let untyped_null = typed.null;
         let (python_type, sql_type) = typed.into_strings();
         Column {
             name,
@@ -101,15 +108,25 @@ impl Column {
             json: None,
             values,
             null: false,
+            untyped_null,
         }
     }
 
     pub(super) fn typed(&self) -> Typed {
-        Typed::with_values(
-            self.python_type.clone(),
-            self.sql_type.clone(),
-            self.values.clone(),
-        )
+        Typed {
+            null: self.untyped_null,
+            ..Typed::with_values(
+                self.python_type.clone(),
+                self.sql_type.clone(),
+                self.values.clone(),
+            )
+        }
+    }
+
+    pub(super) fn set_typed(&mut self, mut typed: Typed) {
+        self.values = typed.values.take();
+        self.untyped_null = typed.null;
+        (self.python_type, self.sql_type) = typed.into_strings();
     }
 }
 
@@ -130,6 +147,7 @@ impl SchemaColumn {
                 python: Some(Rc::from(python_type.as_str())),
                 sql: Some(Rc::from(self.sql_type.as_str())),
                 values: self.values.clone(),
+                null: false,
             },
             None => Typed::of_sql(&self.sql_type, dialect),
         }

@@ -128,6 +128,8 @@ pub(crate) enum Returns {
     Void,
     Arg(usize),
     Same(usize),
+    Compared,
+    Common,
     Elem(usize),
     ArrayOf(usize),
     FirstKnown,

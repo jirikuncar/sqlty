@@ -1151,7 +1151,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 if let Some(index) = self.param_index(expr) {
-                    let columns = self.correlated(scope).query_columns(subquery, None);
+                    let columns = self.correlated(scope).subquery_output(subquery, None);
                     let columns = columns.unwrap_or_else(|never| match never {});
                     if let Some([column]) = columns.as_deref() {
                         let typed = Typed::new(column.python_type.clone(), column.sql_type.clone());

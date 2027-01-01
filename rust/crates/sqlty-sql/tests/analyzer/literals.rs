@@ -47,6 +47,13 @@ fn a_constant_is_a_literal_without_a_sql_type() {
 }
 
 #[test]
+fn an_unknown_operand_leaves_the_known_one() {
+    assert_eq!(pg("SELECT NULLIF(n, $1) FROM t"), "int | INT");
+    assert_eq!(pg("SELECT NULLIF(NULL, $1)"), "? | ?");
+    assert_eq!(pg("SELECT ARRAY[n, $1] FROM t"), "? | ?");
+}
+
+#[test]
 fn a_literal_collapses_to_its_base_in_a_function_or_operator() {
     assert_eq!(pg("SELECT upper('a')"), "str | TEXT");
     assert_eq!(pg("SELECT 'a' || 'b'"), "str | TEXT");
@@ -67,7 +74,7 @@ fn a_union_unites_two_sets() {
     assert_eq!(
         pg("SELECT CASE WHEN n = 1 THEN 'a' ELSE 'b' END FROM t UNION \
             SELECT CASE WHEN n = 1 THEN 'b' ELSE 'c' END FROM t"),
-        "typing.Literal['a', 'b', 'c'] | ?"
+        "typing.Literal['a', 'b', 'c'] | TEXT"
     );
 }
 
@@ -131,4 +138,28 @@ fn a_union_keeps_every_label_of_an_enum() {
     let (python, sql) = found.split_once(" | ").unwrap();
     assert_eq!(sql, "BIG_ENUM");
     assert_eq!(python.matches("'v").count(), 33, "{python}");
+}
+
+#[test]
+fn a_set_from_many_columns_relies_on_every_constraint() {
+    let branches = |count: usize| {
+        let branch = |i: usize| format!("SELECT s FROM t{i}");
+        (0..count)
+            .map(branch)
+            .collect::<Vec<_>>()
+            .join(" UNION ALL ")
+    };
+    let table = |i: usize| format!("CREATE TABLE t{i} (s TEXT NOT NULL CHECK (s IN ('a')));");
+    let tables: String = (0..33).map(table).collect();
+    let ddl = format!(
+        "{tables} CREATE TABLE o (n INT CONSTRAINT n_one CHECK (n IN (1)));
+         CREATE VIEW few AS {}; CREATE VIEW many AS {};
+         ALTER TABLE o DROP CONSTRAINT n_one;",
+        branches(32),
+        branches(33)
+    );
+    let few = first_column("SELECT s FROM few", "postgres", &ddl);
+    assert_eq!(few, "typing.Literal['a'] | TEXT");
+    let many = first_column("SELECT s FROM many", "postgres", &ddl);
+    assert_eq!(many, "str | TEXT");
 }

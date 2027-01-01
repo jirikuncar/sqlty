@@ -235,6 +235,8 @@ pub struct RowEvents {
 
 const LIKE_COLUMN: &str = "sqlty_like_";
 
+const MAX_ALTER_HEAD: usize = 256;
+
 pub(crate) type Like = (String, Vec<String>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -995,6 +997,30 @@ impl Statement<'_> {
                 .then_some(pair[0])
         })?;
         Some(render(&pieces[..at]).trim_end().to_string())
+    }
+
+    pub(crate) fn alter_actions(&self) -> Option<String> {
+        let sig = significant_at(&self.pieces);
+        let words: Vec<&Piece> = sig.iter().filter_map(|&at| self.pieces.get(at)).collect();
+        let is = |at: usize, word: &str| words.get(at).is_some_and(|p| is_word(p, word));
+        let mut at = 2;
+        at += 2 * usize::from(is(at, "if"));
+        at += usize::from(is(at, "only"));
+        let (_, used) = name_parts(words.get(at..)?);
+        let start = *sig.get(at + used)?;
+        let (head, actions) = self.pieces.split_at_checked(start)?;
+        let head = render(head);
+        let mut actions = split_top_level(actions, ",");
+        if actions.len() < 2 || head.len() > MAX_ALTER_HEAD {
+            return None;
+        }
+        let drops = |action: &&[Piece]| {
+            let mut words = action.iter().filter(|p| significant(p));
+            words.next().is_some_and(|p| is_word(p, "drop"))
+        };
+        actions.sort_by_key(|action| !drops(action));
+        let alone = |action: &&[Piece]| format!("{head} {};", render(action).trim());
+        Some(actions.iter().map(alone).collect())
     }
 
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {

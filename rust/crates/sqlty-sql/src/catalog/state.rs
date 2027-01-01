@@ -3,16 +3,18 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    AlterTable, AlterType, CreateFunction, CreateTable, CreateView, DataType, Expr,
+    AccessExpr, AlterTable, AlterType, CreateFunction, CreateTable, CreateView, DataType, Expr,
     ForeignKeyConstraint, Ident, ObjectName, Statement, Visit, Visitor,
 };
 
+use crate::analyzer::ast::strip;
 use crate::analyzer::{typed, SqlDialect};
 use crate::column::{Column, MAX_COLUMNS};
 use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
-use crate::values::{self, Value};
+use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::RawColumn;
+use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
 use super::view_writes::ViewKind;
@@ -38,27 +40,52 @@ pub(super) struct RawTable {
     pub(super) policies: Vec<Policy>,
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct NamedCheck {
+    name: Arc<str>,
+    pub(super) expr: Expr,
+    pub(super) reads: FxHashSet<String>,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct NamedChecks {
-    pub(super) checks: Vec<(String, Expr)>,
-    taken: FxHashSet<String>,
+    pub(super) checks: Vec<Arc<NamedCheck>>,
+    pub(super) unsure: bool,
+    taken: FxHashSet<Arc<str>>,
     next_suffix: FxHashMap<String, usize>,
+}
+
+impl RawTable {
+    pub(super) fn has_column(&self, name: &str) -> bool {
+        self.columns.iter().any(|column| column.name == name)
+    }
+
+    pub(super) fn names_checks(&self) -> bool {
+        (self.named_checks.as_ref()).is_some_and(|named| !named.unsure)
+    }
 }
 
 impl PartialEq for NamedChecks {
     fn eq(&self, other: &Self) -> bool {
-        self.checks == other.checks
+        self.checks == other.checks && self.unsure == other.unsure
     }
 }
 
 impl NamedChecks {
+    pub(super) fn new(unsure: bool) -> Self {
+        NamedChecks {
+            unsure,
+            ..NamedChecks::default()
+        }
+    }
+
     fn free_name(&mut self, base: String) -> String {
         let suffixed = |n: usize| match n {
             0 => base.clone(),
             n => format!("{base}{n}"),
         };
         let mut n = self.next_suffix.get(&base).copied().unwrap_or(0);
-        while self.taken.contains(&suffixed(n)) {
+        while self.taken.contains(suffixed(n).as_str()) {
             n += 1;
         }
         let name = suffixed(n);
@@ -66,19 +93,27 @@ impl NamedChecks {
         name
     }
 
-    fn add(&mut self, name: String, expr: Expr) {
-        self.taken.insert(name.clone());
-        self.checks.push((name, expr));
+    fn add(&mut self, check: NamedCheck) {
+        self.taken.insert(Arc::clone(&check.name));
+        self.checks.push(Arc::new(check));
     }
 
-    pub(super) fn remove(&mut self, name: &str) -> bool {
-        let Some(at) = self.checks.iter().position(|(own, _)| own == name) else {
-            return false;
-        };
-        self.checks.remove(at);
-        self.taken.remove(name);
-        self.next_suffix.clear();
-        true
+    pub(super) fn drop_where(
+        &mut self,
+        dropped: impl Fn(&NamedCheck) -> bool,
+    ) -> Vec<Arc<NamedCheck>> {
+        let (dropped, kept): (Vec<_>, _) = self.checks.drain(..).partition(|check| dropped(check));
+        self.checks = kept;
+        for check in &dropped {
+            self.taken.remove(&check.name);
+            self.next_suffix.clear();
+        }
+        dropped
+    }
+
+    pub(super) fn remove(&mut self, name: &str) -> Vec<Arc<NamedCheck>> {
+        let every = self.unsure;
+        self.drop_where(|check| every || *check.name == *name)
     }
 }
 
@@ -119,6 +154,13 @@ pub(super) enum Rel {
 }
 
 impl Rel {
+    pub(super) fn view_mut(&mut self) -> Option<&mut Vec<Column>> {
+        match self {
+            Rel::Table(_) => None,
+            Rel::View(columns) => Some(columns),
+        }
+    }
+
     pub(super) fn width(&self) -> usize {
         match self {
             Rel::Table(table) => table.columns.len(),
@@ -246,11 +288,13 @@ pub(super) struct Loader {
     pub(super) returned_by: FxHashMap<String, FxHashSet<String>>,
     pub(super) inherited: FxHashSet<String>,
     pub(super) held: usize,
+    pub(super) numbered: u32,
     pub(super) allowance: usize,
     pub(super) written: usize,
     pub(super) at: Range<usize>,
     pub(super) defined: FxHashMap<String, Defined>,
     pub(super) views: FxHashMap<String, ViewKind>,
+    pub(super) losses: Losses,
     pub(super) instead: FxHashMap<String, Vec<InsteadOf>>,
 }
 
@@ -285,11 +329,13 @@ impl Loader {
             overrides: Arc::default(),
             inherited: FxHashSet::default(),
             held: 0,
+            numbered: 0,
             allowance: 0,
             written: 0,
             at: 0..0,
             defined: FxHashMap::default(),
             views: FxHashMap::default(),
+            losses: Losses::default(),
             instead: FxHashMap::default(),
         }
     }
@@ -316,11 +362,13 @@ impl Loader {
             returned_by: self.returned_by.clone(),
             inherited: self.inherited.clone(),
             held: self.held,
+            numbered: self.numbered,
             allowance: self.allowance,
             written: 0,
             at: 0..0,
             defined: FxHashMap::default(),
             views: self.views.clone(),
+            losses: Losses::default(),
             instead: self.instead.clone(),
         }
     }
@@ -419,6 +467,8 @@ impl Loader {
     }
 
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
+        self.outdate_readers(from);
+        self.losses.moved.insert(to.clone(), from.to_string());
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined
@@ -462,13 +512,23 @@ impl Loader {
         self.set_relation(key, Some(Rel::Table(table)));
     }
 
-    pub(super) fn forget_view_values(&mut self) {
+    pub(super) fn forget_view_values(&mut self, lost: Option<&FxHashSet<u32>>) {
+        if lost.is_some_and(FxHashSet::is_empty) {
+            return;
+        }
         self.cache = None;
-        let dialect = self.dialect;
-        for rel in self.relations.values_mut() {
-            let Rel::View(columns) = rel else { continue };
+        for columns in self.relations.values_mut().filter_map(Rel::view_mut) {
             for column in columns {
-                forget_values(column, dialect);
+                let relies = |set: &ValueSet| set.relies.is_on(lost);
+                if let Some(set) = column.values.take_if(|set| relies(set)) {
+                    let plain = column.python_type.as_deref().and_then(values::base);
+                    column.python_type = match &set.unchecked {
+                        Some(declared) => values::render(declared),
+                        None => plain.map(String::from),
+                    };
+                    column.values =
+                        (set.unchecked).map(|own| ValueSet::new(own, Reliance::Nothing));
+                }
             }
         }
     }
@@ -478,11 +538,8 @@ impl Loader {
             Some(mut rel) => {
                 if let Rel::Table(table) = &mut rel {
                     let at = u32_range(&self.at);
-                    if table.columns.iter().any(|c| c.at.end == 0) {
-                        let columns = &mut Arc::make_mut(table).columns;
-                        for column in columns.iter_mut().filter(|c| c.at.end == 0) {
-                            column.at = at.clone();
-                        }
+                    if table.columns.iter().any(|c| c.number == 0 || c.at.end == 0) {
+                        self.numbered = placed(Arc::make_mut(table), &at, self.numbered);
                     }
                 }
                 let rel = self.within_limits(&key, rel);
@@ -548,7 +605,11 @@ impl Loader {
                         _ => Vec::new(),
                     };
                     self.skipped.push(("table", name.join(".")));
+                    self.outdate_readers(&key);
                     for name in std::iter::once(key.clone()).chain(self.descendants(&key)) {
+                        if !self.losses.queries.contains_key(&name) {
+                            self.lose(&name);
+                        }
                         self.set_relation(
                             name,
                             Some(Rel::Table(Arc::new(RawTable {
@@ -601,6 +662,19 @@ pub(super) fn primary_key(table: &RawTable) -> Vec<String> {
     key.into_iter().map(|column| column.name.clone()).collect()
 }
 
+fn placed(table: &mut RawTable, at: &Range<u32>, mut numbered: u32) -> u32 {
+    for column in &mut table.columns {
+        if column.at.end == 0 {
+            column.at = at.clone();
+        }
+        if column.number == 0 {
+            numbered += 1;
+            column.number = numbered;
+        }
+    }
+    numbered
+}
+
 pub(super) fn u32_range(at: &Range<usize>) -> Range<u32> {
     let cut = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
     cut(at.start)..cut(at.end)
@@ -613,15 +687,14 @@ pub(super) fn name_check(
     expr: &Expr,
     dialect: SqlDialect,
 ) {
+    let reads = columns_read(expr, dialect, &|root| table.has_column(root));
     let Some(named) = table.named_checks.as_deref_mut() else {
         return;
     };
     let name = match name {
         Some(name) => fold(name, dialect),
         None => {
-            let mut read = FxHashSet::default();
-            let _ = expr.visit(&mut ColumnsRead(&mut read, dialect));
-            let mut read = table.columns.iter().filter(|c| read.contains(&c.name));
+            let mut read = table.columns.iter().filter(|c| reads.contains(&c.name));
             let base = match (read.next(), read.next()) {
                 (Some(only), None) => format!("{bare}_{}_check", only.name),
                 _ => format!("{bare}_check"),
@@ -629,28 +702,59 @@ pub(super) fn name_check(
             named.free_name(base)
         }
     };
-    if name.len() > 63 {
-        table.named_checks = None;
-        return;
-    }
-    named.add(name, expr.clone());
+    named.unsure |= name.len() > 63;
+    named.add(NamedCheck {
+        name: Arc::from(name),
+        expr: expr.clone(),
+        reads,
+    });
 }
 
-struct ColumnsRead<'a>(&'a mut FxHashSet<String>, SqlDialect);
+pub(super) fn columns_read(
+    expr: &Expr,
+    dialect: SqlDialect,
+    is_column: &dyn Fn(&str) -> bool,
+) -> FxHashSet<String> {
+    let mut read = ColumnsRead {
+        columns: FxHashSet::default(),
+        fields: FxHashSet::default(),
+        dialect,
+        is_column,
+    };
+    let _ = expr.visit(&mut read);
+    read.columns
+}
+
+struct ColumnsRead<'a> {
+    columns: FxHashSet<String>,
+    fields: FxHashSet<*const Expr>,
+    dialect: SqlDialect,
+    is_column: &'a dyn Fn(&str) -> bool,
+}
 
 impl Visitor for ColumnsRead<'_> {
     type Break = ();
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        match expr {
-            Expr::Identifier(ident) => {
-                self.0.insert(fold(ident, self.1));
+        let ident = match expr {
+            Expr::Identifier(ident) => Some(ident),
+            Expr::CompoundIdentifier(parts) => parts.last(),
+            Expr::CompoundFieldAccess { root, access_chain } => {
+                let whole_row = matches!(strip(root), Expr::Identifier(row)
+                    if !(self.is_column)(&fold(row, self.dialect)));
+
+                let fields = access_chain.iter().filter_map(|access| match access {
+                    AccessExpr::Dot(field) => Some(std::ptr::from_ref(field)),
+                    AccessExpr::Subscript(_) => None,
+                });
+                self.fields.extend(fields.skip(usize::from(whole_row)));
+                None
             }
-            Expr::CompoundIdentifier(parts) => {
-                self.0.extend(parts.last().map(|part| fold(part, self.1)));
-            }
-            _ => {}
-        }
+            _ => None,
+        };
+        let column = ident.filter(|_| !self.fields.contains(&std::ptr::from_ref(expr)));
+        self.columns
+            .extend(column.map(|ident| fold(ident, self.dialect)));
         ControlFlow::Continue(())
     }
 }
@@ -666,5 +770,11 @@ pub(super) fn forget_values(column: &mut Column, dialect: SqlDialect) {
     );
     if checkable && values::parse(python).is_some() {
         column.python_type = typed(sql.clone(), None, dialect).0;
+        column.values = None;
+    } else if let Some(own) = column.values.take_if(|set| set.unchecked.is_some()) {
+        column.values = own
+            .unchecked
+            .map(|own| ValueSet::new(own, Reliance::Nothing));
+        column.python_type = column.values.as_ref().and_then(|own| values::render(own));
     }
 }

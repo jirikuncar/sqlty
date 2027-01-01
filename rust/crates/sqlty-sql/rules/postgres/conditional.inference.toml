@@ -12,6 +12,17 @@ docs.postgres = "functions-conditional.html#FUNCTIONS-GREATEST-LEAST"
 reasoning = "The arguments resolve to one common type, the first known argument's. It skips NULL arguments, so it is NULL only when every argument is."
 
 [[function]]
+id = "postgres.conditional.nullif"
+function = "NULLIF"
+dialects = ["postgres"]
+type = "@compared"
+nullability = "nullable"
+reference.postgres = "PostgreSQL 17 documentation, 9.18.3 NULLIF (The result has the same type as the first argument, but there is a subtlety. What is actually returned is the first argument of the implied = operator, and in some cases that will have been promoted to match the second argument's type)"
+versions.postgres = ">=0"
+docs.postgres = "functions-conditional.html#FUNCTIONS-NULLIF"
+reasoning = "`NULLIF(1, 2.2)` compares two numerics, so it gives a numeric. It is NULL when the arguments are equal."
+
+[[function]]
 id = "postgres.conditional.error-on-null"
 function = "ERROR_ON_NULL"
 dialects = ["postgres"]

@@ -10,14 +10,14 @@ use crate::draw::{check, Draw};
 use crate::engine;
 
 #[rustfmt::skip]
-const TYPES: [(&str, &str); 26] = [
+const TYPES: [(&str, &str); 27] = [
     ("BIGINT", "2::BIGINT"), ("BOOLEAN", "TRUE"), ("BYTEA", "'\\x00'::BYTEA"),
     ("DATE", "DATE '2024-01-01'"), ("DOUBLE PRECISION", "2.5::DOUBLE PRECISION"),
     ("INTEGER", "1"), ("INTEGER[]", "ARRAY[1]"), ("INTERVAL", "INTERVAL '1 day'"),
     ("JSONB", "'{}'::JSONB"), ("NUMERIC(10, 2)", "1.5"), ("REAL", "1.5::REAL"),
     ("SMALLINT", "3::SMALLINT"), ("TEXT", "'a'"), ("TEXT[]", "ARRAY['a']"),
     ("TIMESTAMP", "TIMESTAMP '2024-01-01 00:00:00'"), ("TIMESTAMPTZ", "now()"),
-    ("UUID", "gen_random_uuid()"), ("VARCHAR(20)", "'b'::VARCHAR(20)"),
+    ("UUID", "gen_random_uuid()"), ("VARCHAR(20)", "'b'::VARCHAR(20)"), ("CHAR(3)", "'c'::CHAR(3)"),
     ("JSON", "'[1]'::JSON"), ("INT4RANGE", "'[1,3)'::INT4RANGE"), ("BIT(3)", "B'101'"),
     ("POINT", "POINT(1, 2)"), ("INTEGER[][]", "ARRAY[[1, 2], [3, 4]]"), ("INET", "'10.0.0.1'::INET"),
     ("TIME", "TIME '01:02:03'"), ("TSTZRANGE", "tstzrange(now(), NULL)"),
@@ -39,7 +39,7 @@ const NUMBERS: [&str; 7] = [
     "1.5",
     "1e3",
 ];
-const TEXT: [&str; 2] = ["TEXT", "VARCHAR(20)"];
+const TEXT: [&str; 3] = ["TEXT", "VARCHAR(20)", "CHAR(3)"];
 const TEMPORAL: [&str; 4] = ["DATE", "TIMESTAMP", "TIMESTAMPTZ", "INTERVAL"];
 
 fn literal(kind: &str) -> &'static str {
@@ -106,14 +106,19 @@ fn expression(
     } else {
         #[rustfmt::skip]
         let scalar = vec![
-            "column", "cast_text", "coalesce", "is_null", "case", "number", "parameter",
-            "coalesce_parameter", "one_row", "maybe_row",
+            "column", "cast_text", "coalesce", "is_null", "case", "number", "null", "nullif",
+            "parameter", "coalesce_parameter", "one_row", "maybe_row",
         ];
         scalar
     };
     let (numeric, text) = (NUMERIC.contains(&kind), TEXT.contains(&kind));
     match aggregate {
-        false if numeric => choices.extend(["arith", "abs", "coalesce_number"]),
+        false if numeric => {
+            choices.extend(["arith", "abs", "coalesce_number", "nullif_number"]);
+            if !["DOUBLE PRECISION", "REAL"].contains(&kind) {
+                choices.push("mod");
+            }
+        }
         false if text => choices.extend(["lower", "concat", "concat_parameter"]),
         true if numeric || text || TEMPORAL.contains(&kind) => choices.extend(["max", "min"]),
         _ => {}
@@ -128,6 +133,26 @@ fn expression(
         "is_null" => format!("{column} IS NULL"),
         "case" => format!("CASE WHEN {column} IS NOT NULL THEN {column} END"),
         "number" => d.pick(&NUMBERS).into(),
+        "null" => d
+            .pick(&[
+                "NULL",
+                "COALESCE(NULL, NULL)",
+                "(SELECT NULL)",
+                "CASE WHEN a.id > 1 THEN NULL END",
+            ])
+            .into(),
+        "nullif" => d.pick(&[
+            format!("NULLIF(NULL, {column})"),
+            format!("NULLIF({column}, NULL)"),
+        ]),
+        "nullif_number" => {
+            let number = d.pick(&NUMBERS);
+            match d.bool() {
+                true => format!("NULLIF({column}, {number})"),
+                false => format!("NULLIF({number}, {column})"),
+            }
+        }
+        "mod" => format!("mod({column}, {})", d.pick(&["1", "2147483648", "1.5"])),
         "sum_number" => format!("sum({})", d.pick(&NUMBERS)),
         "arith" => format!("{column} + {}", d.pick(&NUMBERS)),
         "coalesce_number" => format!("COALESCE({column}, {})", d.pick(&NUMBERS)),
@@ -263,7 +288,21 @@ fn cases(d: &mut Draw<'_>) -> Case {
         query += &grouping(d, &keys);
     }
     if d.bool() && !aggregate {
-        query = format!("{query} UNION ALL {query}");
+        let nulls: Vec<String> = (0..items.len())
+            .map(|i| {
+                if d.bool() {
+                    format!("x{i}")
+                } else {
+                    "NULL".into()
+                }
+            })
+            .collect();
+        let nulls = format!("SELECT {} FROM ({query}) s", nulls.join(", "));
+        query = d.pick(&[
+            format!("{query} UNION ALL {nulls}"),
+            format!("{query} UNION ALL {nulls} UNION ALL {nulls}"),
+            format!("{query} UNION ALL ({nulls} UNION ALL {query})"),
+        ]);
     }
     if d.bool() {
         let names: Vec<String> = (0..items.len()).map(|i| format!("x{i}")).collect();
@@ -326,8 +365,6 @@ const SQL_TO_PG: [(&str, &str); 29] = [
     ("MONEY", "money"), ("VOID", "void"),
 ];
 
-const UNTYPED_STRING: [&str; 5] = ["text", "varchar", "bpchar", "unknown", "name"];
-
 pub(crate) fn normalise(sql_type: &str) -> String {
     let upper = sql_type.trim().to_uppercase();
     if let Some(inner) = upper
@@ -369,7 +406,7 @@ pub(crate) fn compare(
     let python_type = display.strip_suffix(" | None").unwrap_or(&display);
     let untyped = match python_type {
         "" | "None" | "typing.Any" => true,
-        "str" => UNTYPED_STRING.contains(&server_type),
+        "str" => server_type == "text",
         _ => false,
     };
     (!untyped).then(|| {
@@ -454,7 +491,7 @@ fn server_agrees() {
                 for (i, column) in ours.iter().enumerate() {
                     let python_type = column.display_type().unwrap_or_else(|| "typing.Any".into());
                     if row.get(i).is_none()
-                        && !python_type.ends_with(" | None")
+                        && !python_type.ends_with("None")
                         && python_type != "typing.Any"
                     {
                         problems.push(format!(

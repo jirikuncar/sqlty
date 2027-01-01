@@ -5,7 +5,7 @@ expression: "format!(\"postgres:\\n{postgres}\\nmysql:\\n{mysql}\\nsqlite:\\n{sq
 postgres:
 VALUES (1, 'a'), (2, 'b')
 column1: typing.Literal[1, 2] | INT | NonNull
-column2: typing.Literal['a', 'b'] | ? | NonNull
+column2: typing.Literal['a', 'b'] | TEXT | NonNull
 
 VALUES (1), (2.5)
 column1: decimal.Decimal | DECIMAL | NonNull
@@ -19,7 +19,7 @@ column1: typing.Literal[1] | INT | NonNull
 
 SELECT * FROM (VALUES (1, 'a')) AS v(n, s)
 n: typing.Literal[1] | INT | NonNull
-s: typing.Literal['a'] | ? | NonNull
+s: typing.Literal['a'] | TEXT | NonNull
 
 SELECT column1 FROM (VALUES (1)) AS v
 column1: typing.Literal[1] | INT | NonNull

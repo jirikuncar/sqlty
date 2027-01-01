@@ -963,7 +963,7 @@ SELECT NULLIF(nope, 1) FROM f
 -- columns: nullif: None (None)
 
 SELECT NULLIF(NULL, 1)
--- columns: nullif: None (None)
+-- columns: nullif: int | None (INT)
 
 SELECT bad FROM bad GROUP BY 1
 -- columns: bad: None (None)
@@ -1186,7 +1186,6 @@ q89 = '--sql\nSELECT (c.arr)[1].x FROM c'
 q90 = '--sql\nSELECT (pt.p).a.b FROM pt'
 # error: [unknown-column] "column `nope` does not exist in `f`"
 q91 = '--sql\nSELECT NULLIF(nope, 1) FROM f'
-# error: [unsupported-syntax] "expression `NULLIF(NULL, 1)` is not typed"
 q92 = '--sql\nSELECT NULLIF(NULL, 1)'
 q93 = '--sql\nSELECT bad FROM bad GROUP BY 1'
 # error: [duplicate-alias] "table name `x` is specified more than once | related[42:43]: `x` is first used here"
@@ -1536,7 +1535,7 @@ SELECT 1 FROM f WHERE $1 = ANY(i)
 -- params: 1: None (None)
 
 SELECT 1 FROM f WHERE $1 IN (SELECT NULL)
--- params: 1: None (None)
+-- params: 1: str (TEXT)
 
 SELECT 1 FROM f x, g x WHERE x.i = $1
 -- params: 1: int (INT)

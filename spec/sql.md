@@ -193,6 +193,17 @@ change the catalog as the database would. A statement that cannot be applied MUS
 the rest of the schema loaded.
 Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/schema/functions.md, tests/mdtest/postgres/schema/inheritance.md, tests/mdtest/postgres/schema/search_path.md, tests/mdtest/postgres/schema/unsupported_syntax.md
 
+r[sql.schema.alter-actions]
+In PostgreSQL, each action of an `ALTER TABLE` MUST take effect on its own: one SQLTy cannot read
+does not hide the others.
+Verified by: tests/mdtest/postgres/schema/alter_table.md
+
+r[sql.schema.drop-column]
+In PostgreSQL, `DROP COLUMN` MUST remove every `CHECK` that names the column, with the values and
+the non-null columns it proved, and keep the others, also after a rename. Where SQLTy does not
+know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
+Verified by: tests/mdtest/postgres/schema/alter_table.md
+
 r[sql.schema.builtin]
 The PostgreSQL built-in catalog (`pg_catalog`, `information_schema`) MUST be available
 without being configured, with the shared dependencies and role memberships
@@ -314,8 +325,9 @@ Verified by: tests/mdtest/type_inference/functions.md, tests/mdtest/mysql/functi
 r[sql.types.postgres-resolution]
 PostgreSQL's common-type resolution (`CASE`, `COALESCE`, `GREATEST`, `VALUES`, `ARRAY`,
 set operations) and operator selection MUST match what PostgreSQL 17 describes for every
-query in `tests/fixtures/pg_common_types.toml`, with no known gaps.
-Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md
+query in `tests/fixtures/pg_common_types.toml`, with no known gaps. `NULLIF` MUST have the type
+of the first operand of the `=` it stands for, and `MOD` the common type of its arguments.
+Verified by: tests/test_pg_common_types.py, tests/test_pg_operators.py, tests/mdtest/postgres/union_types.md, tests/mdtest/postgres/sql_types.md
 
 r[sql.types.core]
 Every expression and result column MUST carry the SQL type the server gives it, or be
@@ -340,14 +352,14 @@ In PostgreSQL a bare `NULL` or string literal MUST take the type of what it meet
 `CASE`, `COALESCE`, `NULLIF`, `GREATEST`, `LEAST`, `MAX`, `MIN` or a subquery over nothing but
 these MUST be `TEXT`. A set operation MUST be resolved pair by pair in the query's
 nesting, so `NULL UNION NULL UNION 1` is reported and `NULL UNION (NULL UNION 1)` is `INT`.
-Status: planned (plans/2026-12-26-typed-sql-core.md, stage 2)
+Verified by: tests/mdtest/postgres/sql_types.md, rust/fuzz/tests/properties/analyzer.rs
 
 r[sql.types.server-agreement]
 Every comparison of SQLTy with a live PostgreSQL MUST compare SQL types: a column SQLTy types
 without a SQL type fails it, as does one whose Python type alone agrees. The generated queries
 MUST include integer literals past 32 and 64 bits, untyped `NULL`s and set operations of
 three branches.
-Status: planned (plans/2026-12-26-typed-sql-core.md, untyped `NULL`s and three branches in stage 2)
+Verified by: tests/test_pg_describe.py, rust/fuzz/tests/properties/analyzer.rs
 
 r[sql.types.rejected-clauses]
 In PostgreSQL these MUST be reported as `rejected-query`: a constant other than an `integer`
@@ -386,6 +398,14 @@ A column whose nullability neither the schema nor the query decides (an unknown 
 cast of a column without a schema) MUST be of unknown nullability: it is typed `T`, and no
 rule reports it as nullable or as not.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/check.md
+
+r[sql.nullability.view-loss]
+When an `ALTER TABLE` takes a `NOT NULL`, `CHECK` or foreign key from a table, a column of a view
+over it, direct or through other views, that was not nullable only thanks to it MUST become
+nullable. The non-null columns of a view whose query no longer matches the schema (a renamed
+column, a moved table, a change SQLTy could not read) get unknown nullability
+(`r[sql.nullability.unknown]`). The cost is linear in the size of the schema.
+Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog.rs
 
 r[sql.nullability.unenforced]
 A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with
@@ -477,6 +497,16 @@ Enum labels, `CHECK (c IN (...))` lists and `CASE` results MUST give a column a 
 set, except where the database does not enforce it (MySQL `CHECK` before 8.0.16, columns
 with a collation, a PostgreSQL `CHECK` that is `NOT ENFORCED`).
 Verified by: tests/mdtest/type_inference/literal_values.md, tests/mdtest/postgres/check_literals.md, tests/mdtest/type_inference/sqlite_check_literals.md
+
+r[sql.values.origin]
+A value set MUST keep which columns' `CHECK` constraints it relies on, through views, set
+operations and expressions; a constant or an enum label relies on none. When a `DROP CONSTRAINT`
+takes values from a column, a view column whose set relies on that column MUST get the type it has
+without constraints (an enum's labels, or the plain type), and every other view column MUST keep
+its set. A set narrowed with the help of a table's `CHECK` relies on every constraint. A
+`DROP CONSTRAINT` on a table whose constraints SQLTy cannot name takes the values of all its
+columns, and one on a table SQLTy could not read takes those of every column of every table. The cost is linear in the columns of the views, once per `DROP CONSTRAINT`.
+Verified by: tests/mdtest/postgres/check_literals.md, rust/crates/sqlty-sql/tests/analyzer/literals.rs
 
 r[sql.values.input]
 In PostgreSQL, a string literal cast to a type (`'x'::type`, `CAST('x' AS type)`, `type 'x'`),

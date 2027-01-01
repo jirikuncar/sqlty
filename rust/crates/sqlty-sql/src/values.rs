@@ -1,5 +1,8 @@
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::ops::Deref;
+use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::InTarget;
@@ -13,6 +16,85 @@ const PREFIX: &str = "typing.Literal[";
 pub(crate) enum Value {
     Str(String),
     Int(i64),
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Reliance {
+    #[default]
+    Nothing,
+    Columns(Arc<[u32]>),
+    Everything,
+}
+
+impl Reliance {
+    pub(crate) fn on(column: u32) -> Self {
+        Reliance::Columns(Arc::new([column]))
+    }
+
+    pub(crate) fn and(&self, other: &Reliance) -> Reliance {
+        match (self, other) {
+            (Reliance::Everything, _) | (_, Reliance::Everything) => Reliance::Everything,
+            (Reliance::Nothing, only) | (only, Reliance::Nothing) => only.clone(),
+            (Reliance::Columns(left), Reliance::Columns(right)) => {
+                let all: BTreeSet<u32> = left.iter().chain(right.iter()).copied().collect();
+                match all.len() {
+                    0..=MAX_VALUES => Reliance::Columns(all.into_iter().collect()),
+                    _ => Reliance::Everything,
+                }
+            }
+        }
+    }
+
+    pub(crate) fn is_on(&self, lost: Option<&FxHashSet<u32>>) -> bool {
+        match (self, lost) {
+            (Reliance::Nothing, _) => false,
+            (Reliance::Columns(own), Some(lost)) => own.iter().any(|column| lost.contains(column)),
+            (Reliance::Everything, _) | (_, None) => true,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ValueSet {
+    values: Arc<[Value]>,
+    pub(crate) relies: Reliance,
+    pub(crate) unchecked: Option<Arc<[Value]>>,
+}
+
+impl ValueSet {
+    pub(crate) fn new(values: impl Into<Arc<[Value]>>, relies: Reliance) -> Self {
+        ValueSet {
+            values: values.into(),
+            relies,
+            unchecked: None,
+        }
+    }
+
+    pub(crate) fn within(self, unchecked: Option<Arc<[Value]>>) -> Self {
+        ValueSet { unchecked, ..self }
+    }
+
+    pub(crate) fn without_checks(&self) -> Option<&Arc<[Value]>> {
+        match self.relies {
+            Reliance::Nothing => self.unchecked.as_ref().or(Some(&self.values)),
+            _ => self.unchecked.as_ref(),
+        }
+    }
+
+    pub(crate) fn relying(self, on: &Reliance) -> Self {
+        ValueSet {
+            relies: self.relies.and(on),
+            ..self
+        }
+    }
+}
+
+impl Deref for ValueSet {
+    type Target = [Value];
+
+    fn deref(&self) -> &[Value] {
+        &self.values
+    }
 }
 
 pub(crate) fn render(values: &[Value]) -> Option<String> {

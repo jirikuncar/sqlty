@@ -1,15 +1,15 @@
 # PostgreSQL mathematical functions.
 
 [[function]]
-id = "postgres.math.argument-type"
+id = "postgres.math.common"
 function = "MOD"
 dialects = ["postgres"]
-type = "@argument-type(0)"
+type = "@common"
 nullability = "strict"
-reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
+reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions (mod ( y numeric_type, x numeric_type ) → numeric_type; available for smallint, integer, bigint, and numeric)"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
-reasoning = "The result has the type of the first argument."
+reasoning = "Both arguments convert to the narrowest listed type that holds the two."
 
 [[function]]
 id = "postgres.math.random"

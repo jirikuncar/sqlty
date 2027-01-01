@@ -22,7 +22,7 @@ use crate::catalog::{fold, folded};
 use crate::column::Column;
 use crate::diagnostics::NameDiagnostic;
 use crate::rule_patterns::{given, judged, shape, Known, UNLISTED};
-use crate::values::Value;
+use crate::values::{Value, ValueSet};
 use rustc_hash::FxHashSet;
 
 const MAX_CASES: usize = 32;
@@ -32,7 +32,7 @@ struct Compared {
     reference: String,
     name: String,
     constants: Vec<Value>,
-    known: Option<std::sync::Arc<[Value]>>,
+    known: Option<ValueSet>,
 }
 
 impl Compared {
@@ -80,8 +80,14 @@ pub(super) fn either(mut left: Vec<Learned>, right: Vec<Learned>) -> Vec<Learned
 }
 
 fn possible(mut cases: Vec<Learned>) -> Vec<Learned> {
+    let given = cases.len();
     if cases.iter().any(|case| !case.contradicts()) {
         cases.retain(|case| !case.contradicts());
+    }
+    if cases.len() < given {
+        for case in &mut cases {
+            case.relies_on_checks = true;
+        }
     }
     if cases.len() > MAX_CASES {
         return vec![merge(cases)];
@@ -283,6 +289,9 @@ impl<'a> Analyzer<'a> {
         if cases.iter().any(Learned::limits_values) || facts.limits_values() {
             for check in self.checks_in(scope, facts) {
                 cases = both(cases, self.learn_cases(&check, true, scope));
+                for case in &mut cases {
+                    case.relies_on_checks = true;
+                }
             }
         }
         cases
@@ -595,6 +604,7 @@ impl<'a> Analyzer<'a> {
                 .filter(|(r, _)| outer(r))
                 .collect(),
             null: learned.null.into_iter().filter(|(r, _)| outer(r)).collect(),
+            relies_on_checks: learned.relies_on_checks,
         }
     }
 

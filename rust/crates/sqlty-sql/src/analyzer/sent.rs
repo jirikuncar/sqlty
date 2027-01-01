@@ -12,6 +12,10 @@ use super::type_algebra::{is_arithmetic, is_text};
 
 const SENT: &str = "sqlty sent value ";
 
+/// The SQL of a value whose type and nullability are not known: a placeholder no parameter
+/// has, as they count from 1.
+pub const UNKNOWN_VALUE: &str = "$0";
+
 #[derive(Clone, Default)]
 pub(super) struct Accepted(Rc<RefCell<FxHashSet<Location>>>);
 

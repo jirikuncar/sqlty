@@ -19,7 +19,6 @@ use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::stars_row;
 use super::facts::Facts;
-use super::functions::is_opaque;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
 use super::literals::column_type;
@@ -28,7 +27,7 @@ use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
 use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
-use super::type_algebra::{common_of, common_type, strip};
+use super::type_algebra::{common_of, settled, strip};
 use super::typed::Typed;
 use super::Inferred;
 use crate::column::Column;
@@ -110,6 +109,18 @@ impl<'a> Analyzer<'a> {
         }
     }
 
+    pub(super) fn subquery_output(
+        &self,
+        query: &Query,
+        collector: Option<&mut Collector>,
+    ) -> Inferred<Option<Vec<Column>>> {
+        let mut columns = self.query_columns(query, collector)?;
+        for column in columns.iter_mut().flatten() {
+            column.set_typed(settled(column.typed(), self.dialect));
+        }
+        Ok(columns)
+    }
+
     pub(super) fn with_ctes(
         &self,
         with: &With,
@@ -124,12 +135,13 @@ impl<'a> Analyzer<'a> {
                 (with.recursive, cte.query.body.as_ref())
             {
                 if let Some(mut seed) = inner.anchor_columns(left)? {
-                    if !matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_)) {
-                        for column in &mut seed {
-                            let plain = strip(column.typed(), self.dialect);
-                            (column.python_type, column.sql_type) = plain.into_strings();
-                            column.values = None;
-                        }
+                    let row = matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_));
+                    for column in &mut seed {
+                        let typed = settled(column.typed(), self.dialect);
+                        column.set_typed(match row {
+                            true => typed,
+                            false => strip(typed, self.dialect),
+                        });
                     }
                     rename_columns(&mut seed, &cte.alias, self.dialect);
                     inner.virtuals.insert(name.clone(), seed);
@@ -143,7 +155,7 @@ impl<'a> Analyzer<'a> {
                     inner.barred = None;
                 }
                 let mut columns = inner
-                    .query_columns(&cte.query, collector)?
+                    .subquery_output(&cte.query, collector)?
                     .unwrap_or_else(|| vec![Column::unknown("*")]);
                 rename_columns(&mut columns, &cte.alias, self.dialect);
                 Ok(columns)
@@ -476,30 +488,24 @@ impl<'a> Analyzer<'a> {
                 column.null = false;
             }
         }
-        let untyped = |column: &Column| column.python_type.is_none() && !column.null;
-        let mut opaque: Vec<bool> = (columns.iter())
-            .map(|column| !all_typed || untyped(column))
-            .collect();
         let mut shapes: Vec<Option<JsonShape>> =
             columns.iter().map(|col| col.json.clone()).collect();
-        let mut types: Vec<Option<Typed>> = columns.iter().map(|col| Some(col.typed())).collect();
-        for branch in branches.flatten().filter(|cols| cols.len() == width) {
-            for ((((common, shape), opaque), col), kept) in types
-                .iter_mut()
-                .zip(&mut shapes)
-                .zip(&mut opaque)
-                .zip(branch)
-                .zip(columns.iter_mut())
+        let first = columns.iter().map(Column::typed).collect();
+        let mut leaves = vec![Some(first)];
+        for branch in branches {
+            let branch = branch.filter(|cols| cols.len() == width);
+            leaves.push(
+                (branch.as_ref()).map(|cols| cols.iter().map(Column::typed).collect::<Vec<_>>()),
+            );
+            for ((shape, col), kept) in
+                (shapes.iter_mut().zip(branch.into_iter().flatten())).zip(columns.iter_mut())
             {
-                *opaque |= untyped(&col);
                 kept.null &= col.null;
-                *shape = shape.take().zip(col.json.clone()).map(|(a, b)| a.unify(&b));
-                *common = common
-                    .take()
-                    .and_then(|ty| common_type(ty, col.typed(), self.dialect));
+                *shape = shape.take().zip(col.json).map(|(a, b)| a.unify(&b));
             }
         }
-        for ((column, common), opaque) in columns.iter_mut().zip(types).zip(opaque) {
+        let types = set_types(body, &mut leaves.into_iter(), width, self.dialect);
+        for (column, common) in columns.iter_mut().zip(types) {
             if common.is_none() && self.diag.enabled() {
                 self.diag.record(
                     Rule::UnsupportedSyntax,
@@ -509,11 +515,7 @@ impl<'a> Analyzer<'a> {
                     ),
                 );
             }
-            let mut common = common
-                .unwrap_or(Typed::UNKNOWN)
-                .covering(opaque, self.dialect);
-            column.values = common.values.take();
-            (column.python_type, column.sql_type) = common.into_strings();
+            column.set_typed(common.unwrap_or(Typed::UNKNOWN));
         }
         for ((column, nullability), shape) in columns.iter_mut().zip(nullability).zip(shapes) {
             column.set_nulls(nullability);
@@ -569,13 +571,10 @@ impl<'a> Analyzer<'a> {
         let mut columns = Vec::with_capacity(width);
         for index in 0..width {
             let mut types = Vec::new();
-            let mut opaque = false;
             let mut nullability = Nulls::NON_NULL;
             for row in values.rows.iter().filter(|row| row.content.len() == width) {
                 let expr = &row.content[index];
-                let typed = analyzer.expr(expr, &scope)?;
-                opaque |= is_opaque((expr, &typed));
-                types.push(typed);
+                types.push(analyzer.expr(expr, &scope)?);
                 nullability = any_nullable([
                     nullability,
                     analyzer.nullability(expr, &scope, &analyzer.facts),
@@ -586,9 +585,7 @@ impl<'a> Analyzer<'a> {
                     SqlDialect::MySql(_) => format!("column_{index}"),
                     _ => format!("column{}", index + 1),
                 },
-                common_of(types, self.dialect)
-                    .unwrap_or(Typed::UNKNOWN)
-                    .covering(opaque, self.dialect),
+                common_of(types, self.dialect).unwrap_or(Typed::UNKNOWN),
                 nullability,
             ));
         }
@@ -811,6 +808,7 @@ impl<'a> Analyzer<'a> {
         typed.sql = column_type(expr, &typed, self.dialect);
         let sql_type = typed.sql.clone();
         let mut values = typed.values.clone();
+        let untyped_null = typed.null;
         let (mut python_type, _) = typed.into_strings();
         let converted = self.converted(expr, sql_type.as_deref());
         if converted.is_some() {
@@ -858,6 +856,7 @@ impl<'a> Analyzer<'a> {
             json,
             values,
             null,
+            untyped_null,
         })
     }
 
@@ -952,6 +951,31 @@ fn set_nullability(
         _ => match shapes.next().flatten() {
             Some(shape) if Some(shape.len()) == width => shape,
             _ => unknown(),
+        },
+    }
+}
+
+fn set_types(
+    body: &SetExpr,
+    leaves: &mut std::vec::IntoIter<Option<Vec<Typed>>>,
+    width: usize,
+    dialect: SqlDialect,
+) -> Vec<Option<Typed>> {
+    match body {
+        SetExpr::SetOperation { left, right, .. } => {
+            let left = set_types(left, leaves, width, dialect);
+            let right = set_types(right, leaves, width, dialect);
+            left.into_iter()
+                .zip(right)
+                .map(|(l, r)| common_of([l?, r?], dialect))
+                .collect()
+        }
+        SetExpr::Query(query) if query.with.is_none() => {
+            set_types(&query.body, leaves, width, dialect)
+        }
+        _ => match leaves.next().flatten() {
+            Some(types) => types.into_iter().map(Some).collect(),
+            None => vec![Some(Typed::UNKNOWN); width],
         },
     }
 }

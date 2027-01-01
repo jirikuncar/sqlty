@@ -7,16 +7,16 @@ c: typing.Literal['a'] | ? | NonNull
 d: int | INT | NonNull
 
 SELECT CASE WHEN n = 1 THEN 'x' ELSE 'y' END AS c FROM t
-c: typing.Literal['x', 'y'] | ? | NonNull
+c: typing.Literal['x', 'y'] | TEXT | NonNull
 
 SELECT CASE WHEN n = 1 THEN 'x' END AS c FROM t
-c: typing.Literal['x'] | ? | Nullable
+c: typing.Literal['x'] | TEXT | Nullable
 
 SELECT COALESCE(status, 'other') AS c FROM t
 c: typing.Literal['new', 'done', 'other'] | TEXT | NonNull
 
 SELECT 'a' AS c UNION SELECT 'b'
-c: typing.Literal['a', 'b'] | ? | NonNull
+c: typing.Literal['a', 'b'] | TEXT | NonNull
 
 SELECT status FROM t UNION ALL SELECT 'other'
 status: typing.Literal['new', 'done', 'other'] | TEXT | NonNull
@@ -34,7 +34,7 @@ status: typing.Literal['new', 'done'] | TEXT | NonNull
 next: int | INT | NonNull
 
 SELECT * FROM (VALUES ('a'), ('b')) AS v(c)
-c: typing.Literal['a', 'b'] | ? | NonNull
+c: typing.Literal['a', 'b'] | TEXT | NonNull
 
 SELECT * FROM (VALUES ('a'), (1)) AS v(c)
 c: int | INT | NonNull

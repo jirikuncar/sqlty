@@ -16,6 +16,7 @@ use ruff_python_ast::{
     Expr, ExprContext, ExprIf, ExprList, ExprName, ExprTuple, Number, Operator, Parameters, Stmt,
 };
 use ruff_text_size::Ranged;
+use sqlty_sql::analyzer::UNKNOWN_VALUE;
 
 use crate::scopes::dotted;
 use crate::types::symbols::Source;
@@ -148,6 +149,7 @@ impl<'a> Value<'a> {
 
     fn write(&self, out: &mut String) -> Eval<()> {
         match self {
+            Value::Sql(text) if text == UNKNOWN_VALUE && follows_is(out) => out.push_str("NULL"),
             Value::Sql(text) => out.push_str(text),
             Value::Identifier(parts) => {
                 for (i, part) in parts.iter().enumerate() {
@@ -704,6 +706,15 @@ impl<'a> Collect<'a, '_> {
     }
 }
 
+fn follows_is(sql: &str) -> bool {
+    let mut words = sql.split_whitespace().rev();
+    let last = words
+        .next()
+        .filter(|word| !word.eq_ignore_ascii_case("NOT"))
+        .or_else(|| words.next());
+    last.is_some_and(|word| word.eq_ignore_ascii_case("IS"))
+}
+
 /// The driver whose `composes` module builds queries from parts.
 pub fn composer() -> Option<&'static sqlty_drivers::Driver> {
     sqlty_drivers::composer(sqlty_drivers::Language::Python)
@@ -940,7 +951,7 @@ impl<'a, 'r> Run<'a, 'r> {
                 if let Some(class) = self.scan.symbol(&call.func) {
                     self.seen = true;
                     if class == "Literal" {
-                        return Ok(Value::Sql("NULL".to_string()));
+                        return Ok(Value::Sql(UNKNOWN_VALUE.to_string()));
                     }
                     let arguments = self.arguments(call)?;
                     return construct(class, arguments);
