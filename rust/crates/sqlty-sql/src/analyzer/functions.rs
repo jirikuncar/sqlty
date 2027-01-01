@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use sqlparser::ast::{
     BinaryOperator, DateTimeField, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator,
-    FunctionArguments, Value,
+    FunctionArguments,
 };
 
 use super::context::Analyzer;
@@ -12,8 +12,8 @@ use super::inference::{function_rules, operand, FunctionRule, Returns};
 use super::registry::lookup;
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
-    common_of, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type, strip,
-    value_set,
+    common_of, compared, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type,
+    strip, value_set,
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
@@ -87,7 +87,7 @@ impl<'a> Analyzer<'a> {
             Returns::Void => Ok(Typed {
                 python: Some(Rc::from("None")),
                 sql: Some(Rc::from("VOID")),
-                values: None,
+                ..Typed::UNKNOWN
             }),
             Arg(i) => Ok(strip(arg(i)?, self.dialect)),
             Returns::Same(i) if args.len() >= 3 => {
@@ -95,16 +95,26 @@ impl<'a> Analyzer<'a> {
                 let default = arg(args.len() - 1)?;
                 Ok(common_of([value.clone(), default], self.dialect).unwrap_or(value))
             }
-            Returns::Same(i) => arg(i),
+            Returns::Same(i) => Ok(Some(arg(i)?)
+                .filter(|typed| !typed.null)
+                .unwrap_or(Typed::UNKNOWN)),
+            Returns::Compared => Ok(compared(arg(0)?, &arg(1)?, self.dialect)),
+            Returns::Common => {
+                let args = [strip(arg(0)?, self.dialect), strip(arg(1)?, self.dialect)];
+                Ok(common_of(args, self.dialect)
+                    .filter(|typed| {
+                        matches!(operand_type(typed).and_then(numeric_rank), Some(0..=3))
+                    })
+                    .unwrap_or(Typed::UNKNOWN))
+            }
             Returns::FirstKnown => {
                 let mut typed_args = Vec::with_capacity(args.len());
                 for expr in args {
                     typed_args.push(self.expr(expr, scope)?);
                 }
-                let opaque = args
+                let opaque = typed_args
                     .iter()
-                    .zip(&typed_args)
-                    .any(|(expr, typed)| !typed.is_known() && !valueless(expr));
+                    .any(|typed| !typed.is_known() && !typed.null);
                 if let Some(common) = common_of(typed_args.iter().cloned(), self.dialect) {
                     return Ok(if opaque {
                         strip(common, self.dialect)
@@ -323,7 +333,7 @@ impl<'a> Analyzer<'a> {
         let numeric = Typed {
             python: Some(Rc::from(decimal_type(self.dialect))),
             sql: Some(Rc::from("NUMERIC")),
-            values: None,
+            ..Typed::UNKNOWN
         };
         let table = match arg {
             _ if scope.is_empty() => return Ok(numeric),
@@ -410,14 +420,6 @@ fn decimal_integer_digits(sql_type: &str) -> u32 {
         [precision, scale, ..] => precision.saturating_sub(*scale),
         [precision] => *precision,
         [] => 10,
-    }
-}
-
-fn valueless(expr: &Expr) -> bool {
-    match expr {
-        Expr::Nested(inner) => valueless(inner),
-        Expr::Value(value) => matches!(value.value, Value::Null),
-        _ => false,
     }
 }
 

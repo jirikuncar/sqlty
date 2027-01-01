@@ -29,7 +29,7 @@ SELECT 'it''s' AS quoted, 'a\b' AS slash
 -- CASE and COALESCE over constants
 SELECT CASE WHEN n > 0 THEN 'positive' WHEN n < 0 THEN 'negative' ELSE 'zero' END AS sign
 FROM (SELECT 1 AS n) t
--- columns: sign: typing.Literal['positive', 'negative', 'zero'] (None)
+-- columns: sign: typing.Literal['positive', 'negative', 'zero'] (TEXT)
 
 -- A `CASE` without `ELSE` can also be NULL.
 SELECT CASE WHEN n > 0 THEN 1 END AS flag FROM (SELECT 1 AS n) t
@@ -43,12 +43,12 @@ FROM (SELECT 1 AS n, 'x' AS name) t
 -- `COALESCE` over constants
 SELECT COALESCE(NULL, 'none') AS label, COALESCE(x::TEXT, 'none') AS other
 FROM (SELECT 'a' AS x) t
--- columns: label: typing.Literal['none'] (None)
+-- columns: label: typing.Literal['none'] (TEXT)
 -- columns: other: str (TEXT)
 
 -- UNION, VALUES and subqueries unite the values
 SELECT 'a' AS kind UNION ALL SELECT 'b' UNION ALL SELECT 'a'
--- columns: kind: typing.Literal['a', 'b'] (None)
+-- columns: kind: typing.Literal['a', 'b'] (TEXT)
 
 -- A branch with no known values widens the column to its type.
 SELECT 'a' AS kind UNION ALL SELECT kind::TEXT FROM (SELECT 'x' AS kind) t
@@ -61,15 +61,15 @@ SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT n::BIGINT FROM (SELECT 3 AS n)
 -- VALUES
 SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t (id, tag)
 -- columns: id: typing.Literal[1, 2] (INT)
--- columns: tag: typing.Literal['a', 'b'] (None)
+-- columns: tag: typing.Literal['a', 'b'] (TEXT)
 
 -- Subqueries and CTEs keep the values
 WITH kinds AS (SELECT 'a' AS kind UNION ALL SELECT 'b')
 SELECT kind FROM kinds
--- columns: kind: typing.Literal['a', 'b'] (None)
+-- columns: kind: typing.Literal['a', 'b'] (TEXT)
 
 SELECT (SELECT 'x') AS one, k FROM (SELECT 7 AS k) t
--- columns: one: typing.Literal['x'] (None)
+-- columns: one: typing.Literal['x'] (TEXT)
 -- columns: k: int (INT)
 
 -- Computing a value gives the plain type
@@ -94,7 +94,7 @@ UNION SELECT 'v18' UNION SELECT 'v19' UNION SELECT 'v20' UNION SELECT 'v21' UNIO
 UNION SELECT 'v23' UNION SELECT 'v24' UNION SELECT 'v25' UNION SELECT 'v26' UNION SELECT 'v27'
 UNION SELECT 'v28' UNION SELECT 'v29' UNION SELECT 'v30' UNION SELECT 'v31' UNION SELECT 'v32'
 UNION SELECT 'v33'
--- columns: n: str (None)
+-- columns: n: str (TEXT)
 
 SELECT 'v1' AS n UNION SELECT 'v2' UNION SELECT 'v3' UNION SELECT 'v4' UNION SELECT 'v5' UNION SELECT 'v6'
 UNION SELECT 'v7' UNION SELECT 'v8' UNION SELECT 'v9' UNION SELECT 'v10' UNION SELECT 'v11' UNION SELECT 'v12'
@@ -102,7 +102,7 @@ UNION SELECT 'v13' UNION SELECT 'v14' UNION SELECT 'v15' UNION SELECT 'v16' UNIO
 UNION SELECT 'v18' UNION SELECT 'v19' UNION SELECT 'v20' UNION SELECT 'v21' UNION SELECT 'v22'
 UNION SELECT 'v23' UNION SELECT 'v24' UNION SELECT 'v25' UNION SELECT 'v26' UNION SELECT 'v27'
 UNION SELECT 'v28' UNION SELECT 'v29' UNION SELECT 'v30' UNION SELECT 'v31' UNION SELECT 'v32'
--- columns: n: typing.Literal['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v18', 'v19', 'v20', 'v21', 'v22', 'v23', 'v24', 'v25', 'v26', 'v27', 'v28', 'v29', 'v30', 'v31', 'v32'] (None)
+-- columns: n: typing.Literal['v1', 'v2', 'v3', 'v4', 'v5', 'v6', 'v7', 'v8', 'v9', 'v10', 'v11', 'v12', 'v13', 'v14', 'v15', 'v16', 'v17', 'v18', 'v19', 'v20', 'v21', 'v22', 'v23', 'v24', 'v25', 'v26', 'v27', 'v28', 'v29', 'v30', 'v31', 'v32'] (TEXT)
 ```
 
 ## Rewrite spells the values

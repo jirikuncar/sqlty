@@ -21,5 +21,6 @@
     "rust/crates/sqlty-python/src/types/stdlib_table.rs",
     "rust/crates/sqlty-sql/src/analyzer/pg_record_functions.rs"
   ],
+  "ignorePattern": ["(?m)^(pub(\\([a-z]+\\))? )?use [^;]+;"],
   "gitignore": true
 }

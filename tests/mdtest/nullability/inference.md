@@ -158,14 +158,14 @@ WITH t AS (SELECT 1) SELECT NULL FROM t
 ```
 
 Only a result column written as `NULL` is `None`. A column read from a derived table, or a
-`*` over one, stays untyped like any column whose values sqlty cannot know.
+`*` over one, is text, as PostgreSQL types it.
 
 ```sql
 SELECT x FROM (SELECT NULL AS x) AS t
--- inferred: None
+-- inferred: tuple[str | None]
 
 SELECT * FROM (SELECT NULL AS x) AS t
--- inferred: None
+-- inferred: tuple[str | None]
 ```
 
 ## Derived tables, CTEs and views carry their nullability

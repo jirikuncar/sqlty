@@ -179,6 +179,7 @@ impl Reading {
             }
         }
         self.loader.allow(text);
+        self.loader.losses.source = Arc::from(text);
         self.read(text, statements, dialect, true);
         Some(self)
     }
@@ -222,6 +223,7 @@ impl Reading {
         } = self;
         loader.run(pending);
         loader.resolve_foreign_keys();
+        loader.settle_losses();
         (loader, skipped)
     }
 }
@@ -503,15 +505,19 @@ fn read_type(
     }
 }
 
+pub(super) fn parse_view(stmt: &ddl::Statement, dialect: SqlDialect) -> Option<Statement> {
+    parse_ddl(&stmt.sql(), dialect)
+        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect))
+        .and_then(|stmts| stmts.into_iter().next())
+}
+
 fn read_view(
     stmt: &ddl::Statement,
     dialect: SqlDialect,
     push: &mut impl FnMut(OpKind),
     skipped: &mut Vec<SkippedObject>,
 ) {
-    let parsed = parse_ddl(&stmt.sql(), dialect)
-        .or_else(|| parse_ddl(&stmt.without_check_option()?, dialect));
-    match parsed.and_then(|stmts| stmts.into_iter().next()) {
+    match parse_view(stmt, dialect) {
         Some(Statement::CreateView(view)) => push(OpKind::View(Box::new(view), false)),
         _ => {
             skipped.push(("view", stmt.view_name()));
@@ -761,7 +767,16 @@ pub(super) fn read_alter_or_drop(
         if action.first().is_some_and(|word| word == "attach") {
             push(OpKind::UnreadKey(stmt.name_parts_after("partition")));
         }
-        match (kind.as_str(), parsed()) {
+        let statement = parsed();
+        let postgres = matches!(dialect, SqlDialect::Postgres(_));
+        let unread = postgres && kind == "table" && statement.is_none();
+        if let Some(actions) = unread.then(|| stmt.alter_actions()).flatten() {
+            for action in ddl::split_statements(&actions, false) {
+                read_alter_or_drop(&action, dialect, push, skipped);
+            }
+            return;
+        }
+        match (kind.as_str(), statement) {
             ("table", Some(Statement::AlterTable(mut alter))) => {
                 alter.operations.retain(|op| {
                     !matches!(op, AlterTableOperation::AddConstraint {
@@ -889,6 +904,7 @@ fn fresh(
 ) -> Reading {
     let mut reading = begin(schema_sql, dialect, overrides, view_typer);
     let statements = ddl::statements(schema_sql, matches!(dialect, SqlDialect::MySql(_)));
+    reading.loader.losses.source = Arc::from(schema_sql);
     reading.read(schema_sql, statements, dialect, parallel);
     reading
 }

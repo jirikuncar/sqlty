@@ -424,7 +424,7 @@ CREATE VIEW order_status AS SELECT id, status, 'order' AS kind FROM orders;
 ```sql
 SELECT status, kind FROM order_status
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
--- columns: kind: typing.Literal['order'] (None)
+-- columns: kind: typing.Literal['order'] (TEXT)
 
 WITH o AS (SELECT status FROM orders) SELECT status FROM (SELECT status FROM o) t
 -- columns: status: typing.Literal['pending', 'paid'] (TEXT)
@@ -540,8 +540,8 @@ SELECT a, b FROM t
 
 ## Views over a table whose constraint is dropped
 
-A view typed while the `CHECK` held would keep its values, so dropping a constraint widens the
-text and integer columns of the existing views. Enum labels and constants stay.
+A view typed while the `CHECK` held would keep its values, so dropping the constraint widens the
+view columns that read them. Enum labels and constants stay.
 
 `schema.sql`:
 
@@ -557,8 +557,213 @@ CREATE VIEW w AS SELECT s FROM t;
 SELECT s, m, kind FROM v
 -- columns: s: str | None (TEXT)
 -- columns: m: typing.Literal['sad', 'ok'] | None (MOOD)
--- columns: kind: typing.Literal['k'] (None)
+-- columns: kind: typing.Literal['k'] (TEXT)
 
 SELECT s FROM w
 -- columns: s: str | None (TEXT)
+```
+
+## A dropped constraint widens only the views that rely on it
+
+A view column keeps its values unless they come from a column that lost its `CHECK`, also after
+that column is renamed.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (id INTEGER NOT NULL, s TEXT NOT NULL CHECK (s IN ('a', 'b')), k TEXT NOT NULL CHECK (k IN ('x', 'y')));
+CREATE TABLE o (id INTEGER NOT NULL, r TEXT NOT NULL CHECK (r IN ('p', 'q')), n INTEGER CONSTRAINT n_pos CHECK (n > 0));
+CREATE TABLE renamed (old TEXT NOT NULL CHECK (old IN ('i', 'j')));
+CREATE VIEW v AS SELECT t.s, t.k, o.r, 'c' AS kind FROM t, o;
+CREATE VIEW nested AS SELECT s AS s2, kind FROM v;
+CREATE VIEW mixed AS SELECT s AS either FROM t UNION ALL SELECT r FROM o;
+CREATE VIEW filtered AS SELECT s, r FROM t, o WHERE s = 'a' AND r = 'p';
+CREATE VIEW before AS SELECT old FROM renamed;
+ALTER TABLE o DROP CONSTRAINT n_pos;
+ALTER TABLE t DROP CONSTRAINT t_s_check;
+ALTER TABLE renamed RENAME COLUMN old TO new;
+ALTER TABLE renamed DROP CONSTRAINT renamed_old_check;
+```
+
+```sql
+SELECT s, k, r, kind FROM v
+-- columns: s: str (TEXT)
+-- columns: k: typing.Literal['x', 'y'] (TEXT)
+-- columns: r: typing.Literal['p', 'q'] (TEXT)
+-- columns: kind: typing.Literal['c'] (TEXT)
+
+SELECT s2, kind FROM nested
+-- columns: s2: str (TEXT)
+-- columns: kind: typing.Literal['c'] (TEXT)
+
+SELECT either FROM mixed
+-- columns: either: str (TEXT)
+
+SELECT s, r FROM filtered
+-- columns: s: str (TEXT)
+-- columns: r: typing.Literal['p'] (TEXT)
+
+SELECT old FROM before
+-- columns: old: str (TEXT)
+```
+
+## A set narrowed by two constraints
+
+In `v`, `r` is `'p'` only while `s` cannot be `'c'`. In `w`, `st` is `'m'` only while `pairs` holds.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b')));
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')), kind TEXT NOT NULL CHECK (kind IN ('i', 'j')));
+CREATE TABLE e (
+    kind TEXT NOT NULL,
+    a INTEGER,
+    st TEXT NOT NULL CHECK (st IN ('m', 'n')),
+    CONSTRAINT pairs CHECK ((kind = 'a' AND st = 'm' AND a IS NOT NULL) OR (kind = 'b' AND st = 'n' AND a IS NULL))
+);
+CREATE VIEW v AS SELECT r FROM t, o WHERE ((s = 'a' AND r = 'p') OR (s = 'c' AND r = 'q')) AND s <> 'b';
+CREATE VIEW w AS SELECT st FROM e WHERE kind = 'a';
+CREATE VIEW plain AS SELECT kind FROM o;
+ALTER TABLE e DROP CONSTRAINT pairs;
+ALTER TABLE t DROP CONSTRAINT s_values;
+CREATE VIEW later AS SELECT r FROM t, o WHERE ((s = 'a' AND r = 'p') OR (s = 'c' AND r = 'q')) AND s <> 'b';
+```
+
+```sql
+SELECT v.r, w.st, plain.kind, later.r AS now FROM v, w, plain, later
+-- columns: r: str (TEXT)
+-- columns: st: str (TEXT)
+-- columns: kind: typing.Literal['i', 'j'] (TEXT)
+-- columns: now: typing.Literal['p', 'q'] (TEXT)
+```
+
+## A copied table outlives the constraint of its source
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (s TEXT NOT NULL CONSTRAINT s_values CHECK (s IN ('a', 'b')));
+CREATE TABLE copied AS SELECT s FROM t;
+CREATE TABLE twin (LIKE t INCLUDING ALL);
+CREATE VIEW source AS SELECT s FROM t;
+CREATE TABLE u (s TEXT NOT NULL CONSTRAINT u_values CHECK (s IN ('a', 'b')));
+CREATE TABLE u_copy AS SELECT s FROM u;
+ALTER TABLE u DROP CONSTRAINT u_values;
+ALTER TABLE twin DROP CONSTRAINT s_values;
+```
+
+```sql
+SELECT s FROM copied WHERE s = 'zz'
+-- columns: s: str (TEXT)
+
+SELECT s FROM u_copy
+-- columns: s: str | None (TEXT)
+
+SELECT s FROM source
+-- columns: s: typing.Literal['a', 'b'] (TEXT)
+```
+
+## A constraint dropped from a table SQLTy cannot read
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (id INTEGER, s TEXT NOT NULL CHECK (s IN ('a', 'b')));
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')));
+CREATE VIEW v AS SELECT s, r, 'c' AS kind FROM t, o;
+ALTER TABLE t ADD COLUMN y TEXT STORAGE external;
+ALTER TABLE t DROP CONSTRAINT t_s_check;
+```
+
+```sql
+SELECT s, r, kind FROM v
+-- columns: s: str (TEXT)
+-- columns: r: str (TEXT)
+-- columns: kind: typing.Literal['c'] (TEXT)
+```
+
+## A dropped constraint SQLTy cannot name
+
+A renamed column leaves the names of the table's constraints unknown.
+
+`schema.sql`:
+
+```sql
+CREATE TYPE k AS ENUM ('a', 'b');
+CREATE TABLE e (kind k NOT NULL, a INTEGER, n INTEGER NOT NULL, CONSTRAINT pairs CHECK
+    (CASE WHEN kind = 'a' THEN n = 1 AND a IS NOT NULL ELSE n = 2 AND a IS NULL END));
+CREATE TABLE o (r TEXT NOT NULL CHECK (r IN ('p', 'q')));
+CREATE VIEW w AS SELECT r FROM e, o WHERE ((n = 1 AND r = 'p') OR (n = 2 AND r = 'q')) AND kind = 'a';
+CREATE VIEW more AS SELECT r FROM w UNION ALL SELECT 'z';
+ALTER TABLE e RENAME COLUMN kind TO renamed;
+ALTER TABLE e DROP CONSTRAINT pairs;
+```
+
+```sql
+SELECT w.r, more.r AS again FROM w, more
+-- columns: r: str (TEXT)
+-- columns: again: str (TEXT)
+```
+
+## An enum column gets its labels back
+
+The labels are those of the column's own type, also when another schema has a type of that name.
+
+`schema.sql`:
+
+```sql
+CREATE SCHEMA app;
+CREATE TYPE m AS ENUM ('x', 'y');
+CREATE TYPE app.m AS ENUM ('m', 'n', 'o');
+CREATE TYPE "Mood" AS ENUM ('sad', 'ok');
+CREATE DOMAIN d AS TEXT CHECK (VALUE IN ('i', 'j', 'k'));
+CREATE TABLE one (
+    st app.m NOT NULL,
+    mood "Mood" NOT NULL,
+    d d NOT NULL,
+    CONSTRAINT st_values CHECK (st IN ('m')),
+    CONSTRAINT mood_values CHECK (mood IN ('ok')),
+    CONSTRAINT d_values CHECK (d IN ('i'))
+);
+CREATE TABLE e (kind TEXT NOT NULL, a INTEGER, st app.m NOT NULL, CONSTRAINT pairs CHECK
+    (CASE WHEN kind = 'a' THEN st = 'm' AND a IS NOT NULL ELSE st = 'm' AND a IS NULL END));
+CREATE VIEW v AS SELECT st, mood, d FROM one;
+CREATE VIEW w AS SELECT st FROM e WHERE st <> 'o';
+CREATE VIEW both AS SELECT st FROM one UNION ALL SELECT st FROM e;
+CREATE TABLE copied AS SELECT st FROM one;
+ALTER TABLE one DROP CONSTRAINT st_values;
+ALTER TABLE one DROP CONSTRAINT mood_values;
+ALTER TABLE one DROP CONSTRAINT d_values;
+ALTER TABLE e DROP CONSTRAINT pairs;
+```
+
+```sql
+SELECT st, mood, d FROM v
+-- columns: st: typing.Literal['m', 'n', 'o'] (M)
+-- columns: mood: typing.Literal['sad', 'ok'] (MOOD)
+-- columns: d: typing.Literal['i', 'j', 'k'] (TEXT)
+
+SELECT w.st, both.st AS either FROM w, both
+-- columns: st: typing.Literal['m', 'n', 'o'] (M)
+-- columns: either: typing.Literal['m', 'n', 'o'] (M)
+
+SELECT st FROM copied
+-- columns: st: typing.Literal['m', 'n', 'o'] | None (M)
+```
+
+## A copy of an enum column has no `CHECK`
+
+`schema.sql`:
+
+```sql
+CREATE TYPE m AS ENUM ('m', 'n');
+CREATE TABLE t (st m NOT NULL CHECK (st IN ('m')));
+CREATE TABLE copied AS SELECT st FROM t;
+```
+
+```sql
+SELECT t.st, copied.st AS copy FROM t, copied
+-- columns: st: typing.Literal['m'] (M)
+-- columns: copy: typing.Literal['m', 'n'] | None (M)
 ```

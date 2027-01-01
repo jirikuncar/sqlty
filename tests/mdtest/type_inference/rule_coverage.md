@@ -302,7 +302,7 @@ SELECT num_nonnulls(1, NULL, 2) AS comparison_int
 
 SELECT greatest(1) AS conditional_common, nullif('a', 'b') AS conditional_argument
 -- rules: conditional_common: postgres.conditional.common / postgres.conditional.common
--- rules: conditional_argument: common.conditional.nullif / common.conditional.nullif
+-- rules: conditional_argument: postgres.conditional.nullif / postgres.conditional.nullif
 
 SELECT
     date_bin('15 minutes', timestamp '2001-02-16 20:38:40', timestamp '2001-02-16 20:05:00') AS datetime_argument_type_1,
@@ -495,7 +495,7 @@ SELECT first_value(NULL::int4) OVER () AS window_argument
 -- rules: window_argument: common.window.value / common.window.value
 
 SELECT mod(7, 3) AS math_argument_type, sin(1.0) AS math_double
--- rules: math_argument_type: postgres.math.argument-type / postgres.math.argument-type
+-- rules: math_argument_type: postgres.math.common / postgres.math.common
 -- rules: math_double: common.math.double / common.math.double
 
 SELECT

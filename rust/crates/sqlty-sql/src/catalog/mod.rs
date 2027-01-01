@@ -7,6 +7,7 @@ mod keys;
 mod linked;
 mod loader;
 mod lookup;
+mod losses;
 mod names;
 mod policies;
 mod read;
@@ -73,8 +74,8 @@ pub struct SchemaColumn {
     pub(crate) foreign_key: bool,
     /// The labels of the enum the column has, `None` for other types.
     pub allowed_values: Option<Arc<[String]>>,
-    pub(crate) values: Option<Arc<[crate::values::Value]>>,
-    pub(crate) checked: Option<Arc<[crate::values::Value]>>,
+    pub(crate) values: Option<crate::values::ValueSet>,
+    pub(crate) checked: Option<crate::values::ValueSet>,
     /// MySQL's `INVISIBLE`: read only by name, left out of `SELECT *` and of an `INSERT`
     /// without a column list.
     pub invisible: bool,
@@ -87,7 +88,7 @@ pub(crate) struct UserType {
     /// An enum's labels.
     pub allowed_values: Option<Arc<[String]>>,
     /// The values of a `Literal` `python_type`, as data.
-    pub values: Option<Arc<[crate::values::Value]>>,
+    pub values: Option<crate::values::ValueSet>,
     /// A domain that rejects NULL, which a composite field of it never holds.
     pub not_null: bool,
 }

@@ -1,8 +1,6 @@
-use std::sync::Arc;
-
 use crate::json::JsonShape;
 pub(crate) use crate::nulls::{all_nullable, any_nullable, Nulls, Origin};
-use crate::values;
+use crate::values::ValueSet;
 
 pub(crate) const MAX_COLUMNS: usize = 4096;
 
@@ -46,8 +44,9 @@ pub struct Column {
     pub(crate) value_from: Origin,
     /// The shape of the JSON value the column holds, when the query spells it out.
     pub json: Option<JsonShape>,
-    pub(crate) values: Option<Arc<[values::Value]>>,
+    pub(crate) values: Option<ValueSet>,
     pub(crate) null: bool,
+    pub(crate) untyped_null: bool,
 }
 
 impl Column {
@@ -63,6 +62,7 @@ impl Column {
             json: None,
             values: None,
             null: false,
+            untyped_null: false,
         }
     }
 

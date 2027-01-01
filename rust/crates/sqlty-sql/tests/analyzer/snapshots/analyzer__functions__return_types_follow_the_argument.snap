@@ -30,8 +30,7 @@ SELECT coalesce(s, 1) AS a, coalesce(i, 1.5) AS b, coalesce(txt, 'x') AS c, coal
 a: int | INT | NonNull
 b: decimal.Decimal | DECIMAL | NonNull
 c: str | TEXT | NonNull
-d: ? | ? | Nullable
-[unsupported-syntax] expression `coalesce(NULL, NULL)` is not typed
+d: str | TEXT | Nullable
 
 SELECT greatest(i, b) AS a, least(i, 1) AS b, nullif(i, 0) AS c FROM t
 a: int | BIGINT | NonNull

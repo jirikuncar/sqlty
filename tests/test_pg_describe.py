@@ -57,7 +57,6 @@ SQL_TO_PG = {
     "VOID": "void",
 }
 
-UNTYPED_STRING = {"text", "varchar", "bpchar", "unknown", "name"}
 UNCHECKED = {"", "None", "typing.Any"}
 
 
@@ -167,7 +166,7 @@ def compare(
         return None
     python_type = (ours.python_type or "").removesuffix(" | None")
     string = python_type == "str" or python_type.startswith("typing.Literal['")
-    if python_type in UNCHECKED or (string and server_type in UNTYPED_STRING):
+    if python_type in UNCHECKED or (string and server_type == "text"):
         return None
     return f"column {name!r}: {python_type} has no SQL type, server says {server_type}"
 

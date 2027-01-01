@@ -207,7 +207,7 @@ impl<'a> Analyzer<'a> {
                     inner.enclosing = joined.clone();
                     inner.tenant_sink = alias.as_ref().and_then(|_| inner.tenant_sink(subquery));
                     let mut columns = inner
-                        .query_columns(subquery, None)?
+                        .subquery_output(subquery, None)?
                         .unwrap_or_else(|| vec![Column::unknown("*")]);
                     if let Some(alias) = alias {
                         analyzer.check_alias_count(alias, &columns, Renamed::Derived);
