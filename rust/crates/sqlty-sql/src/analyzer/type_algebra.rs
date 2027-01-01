@@ -11,7 +11,7 @@ use super::inference::{
 };
 use super::kind::Kind;
 use super::operand_types::type_name;
-use super::sql_type::array_element;
+use super::sql_type::{array_element, union_members};
 use super::typed::{Host, Member, Ty, Typed};
 
 pub(super) fn constant(value: Lit) -> Typed {
@@ -28,11 +28,15 @@ pub(super) fn strip(typed: Typed) -> Typed {
         },
         host: match host {
             Host::OfValues => Host::OfType,
-            Host::Declared(python) if values::base(&python).is_some() => Host::OfType,
+            Host::Declared(python) if is_literal(&python) => Host::OfType,
             host => host,
         },
         values: None,
     }
+}
+
+fn is_literal(python: &str) -> bool {
+    values::base(python).is_some() && union_members(python).len() == 1
 }
 
 pub(super) fn merge(left: &Typed, right: &Typed, dialect: SqlDialect) -> Option<Option<Typed>> {
@@ -175,7 +179,7 @@ pub(super) fn common_type(left: Typed, right: Typed, dialect: SqlDialect) -> Opt
     }
     if dialect == SqlDialect::Sqlite {
         if let Some(union) = sqlite_union(&left, &right) {
-            return Some(union);
+            return Some(beside_override(union, left, right));
         }
     }
     if let (Some(x), Some(y)) = (
@@ -278,6 +282,17 @@ fn sqlite_union(left: &Typed, right: &Typed) -> Option<Typed> {
         }
     }
     Some(Typed::of(Ty::Mixed(union.into())))
+}
+
+fn beside_override(union: Typed, left: Typed, right: Typed) -> Typed {
+    if !left.is_declared() && !right.is_declared() {
+        return union;
+    }
+    let own = common_type(Typed::of(left.ty), Typed::of(right.ty), SqlDialect::Sqlite);
+    match (own, union.python()) {
+        (Some(own), Some(python)) if own.sql().is_some() => own.shown_as(&python),
+        _ => union,
+    }
 }
 
 pub(super) fn is_unknown_literal(typed: &Typed) -> bool {

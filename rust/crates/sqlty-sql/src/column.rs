@@ -1,3 +1,4 @@
+use crate::analyzer::ColumnType;
 use crate::json::JsonShape;
 pub(crate) use crate::nulls::{all_nullable, any_nullable, Nulls, Origin};
 use crate::values::ValueSet;
@@ -47,6 +48,7 @@ pub struct Column {
     pub(crate) values: Option<ValueSet>,
     pub(crate) null: bool,
     pub(crate) untyped_null: bool,
+    pub(crate) constant: Option<&'static str>,
 }
 
 impl Column {
@@ -63,7 +65,17 @@ impl Column {
             values: None,
             null: false,
             untyped_null: false,
+            constant: None,
         }
+    }
+
+    /// The SQL type a host derives its own type from: `sql_type`, or for a constant the server
+    /// types by its use, the type of its value.
+    pub fn sql(&self) -> Option<ColumnType<'_>> {
+        self.sql_type
+            .as_deref()
+            .or(self.constant)
+            .map(ColumnType::new)
     }
 
     pub(crate) fn nulls(&self) -> Nulls {

@@ -186,7 +186,7 @@ pub(crate) fn base(python_type: &str) -> Option<&'static str> {
     if !python_type.starts_with(PREFIX) {
         return None;
     }
-    Some(if python_type[PREFIX.len()..].starts_with('\'') {
+    Some(if python_type[PREFIX.len()..].starts_with(['\'', '"']) {
         "str"
     } else {
         "int"

@@ -489,6 +489,41 @@ SELECT CASE WHEN price > 1 THEN price ELSE 'free' END AS label FROM t
 -- columns: label: app.Money | str (None)
 ```
 
+### Beside a column of its own SQL type in SQLite
+
+The SQL type is that of both columns, whichever quotes the override uses.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+
+[tool.sqlty.types]
+"t.state" = "typing.Literal['on', 'off']"
+"t.mode" = 'typing.Literal["r", "w"]'
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (state TEXT NOT NULL, mode TEXT NOT NULL, name TEXT NOT NULL);
+```
+
+```sql
+SELECT COALESCE(state, name) AS a, COALESCE(mode, name) AS b FROM t
+-- columns: a: typing.Literal['on', 'off'] | str (TEXT)
+-- columns: b: typing.Literal["r", "w"] | str (TEXT)
+```
+
+```sql
+SELECT state FROM t UNION SELECT name FROM t UNION SELECT 'x'
+-- columns: state: typing.Literal['on', 'off'] | str (TEXT)
+```
+
+```sql
+SELECT x FROM (SELECT mode AS x FROM t UNION SELECT 1) AS s
+-- columns: x: typing.Literal["r", "w"] | int (None)
+```
+
 ### In a JSON object
 
 A type SQLTy has no JSON shape for is text, and `Any` where Python holds a container.

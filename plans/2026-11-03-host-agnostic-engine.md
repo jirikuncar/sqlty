@@ -1,9 +1,8 @@
 # A host-agnostic engine
 
 > **Status:** stage 1 (no I/O in the engine crates) merged in
-> [#862](https://github.com/jirikuncar/sqlty/pull/862). Stages 2 and 3 need the driver
-> profile of [#857](https://github.com/jirikuncar/sqlty/issues/857); stage 5 needs a
-> decision on the crate name.
+> [#862](https://github.com/jirikuncar/sqlty/pull/862). Stage 2 is done but for
+> value sets; stage 5 needs a decision on the crate name.
 
 Tracks [#856](https://github.com/jirikuncar/sqlty/issues/856), part of the epic
 [#855](https://github.com/jirikuncar/sqlty/issues/855): make `sqlty-sql` an engine that a
@@ -14,7 +13,7 @@ TypeScript or Rust host can depend on, with no change to Python behavior.
 | Stage | Content | State |
 |-------|---------|-------|
 | 1 | Guard: no file, process or network access in `sqlty-sql` and `sqlty-python` | merged, [#862](https://github.com/jirikuncar/sqlty/pull/862) |
-| 2 | Host-neutral type IR (SQL type, nullability, JSON shape, literal values); `SqlType::python` becomes the Python renderer | needs the driver profile of #857 |
+| 2 | Host-neutral type IR (SQL type, nullability, JSON shape, literal values); `SqlType::python` becomes the Python renderer | done: `Column::sql` and the driver definitions, but for value sets, which hosts read from the Python spelling |
 | 3 | TypeScript and Rust renderers of the IR, with mdtest-style tables of every scalar | not started |
 | 4 | Row-shape comparison in the engine: the host supplies declared fields, the engine reports `column-count-mismatch`, `nullable-mismatch` and the rest | not started |
 | 5 | Stable, documented public API; publish to crates.io with an MSRV | needs a decision: crate name |
@@ -35,22 +34,6 @@ TypeScript or Rust host can depend on, with no change to Python behavior.
   with a crate-level `#![expect(clippy::disallowed_methods, ...)]`.
 - `sqlty-lsp` and `sqlty-ext` talk to the editor and to Python, so they stay outside
   the guard.
-
-## Stage 2
-
-The analyzer renders Python strings directly (`SqlType::python`, `scalar_python`). The
-Python string is also the analyzer's working type: about 190 places build one, and
-operator typing reads them back (`operators.rs` splits `int | float` to decide whether a
-sum is numeric).
-
-Most of the IR exists already: every column carries its canonical SQL type
-(`Column::sql_type`), which `SqlType::parse` reads into arrays, rows, structs and maps,
-with nullability and literal sets beside it. What a host type is depends on the driver,
-not only on the SQL type: node-postgres returns `BIGINT` and `NUMERIC` as `string`,
-`sqlx` decodes `BIGINT` as `i64`. So a renderer is a function of the `SqlType`, the
-dialect and a driver profile, and the profile is a configuration key of #857. Settle
-the profile there first; then a TypeScript or Rust renderer reads `SqlType` and needs no
-change to how the analyzer types operators.
 
 ## Stage 4
 

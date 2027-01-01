@@ -423,13 +423,17 @@ fn field_name(field: &StructField, index: usize) -> String {
 pub(super) fn union(parts: impl IntoIterator<Item = String>) -> String {
     let mut members: Vec<String> = Vec::new();
     for part in parts {
-        for member in split_top_level(&part, '|', PYTHON_UNION) {
+        for member in union_members(&part) {
             if !members.iter().any(|m| m == member) {
                 members.push(member.to_string());
             }
         }
     }
     members.join(" | ")
+}
+
+pub(super) fn union_members(python: &str) -> Vec<&str> {
+    split_top_level(python, '|', PYTHON_UNION)
 }
 
 const SQL_LIST: [&str; 2] = ["(<", ")>"];
