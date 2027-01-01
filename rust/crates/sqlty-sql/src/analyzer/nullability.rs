@@ -19,10 +19,11 @@ use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
     aggregate, function_rules, symbol, typed_by_rule, Aggregate, BinaryRule, FunctionNullability,
-    FunctionType, Returns, RuleNullability,
+    FunctionType, Returns, RuleNullability, TypeName,
 };
 use super::input::{BOUND, PSYCOPG};
 use super::json::Extracted;
+use super::kind::Kind;
 use super::memo::{first_column, Reporting};
 use super::merged_star::MAX_JOINED;
 use super::names::{split_access, table_key};
@@ -30,7 +31,7 @@ use super::narrowing::{both, either};
 use super::operand_types::untyped_string;
 use super::resolve::{ColumnRef, Resolved};
 use super::sources::{table_source, Scope, Source};
-use super::type_algebra::{operand_type, python_kind};
+use super::type_algebra::operand_type;
 use super::typed::Typed;
 use crate::catalog::{fold, SchemaColumn};
 use crate::column::{all_nullable, any_nullable, Column, Nullability, Nulls};
@@ -534,7 +535,7 @@ impl<'a> Analyzer<'a> {
             } if !is_binary_charset(charset)
                 && self
                     .expr(inner, scope)
-                    .is_ok_and(|typed| python_kind(&typed) == Some("bytes")) =>
+                    .is_ok_and(|typed| typed.kind() == Some(Kind::Bytes)) =>
             {
                 Nulls::NULLABLE
             }
@@ -738,10 +739,15 @@ impl<'a> Analyzer<'a> {
                     typed.is_known()
                         && !matches!(
                             operand_type(&typed),
-                            Some("DATE" | "DATETIME" | "TIMESTAMP" | "TIME")
+                            Some(
+                                TypeName::Date
+                                    | TypeName::Datetime
+                                    | TypeName::Timestamp
+                                    | TypeName::Time
+                            )
                         )
                 } else {
-                    python_kind(&typed) == Some("bytes")
+                    typed.kind() == Some(Kind::Bytes)
                 }
             })
     }

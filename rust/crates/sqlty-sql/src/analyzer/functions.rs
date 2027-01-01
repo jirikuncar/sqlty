@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use sqlparser::ast::{
     BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator, FunctionArguments,
     Value,
@@ -10,14 +8,14 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
 use super::inference::{
-    aggregate, function_rules, numeric_rank, operand, FunctionRule, Operand, Returns,
+    aggregate, function_rules, numeric_rank, FunctionRule, Operand, Returns, TypeName,
 };
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
-    common_of, compared, is_text, mysql_date_add, mysql_date_shift, operand_type, strip,
+    common_of, compared, mysql_date_add, mysql_date_shift, operand_type, rule_operand, strip,
 };
 use super::typed::Typed;
-use super::{decimal_type, Inferred};
+use super::Inferred;
 
 use Returns::{Arg, Elem};
 
@@ -85,23 +83,19 @@ impl<'a> Analyzer<'a> {
         };
         let sql = |name: &str| Ok(from_sql_type(name, self.dialect));
         match returns {
-            Returns::Void => Ok(Typed {
-                python: Some(Rc::from("None")),
-                sql: Some(Rc::from("VOID")),
-                ..Typed::UNKNOWN
-            }),
-            Arg(i) => Ok(strip(arg(i)?, self.dialect)),
+            Returns::Void => Ok(from_sql_type("VOID", self.dialect).shown_as("None")),
+            Arg(i) => Ok(strip(arg(i)?)),
             Returns::Same(i) if args.len() >= 3 => {
-                let value = strip(arg(i)?, self.dialect);
+                let value = strip(arg(i)?);
                 let default = arg(args.len() - 1)?;
                 Ok(common_of([value.clone(), default], self.dialect).unwrap_or(value))
             }
             Returns::Same(i) => Ok(Some(arg(i)?)
-                .filter(|typed| !typed.null)
+                .filter(|typed| !typed.is_null())
                 .unwrap_or(Typed::UNKNOWN)),
             Returns::Compared => Ok(compared(arg(0)?, &arg(1)?, self.dialect)),
             Returns::Common => {
-                let args = [strip(arg(0)?, self.dialect), strip(arg(1)?, self.dialect)];
+                let args = [strip(arg(0)?), strip(arg(1)?)];
                 Ok(common_of(args, self.dialect)
                     .filter(|typed| {
                         matches!(operand_type(typed).and_then(numeric_rank), Some(0..=3))
@@ -145,15 +139,15 @@ impl<'a> Analyzer<'a> {
                 let typed = arg(0)?;
                 match typed.sql().and_then(range_element) {
                     Some(elem) => sql(elem),
-                    None if typed.python.is_some() => sql("TEXT"),
+                    None if typed.is_known() => sql("TEXT"),
                     None => Ok(Typed::UNKNOWN),
                 }
             }
             Returns::Mean => {
                 let typed = arg(0)?;
                 match operand_type(&typed) {
-                    Some("DOUBLE" | "FLOAT") => sql("DOUBLE"),
-                    Some("INTERVAL") => sql("INTERVAL"),
+                    Some(TypeName::Double | TypeName::Float) => sql("DOUBLE"),
+                    Some(TypeName::Interval) => sql("INTERVAL"),
                     Some(_) => sql("DECIMAL"),
                     None => Ok(Typed::UNKNOWN),
                 }
@@ -162,9 +156,9 @@ impl<'a> Analyzer<'a> {
                 let typed = arg(0)?;
                 match operand_type(&typed) {
                     _ if matches!(returns, Returns::Scaled) && args.len() > 1 => sql("DECIMAL"),
-                    Some("DOUBLE" | "FLOAT") => sql("DOUBLE"),
+                    Some(TypeName::Double | TypeName::Float) => sql("DOUBLE"),
                     Some(ty) if numeric_rank(ty).is_some_and(|rank| rank <= 2) => sql("DOUBLE"),
-                    Some("DECIMAL" | "NUMERIC") => sql("DECIMAL"),
+                    Some(TypeName::Decimal | TypeName::Numeric) => sql("DECIMAL"),
                     _ => Ok(Typed::UNKNOWN),
                 }
             }
@@ -199,12 +193,12 @@ impl<'a> Analyzer<'a> {
                 let typed = arg(0)?;
                 let sql_type = typed.sql().unwrap_or_default();
                 match operand_type(&typed) {
-                    Some("DOUBLE" | "FLOAT" | "REAL") => sql("DOUBLE"),
+                    Some(TypeName::Double | TypeName::Float | TypeName::Real) => sql("DOUBLE"),
                     Some(ty)
-                        if matches!(ty, "DECIMAL" | "NUMERIC")
+                        if matches!(ty, TypeName::Decimal | TypeName::Numeric)
                             && decimal_integer_digits(sql_type) > 18 =>
                     {
-                        Ok(strip(typed, self.dialect))
+                        Ok(strip(typed))
                     }
                     Some(_) => sql("BIGINT"),
                     None => Ok(Typed::UNKNOWN),
@@ -213,8 +207,10 @@ impl<'a> Analyzer<'a> {
             Returns::Trunc(i) => {
                 let typed = arg(i)?;
                 match operand_type(&typed) {
-                    Some("DATE") => sql("TIMESTAMPTZ"),
-                    Some("TIMESTAMP" | "TIMESTAMPTZ" | "INTERVAL") => Ok(typed),
+                    Some(TypeName::Date) => sql("TIMESTAMPTZ"),
+                    Some(TypeName::Timestamp | TypeName::Timestamptz | TypeName::Interval) => {
+                        Ok(typed)
+                    }
                     _ => Ok(Typed::UNKNOWN),
                 }
             }
@@ -222,15 +218,19 @@ impl<'a> Analyzer<'a> {
                 let typed = arg(i)?;
                 match operand_type(&typed) {
                     Some(
-                        binary @ ("VARBINARY" | "BINARY" | "BYTEA" | "BLOB" | "TINYBLOB"
-                        | "MEDIUMBLOB" | "LONGBLOB"),
-                    ) => sql(binary),
-                    Some(bits @ ("BIT" | "VARBIT"))
+                        bytes @ (TypeName::Varbinary
+                        | TypeName::Binary
+                        | TypeName::Bytea
+                        | TypeName::Blob),
+                    ) => sql(bytes.text().unwrap_or_default()),
+                    Some(bits @ (TypeName::Bit | TypeName::Varbit))
                         if matches!(self.dialect, SqlDialect::Postgres(_)) =>
                     {
-                        sql(bits)
+                        sql(bits.text().unwrap_or_default())
                     }
-                    Some("BIT") if matches!(self.dialect, SqlDialect::MySql(_)) => sql("VARBINARY"),
+                    Some(TypeName::Bit) if matches!(self.dialect, SqlDialect::MySql(_)) => {
+                        sql("VARBINARY")
+                    }
                     _ => sql("TEXT"),
                 }
             }
@@ -239,12 +239,12 @@ impl<'a> Analyzer<'a> {
                 let bounds = [arg(0)?, arg(1)?];
                 let common = common_of(bounds, self.dialect);
                 match (returns, common.as_ref().and_then(operand_type)) {
-                    (_, Some("SMALLINT" | "INT")) => sql("INT"),
-                    (_, Some("BIGINT")) => sql("BIGINT"),
-                    (_, Some("DECIMAL" | "NUMERIC")) => sql("DECIMAL"),
-                    (_, Some("TIMESTAMP")) => sql("TIMESTAMP"),
-                    (Returns::Random, Some("DATE")) => sql("DATE"),
-                    (_, Some("TIMESTAMPTZ" | "DATE")) => sql("TIMESTAMPTZ"),
+                    (_, Some(TypeName::Smallint | TypeName::Int)) => sql("INT"),
+                    (_, Some(TypeName::Bigint)) => sql("BIGINT"),
+                    (_, Some(TypeName::Decimal | TypeName::Numeric)) => sql("DECIMAL"),
+                    (_, Some(TypeName::Timestamp)) => sql("TIMESTAMP"),
+                    (Returns::Random, Some(TypeName::Date)) => sql("DATE"),
+                    (_, Some(TypeName::Timestamptz | TypeName::Date)) => sql("TIMESTAMPTZ"),
                     _ => Ok(Typed::UNKNOWN),
                 }
             }
@@ -292,7 +292,7 @@ impl<'a> Analyzer<'a> {
         let mut all = Vec::new();
         if available().any(FunctionRule::reads_all) {
             for arg in args {
-                all.push(operand(rule_operand(&self.expr(arg, scope)?)));
+                all.push(rule_operand(&self.expr(arg, scope)?));
             }
         }
         let found = available().find(|rule| rule.applies(first, second, &all));
@@ -310,15 +310,11 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn sum(&self, typed: Typed, arg: Option<&Expr>, scope: &Scope) -> Inferred<Typed> {
-        let typed = strip(typed, self.dialect);
-        if typed.python.is_some() {
+        let typed = strip(typed);
+        if typed.is_known() {
             return Ok(typed);
         }
-        let numeric = Typed {
-            python: Some(Rc::from(decimal_type(self.dialect))),
-            sql: Some(Rc::from("NUMERIC")),
-            ..Typed::UNKNOWN
-        };
+        let numeric = from_sql_type("NUMERIC", self.dialect);
         let table = match arg {
             _ if scope.is_empty() => return Ok(numeric),
             Some(Expr::Identifier(_)) => scope[0].table.clone(),
@@ -355,7 +351,7 @@ pub(super) fn rule_argument(arg: Option<&Expr>, typed: &Typed) -> Option<Operand
     let Some(arg) = arg else {
         return Some(Operand::ABSENT);
     };
-    let named = operand(rule_operand(typed));
+    let named = rule_operand(typed);
     match is_untyped(arg) {
         true => Some(Operand::untyped(named)),
         false => named,
@@ -373,13 +369,6 @@ pub(super) fn is_untyped(expr: &Expr) -> bool {
         }
         _ => false,
     }
-}
-
-pub(super) fn rule_operand(typed: &Typed) -> Option<&str> {
-    typed
-        .sql()
-        .or_else(|| operand_type(typed))
-        .or_else(|| is_text(typed).then_some("TEXT"))
 }
 
 fn date_part_type(part: &str) -> &'static str {

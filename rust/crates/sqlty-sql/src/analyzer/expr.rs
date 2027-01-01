@@ -12,7 +12,10 @@ use super::branches::Branches;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, positional_args, RuleArguments};
-use super::inference::{extension_name, function_rules, FunctionRule, FunctionType, Returns};
+use super::inference::{
+    extension_name, function_rules, FunctionRule, FunctionType, Returns, TypeName,
+};
+use super::kind::Kind;
 use super::literals::{boolean_typed, number_typed};
 use super::memo::{first_column, Reporting};
 use super::names::{split_access, table_key};
@@ -21,13 +24,12 @@ use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
 use super::type_algebra::{
-    common_of, constant, operand_type, python_kind, rule_type, settled, strip, unmatched,
+    common_of, constant, operand_type, rule_text, settled, strip, unmatched,
 };
 use super::typed::Typed;
 use super::versions::added;
 use super::Inferred;
 use crate::catalog::{Extensions, Server};
-use crate::column::Column;
 use crate::signatures::signatures;
 
 pub(super) fn range_element(sql_type: &str) -> Option<&'static str> {
@@ -48,10 +50,6 @@ pub(super) fn range_kind(sql_type: &str) -> Option<&str> {
         .or_else(|| base.strip_suffix("RANGE"))
 }
 
-pub(super) fn known(python_type: &str) -> Inferred<Typed> {
-    Ok(Typed::python_only(python_type))
-}
-
 pub(super) fn from_sql_type(sql_type: &str, dialect: SqlDialect) -> Typed {
     Typed::of_sql(sql_type, dialect)
 }
@@ -60,9 +58,9 @@ impl<'a> Analyzer<'a> {
     pub(super) fn array_of(&self, elem: &str) -> Typed {
         let sql = format!("ARRAY<{elem}>");
         let typed = from_sql_type(&sql, self.dialect);
-        match self.element_typed(Some(&sql)).python {
-            Some(python) if typed.python.as_deref() == Some("list") => {
-                Typed::new(Some(format!("list[{python}]")), Some(sql))
+        match self.element_typed(Some(&sql)).python() {
+            Some(python) if typed.python().as_deref() == Some("list") => {
+                typed.shown_as(&format!("list[{python}]"))
             }
             _ => typed,
         }
@@ -73,10 +71,11 @@ impl<'a> Analyzer<'a> {
             return Typed::UNKNOWN;
         };
         match self.schema.user_type(&elem.to_lowercase()) {
-            Some(user) if user.python_type.is_some() => Typed::with_values(
-                user.python_type.clone(),
-                Some(elem.to_string()),
+            Some(user) if user.python_type.is_some() => Typed::declared(
+                user.python_type.as_deref(),
+                Some(elem),
                 user.values.clone(),
+                self.dialect,
             ),
             _ => from_sql_type(elem, self.dialect),
         }
@@ -130,7 +129,7 @@ impl<'a> Analyzer<'a> {
                 FunctionReturn::Scalar(typed)
                 | FunctionReturn::SetOf(typed)
                 | FunctionReturn::Row(typed, _),
-            ) => typed.clone().into(),
+            ) => Typed::stored(typed, self.dialect),
             _ => Typed::UNKNOWN,
         }
     }
@@ -179,11 +178,11 @@ impl<'a> Analyzer<'a> {
             } => {
                 let typed = self.expr(inner, scope)?;
                 let (kind, sql_type) = if is_binary_charset(charset) {
-                    ("bytes", "VARBINARY")
+                    (Kind::Bytes, "VARBINARY")
                 } else {
-                    ("str", "TEXT")
+                    (Kind::Text, "TEXT")
                 };
-                Ok(if python_kind(&typed) == Some(kind) {
+                Ok(if typed.kind() == Some(kind) && !typed.is_declared() {
                     typed
                 } else {
                     from_sql_type(sql_type, self.dialect)
@@ -201,14 +200,14 @@ impl<'a> Analyzer<'a> {
             } => match (crate::values::number(expr), crate::values::constant(expr)) {
                 (Some(number), _) => Ok(number_typed(&number, self.dialect)),
                 (None, Some(negative)) => Ok(Typed {
-                    sql: self.expr(inner, scope)?.sql,
+                    ty: self.expr(inner, scope)?.ty,
                     ..constant(negative)
                 }),
                 (None, None) => {
                     let typed = self.expr(inner, scope)?;
                     Ok(match self.prefix_rule_of(op, &typed) {
                         Some(rule) => self.prefixed(rule, typed),
-                        None => strip(typed, self.dialect),
+                        None => strip(typed),
                     })
                 }
             },
@@ -235,7 +234,7 @@ impl<'a> Analyzer<'a> {
             Expr::Subquery(query) => {
                 Ok(
                     first_column(&self.subquery_columns(query, scope, Reporting::Record))?
-                        .map_or(Typed::UNKNOWN, Column::typed),
+                        .map_or(Typed::UNKNOWN, |column| column.typed(self.dialect)),
                 )
             }
             _ if let Some(branches) = Branches::of_case(expr) => {
@@ -255,7 +254,9 @@ impl<'a> Analyzer<'a> {
             Some(_) if matches!(data_type, DataType::Enum(..)) => {
                 from_sql_type(&sql_type, self.dialect)
             }
-            Some(python_type) => Typed::with_values(Some(python_type), Some(sql_type), values),
+            python @ Some(_) => {
+                Typed::declared(python.as_deref(), Some(&sql_type), values, self.dialect)
+            }
             None => from_sql_type(&sql_type, self.dialect),
         };
         if !typed.is_known() && self.diag.enabled() {
@@ -282,8 +283,7 @@ impl<'a> Analyzer<'a> {
             types.push(typed);
         }
         let common = common_of(types, self.dialect);
-        let elem =
-            common.and_then(|typed| typed.sql().or_else(|| rule_type(&typed)).map(String::from));
+        let elem = common.and_then(|typed| rule_text(&typed).map(String::from));
         Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)))
     }
 
@@ -303,7 +303,7 @@ impl<'a> Analyzer<'a> {
             let continued = std::mem::replace(&mut in_run, postgres && subscript);
             typed = match access {
                 AccessExpr::Subscript(Subscript::Index { .. })
-                    if postgres && operand_type(&typed) == Some("JSONB") =>
+                    if postgres && operand_type(&typed) == Some(TypeName::Jsonb) =>
                 {
                     from_sql_type("JSONB", self.dialect)
                 }
@@ -341,9 +341,7 @@ impl<'a> Analyzer<'a> {
         while let Expr::Nested(inner) = column {
             column = inner;
         }
-        if typed.python.is_some()
-            && matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_))
-        {
+        if typed.is_known() && matches!(column, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             self.diag.rewind(mark);
         }
         Ok(typed)
@@ -373,7 +371,7 @@ impl<'a> Analyzer<'a> {
                     self.dialect,
                 ))
             }
-            _ => known("str"),
+            _ => Ok(Typed::constant(Kind::Text)),
         }
     }
 
@@ -401,8 +399,8 @@ impl<'a> Analyzer<'a> {
         {
             let columns = self.subquery_columns(query, scope, Reporting::Record);
             let elem = first_column(&columns)?
-                .map(Column::typed)
-                .and_then(|typed| typed.sql().or_else(|| rule_type(&typed)).map(String::from));
+                .map(|column| column.typed(self.dialect))
+                .and_then(|typed| rule_text(&typed).map(String::from));
             return Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)));
         }
         if let FunctionArguments::List(list) = &func.args {
@@ -464,16 +462,9 @@ impl<'a> Analyzer<'a> {
         let at = |position: usize| typed.get(position).cloned().flatten().unwrap_or_default();
         Ok(match rule.result {
             FunctionType::Sql(sql) => from_sql_type(sql, self.dialect),
-            FunctionType::Any => Typed::python_only("typing.Any"),
+            FunctionType::Any => Typed::constant(Kind::Any),
             FunctionType::Argument(position) => settled(at(position), self.dialect),
-            FunctionType::ArgumentAs(sql) => {
-                let typed = at(0);
-                Typed::with_values(
-                    typed.python().map(String::from),
-                    Some(sql.to_string()),
-                    typed.values,
-                )
-            }
+            FunctionType::ArgumentAs(sql) => at(0).with_sql(sql, self.dialect),
             FunctionType::Code => self.sum(at(0), args.first().copied(), scope)?,
             FunctionType::Returns(returns) => self.function_type_of(returns, args, typed, scope)?,
             FunctionType::Unknown
@@ -499,9 +490,9 @@ impl<'a> Analyzer<'a> {
             _ => self.expr(value, scope)?,
         };
         let typed = match (result, operand_type(&ordered)) {
-            (FunctionType::OrderedMean, Some("INTERVAL")) => ordered,
+            (FunctionType::OrderedMean, Some(TypeName::Interval)) => ordered,
             (FunctionType::OrderedMean, _) => from_sql_type("DOUBLE", self.dialect),
-            _ => strip(ordered, self.dialect),
+            _ => strip(ordered),
         };
         let several = within.is_some() && matches!(arg, Some(Expr::Array(_)));
         Ok(match (several, typed.sql()) {
@@ -520,7 +511,7 @@ impl<'a> Analyzer<'a> {
 
     fn user_call_typed(&self, func: &Function) -> Typed {
         let typed = self.user_function(&func.name, &func.args);
-        if typed.python.is_none() && self.diag.enabled() {
+        if !typed.is_known() && self.diag.enabled() {
             let name = self.builtin_name(&func.name);
             let rules = function_rules(&name);
             if self.schema.is_empty()

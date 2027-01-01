@@ -1,8 +1,6 @@
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{OnceCell, RefCell};
 use std::fmt;
 use std::rc::Rc;
-use std::sync::LazyLock;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{ArrayElemTypeDef, DataType, StructField};
@@ -10,11 +8,10 @@ use sqlparser::parser::Parser;
 use sqlty_drivers::{baseline, Language};
 
 use super::dialect::SqlDialect;
+use super::inference::{Operand, TypeName};
+use super::kind::Kind;
 
 pub(super) const ANY: &str = "typing.Any";
-pub(super) const DECIMAL: &str = "decimal.Decimal";
-const INET: &str = "ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface";
-const CIDR: &str = "ipaddress.IPv4Network | ipaddress.IPv6Network";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SqlType {
@@ -59,10 +56,6 @@ pub(crate) fn is_unmapped_builtin(dt: &DataType, dialect: SqlDialect) -> bool {
 
 pub(crate) fn canonical_type(dt: &DataType, dialect: SqlDialect) -> String {
     SqlType::of(dt, dialect).to_string()
-}
-
-pub(super) fn python_type(sql_type: &str, dialect: SqlDialect) -> Option<String> {
-    SqlType::parse(sql_type).python(dialect)
 }
 
 impl SqlType {
@@ -254,7 +247,7 @@ impl SqlType {
         let fields = |prefix: &str| {
             let inner = sql_type.strip_prefix(prefix)?.strip_suffix(')')?;
             Some(
-                split_top_level(inner)
+                split_top_level(inner, ',', SQL_LIST)
                     .into_iter()
                     .map(|field| match field.split_once(' ') {
                         Some((name, ty)) => (Some(name.to_string()), SqlType::parse(ty.trim())),
@@ -283,7 +276,7 @@ impl SqlType {
             .strip_prefix("MAP(")
             .and_then(|s| s.strip_suffix(')'))
         {
-            if let [key, value] = split_top_level(inner).as_slice() {
+            if let [key, value] = split_top_level(inner, ',', SQL_LIST).as_slice() {
                 return SqlType::Map(
                     Box::new(SqlType::parse(key)),
                     Box::new(SqlType::parse(value)),
@@ -332,7 +325,9 @@ impl SqlType {
                 Some(union(members?))
             }
             SqlType::Interval => Some("datetime.timedelta".to_string()),
-            SqlType::Scalar(name) | SqlType::Unmapped(name) => scalar_python(name, dialect),
+            SqlType::Scalar(name) | SqlType::Unmapped(name) => {
+                scalar_python(name, dialect).map(str::to_string)
+            }
         }
     }
 }
@@ -425,10 +420,10 @@ fn field_name(field: &StructField, index: usize) -> String {
         .map_or_else(|| format!("f{}", index + 1), |name| name.value.clone())
 }
 
-fn union(parts: impl IntoIterator<Item = String>) -> String {
+pub(super) fn union(parts: impl IntoIterator<Item = String>) -> String {
     let mut members: Vec<String> = Vec::new();
     for part in parts {
-        for member in top_level_members(&part) {
+        for member in split_top_level(&part, '|', PYTHON_UNION) {
             if !members.iter().any(|m| m == member) {
                 members.push(member.to_string());
             }
@@ -437,144 +432,17 @@ fn union(parts: impl IntoIterator<Item = String>) -> String {
     members.join(" | ")
 }
 
-fn top_level_members(union: &str) -> Vec<&str> {
-    let mut members = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
-    for (i, c) in union.char_indices() {
-        match c {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            '|' if depth == 0 => {
-                members.push(union[start..i].trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    members.push(union[start..].trim());
-    members
-}
+const SQL_LIST: [&str; 2] = ["(<", ")>"];
+const PYTHON_UNION: [&str; 2] = ["[", "]"];
 
-fn split_top_level(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' | '<' => depth += 1,
-            ')' | '>' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(text[start..i].trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(text[start..].trim());
-    parts
+fn split_top_level<'a>(text: &'a str, separator: char, [open, close]: [&str; 2]) -> Vec<&'a str> {
+    let mut depth = 0i32;
+    let outside = |c: char| {
+        depth += i32::from(open.contains(c)) - i32::from(close.contains(c));
+        c == separator && depth == 0
+    };
+    text.split(outside).map(str::trim).collect()
 }
-
-static SQL_TO_PYTHON_TYPE: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
-    HashMap::from([
-        ("INT", "int"),
-        ("INTEGER", "int"),
-        ("BIGINT", "int"),
-        ("SMALLINT", "int"),
-        ("TINYINT", "int"),
-        ("MEDIUMINT", "int"),
-        ("YEAR", "int"),
-        ("SIGNED", "int"),
-        ("UNSIGNED", "int"),
-        ("UTINYINT", "int"),
-        ("USMALLINT", "int"),
-        ("UMEDIUMINT", "int"),
-        ("UINT", "int"),
-        ("UBIGINT", "int"),
-        ("INT128", "int"),
-        ("UINT128", "int"),
-        ("INT256", "int"),
-        ("UINT256", "int"),
-        ("FLOAT", "float"),
-        ("DOUBLE", "float"),
-        ("REAL", "float"),
-        ("UDOUBLE", "float"),
-        ("TEXT", "str"),
-        ("VARCHAR", "str"),
-        ("CHAR", "str"),
-        ("STRING", "str"),
-        ("NAME", "str"),
-        ("ENUM", "str"),
-        ("CITEXT", "str"),
-        ("HSTORE", "dict[str, str | None]"),
-        ("LTREE", "str"),
-        ("LQUERY", "str"),
-        ("LTXTQUERY", "str"),
-        ("QUERY_INT", "str"),
-        ("VECTOR", "str"),
-        ("HALFVEC", "str"),
-        ("SPARSEVEC", "str"),
-        ("GEOMETRY", "str"),
-        ("GEOGRAPHY", "str"),
-        ("BOX2D", "str"),
-        ("BOX3D", "str"),
-        ("BPCHAR", "str"),
-        ("XML", "str"),
-        ("MONEY", "str"),
-        ("TSVECTOR", "str"),
-        ("TSQUERY", "str"),
-        ("MACADDR", "str"),
-        ("MACADDR8", "str"),
-        ("PG_NODE_TREE", "str"),
-        ("ACLITEM", "str"),
-        ("\"CHAR\"", "str"),
-        ("OID", "int"),
-        ("OID8", "str"),
-        ("XID", "str"),
-        ("XID8", "str"),
-        ("PG_LSN", "str"),
-        ("PG_SNAPSHOT", "str"),
-        ("TXID_SNAPSHOT", "str"),
-        ("CID", "str"),
-        ("CSTRING", "str"),
-        ("REGPROC", "str"),
-        ("REGPROCEDURE", "str"),
-        ("REGOPER", "str"),
-        ("REGOPERATOR", "str"),
-        ("REGCLASS", "str"),
-        ("REGTYPE", "str"),
-        ("REGCONFIG", "str"),
-        ("REGDICTIONARY", "str"),
-        ("REGNAMESPACE", "str"),
-        ("REGROLE", "str"),
-        ("REGCOLLATION", "str"),
-        ("REGDATABASE", "str"),
-        ("TID", "str"),
-        ("ANYARRAY", "str"),
-        ("INT2VECTOR", "str"),
-        ("OIDVECTOR", "str"),
-        ("SERIAL", "int"),
-        ("SMALLSERIAL", "int"),
-        ("BIGSERIAL", "int"),
-        ("INET", INET),
-        ("CIDR", CIDR),
-        ("BOOLEAN", "bool"),
-        ("BOOL", "bool"),
-        ("DATE", "datetime.date"),
-        ("TIMESTAMP", "datetime.datetime"),
-        ("TIMESTAMPTZ", "datetime.datetime"),
-        ("DATETIME", "datetime.datetime"),
-        ("TIME", "datetime.time"),
-        ("TIMETZ", "datetime.time"),
-        ("INTERVAL", "datetime.timedelta"),
-        ("JSON", ANY),
-        ("JSONB", ANY),
-        ("RECORD", "tuple[typing.Any, ...]"),
-        ("UUID", "uuid.UUID"),
-        ("BYTEA", "bytes"),
-        ("BLOB", "bytes"),
-        ("BINARY", "bytes"),
-        ("VARBINARY", "bytes"),
-    ])
-});
 
 fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
     let common = match dt {
@@ -702,107 +570,105 @@ fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
 /// Every Python type a SQL type maps to, one union member at a time (`int`,
 /// `ipaddress.IPv4Address`, ...), a generic type whole: what the row-type checks must know.
 pub fn python_types() -> std::collections::BTreeSet<&'static str> {
-    SQL_TO_PYTHON_TYPE
-        .values()
-        .flat_map(|python| {
-            if python.contains('[') {
-                vec![*python]
-            } else {
-                python.split(" | ").collect()
+    let members = |kind: Kind| match kind {
+        Kind::Hstore | Kind::Record => vec![kind.python()],
+        _ => kind.python().split(" | ").collect(),
+    };
+    Kind::ALL.into_iter().flat_map(members).collect()
+}
+
+fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<&'static str> {
+    let base = type_base(sql_type);
+    baseline(Language::Python, dialect.name(), base)
+        .or_else(|| Kind::of_name(base, dialect).map(Kind::python))
+}
+
+#[derive(Debug)]
+struct Interned {
+    text: Box<str>,
+    name: TypeName,
+    operand: Operand,
+    kind: Option<Kind>,
+    dialect: SqlDialect,
+    python: OnceCell<Option<Rc<str>>>,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Sql(Rc<Interned>);
+
+impl Sql {
+    pub(super) fn of(text: &str, dialect: SqlDialect) -> Sql {
+        type Types = FxHashMap<Box<str>, Sql>;
+        thread_local! {
+            static TYPES: RefCell<Vec<(SqlDialect, Types)>> = const { RefCell::new(Vec::new()) };
+        }
+        TYPES.with_borrow_mut(|dialects| {
+            let at = match dialects.iter().position(|(seen, _)| *seen == dialect) {
+                Some(at) => at,
+                None => {
+                    dialects.push((dialect, Types::default()));
+                    dialects.len() - 1
+                }
+            };
+            let types = &mut dialects[at].1;
+            if let Some(known) = types.get(text) {
+                return known.clone();
             }
+            if types.len() >= 4096 {
+                types.clear();
+            }
+            let sql = Sql(Rc::new(Interned::new(text, dialect)));
+            types.insert(Box::from(text), sql.clone());
+            sql
         })
-        .chain([DECIMAL, "float", "datetime.timedelta", "bytes", "str", ANY])
-        .collect()
-}
+    }
 
-pub(super) fn decimal_type(dialect: SqlDialect) -> &'static str {
-    match dialect {
-        SqlDialect::Sqlite | SqlDialect::Other("oracle") => "float",
-        _ => DECIMAL,
+    pub(super) fn text(&self) -> &str {
+        &self.0.text
+    }
+
+    pub(super) fn name(&self) -> TypeName {
+        self.0.name
+    }
+
+    pub(super) fn operand(&self) -> Operand {
+        self.0.operand
+    }
+
+    pub(super) fn kind(&self) -> Option<Kind> {
+        self.0.kind
+    }
+
+    pub(super) fn python(&self) -> Option<&Rc<str>> {
+        let Interned { text, dialect, .. } = &*self.0;
+        let python = || SqlType::parse(text).python(*dialect).map(Rc::from);
+        self.0.python.get_or_init(python).as_ref()
     }
 }
 
-const POSTGRES_EXTENSION_TYPES: [&str; 12] = [
-    "HSTORE",
-    "LTREE",
-    "LQUERY",
-    "LTXTQUERY",
-    "QUERY_INT",
-    "VECTOR",
-    "HALFVEC",
-    "SPARSEVEC",
-    "GEOMETRY",
-    "GEOGRAPHY",
-    "BOX2D",
-    "BOX3D",
-];
-
-fn scalar_python(sql_type: &str, dialect: SqlDialect) -> Option<String> {
-    let base = sql_type.split(['(', '<']).next().unwrap_or_default().trim();
-    if let Some(python) = baseline(Language::Python, dialect.name(), base) {
-        return Some(python.to_string());
+impl PartialEq for Sql {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0) || self.text() == other.text()
     }
-    match base {
-        "DECIMAL" | "UDECIMAL" | "BIGDECIMAL" | "DECFLOAT" => {
-            Some(decimal_type(dialect).to_string())
+}
+
+impl Eq for Sql {}
+
+impl Interned {
+    fn new(text: &str, dialect: SqlDialect) -> Self {
+        Interned {
+            text: Box::from(text),
+            name: TypeName::of(text),
+            operand: Operand::of(text),
+            kind: match SqlType::parse(text) {
+                SqlType::Scalar(name) => Kind::of_name(type_base(&name), dialect),
+                SqlType::Interval => Some(Kind::Interval),
+                _ => None,
+            },
+            dialect,
+            python: OnceCell::new(),
         }
-        "UUID" | "INET4" | "INET6" if dialect == SqlDialect::MARIADB => Some("str".to_string()),
-        "VECTOR" if dialect == SqlDialect::MARIADB => Some("bytes".to_string()),
-        "BIT" | "VARBIT" => Some("str".to_string()),
-        _ => SQL_TO_PYTHON_TYPE
-            .get(base)
-            .filter(|_| {
-                matches!(dialect, SqlDialect::Postgres(_))
-                    || !POSTGRES_EXTENSION_TYPES.contains(&base)
-            })
-            .map(ToString::to_string)
-            .or_else(|| (dialect == SqlDialect::Sqlite).then(|| sqlite_affinity(base))?),
     }
-}
-
-fn sqlite_affinity(name: &str) -> Option<String> {
-    const AFFINITIES: [(&[&str], &str); 4] = [
-        (&["INT"], "int"),
-        (&["CHAR", "CLOB", "TEXT"], "str"),
-        (&["BLOB"], "bytes"),
-        (&["REAL", "FLOA", "DOUB"], "float"),
-    ];
-    let name = name.to_ascii_uppercase();
-    if name.is_empty() || name == "ANY" {
-        return None;
-    }
-    let affinity = AFFINITIES
-        .iter()
-        .find(|(parts, _)| parts.iter().any(|part| name.contains(part)))
-        .map_or_else(|| decimal_type(SqlDialect::Sqlite), |(_, python)| python);
-    Some(affinity.to_string())
-}
-
-pub(crate) fn mapped(sql: &str, dialect: SqlDialect) -> (Option<Rc<str>>, Rc<str>) {
-    type Mapped = FxHashMap<Rc<str>, Option<Rc<str>>>;
-    thread_local! {
-        static MAPPED: RefCell<Vec<(SqlDialect, Mapped)>> = const { RefCell::new(Vec::new()) };
-    }
-    MAPPED.with_borrow_mut(|mapped| {
-        let at = match mapped.iter().position(|(seen, _)| *seen == dialect) {
-            Some(at) => at,
-            None => {
-                mapped.push((dialect, Mapped::default()));
-                mapped.len() - 1
-            }
-        };
-        let types = &mut mapped[at].1;
-        if let Some((sql, python)) = types.get_key_value(sql) {
-            return (python.clone(), Rc::clone(sql));
-        }
-        if types.len() >= 4096 {
-            types.clear();
-        }
-        let python: Option<Rc<str>> = python_type(sql, dialect).map(Rc::from);
-        let sql: Rc<str> = Rc::from(sql);
-        types.insert(Rc::clone(&sql), python.clone());
-        (python, sql)
-    })
 }
 
 pub(crate) fn typed(
@@ -810,13 +676,12 @@ pub(crate) fn typed(
     python_type: Option<String>,
     dialect: SqlDialect,
 ) -> (Option<String>, Option<String>) {
-    match python_type {
-        Some(python_type) => (Some(python_type), Some(sql_type)),
-        None => {
-            let (python, sql) = mapped(&sql_type, dialect);
-            (python.map(|ty| ty.to_string()), Some(sql.to_string()))
-        }
-    }
+    let mapped = || {
+        Sql::of(&sql_type, dialect)
+            .python()
+            .map(ToString::to_string)
+    };
+    (python_type.or_else(mapped), Some(sql_type))
 }
 
 pub(super) fn array_element(sql_type: &str) -> Option<&str> {

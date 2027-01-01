@@ -1,6 +1,6 @@
 # Typed SQL core
 
-> **Status:** spec approved 2026-12-27; stages 1 and 2 are done.
+> **Status:** spec approved 2026-12-27; stages 1 to 3 are done.
 
 Requirements: `r[sql.types.core]`, `r[sql.types.integer-literals]`, `r[sql.types.untyped-null]`,
 `r[sql.types.server-agreement]`, `r[sql.nullability.unknown]`. It carries out stage 2 of the
@@ -38,7 +38,8 @@ Each is one pull request, green alone.
 
 Nullability has its own rules: `r[sql.nullability.origin]` and `r[sql.nullability.relations]`.
 
-Stages 1 and 2 change results; 3 and 4 change none, and their pull requests show identical output
+Stages 1 and 2 change results; 3 and 4 change none but for a column whose host type an override sets
+(`r[sql.types.core]`), and their pull requests show identical output
 under `make bench-ab`.
 
 ## Hosts

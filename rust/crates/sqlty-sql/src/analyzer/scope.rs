@@ -23,7 +23,10 @@ impl<'a> Analyzer<'a> {
                     .map(|col| col.column(self.dialect, Nulls::declared(col.not_null)))
                     .collect(),
                 FunctionReturn::Scalar(typed) | FunctionReturn::SetOf(typed) => {
-                    vec![column(object_name(name), typed.clone().into())]
+                    vec![column(
+                        object_name(name),
+                        Typed::stored(typed, self.dialect),
+                    )]
                 }
             },
         )

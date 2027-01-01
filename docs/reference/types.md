@@ -7,7 +7,7 @@ description: Which Python type each SQL type maps to in SQLTy for PostgreSQL, My
 Each SQL type maps to the Python type the dialect's usual driver returns for it.
 The tables below are tests: each query is analyzed when the docs are tested, so
 they cannot drift from the engine. The mapping itself lives in
-`rust/crates/sqlty-sql/src/analyzer/sql_type.rs`.
+`rust/crates/sqlty-sql/src/analyzer/kind.rs`.
 
 | Dialect | Reference driver | Checked by |
 |---------|------------------|------------|

@@ -60,3 +60,19 @@ SELECT payload, tags FROM events
 -- columns: payload: dict[str, str | int] | None (STRUCT(kind VARCHAR, n INT))
 -- columns: tags: dict[str, str] | None (MAP(VARCHAR, VARCHAR))
 ```
+
+## Field names
+
+A quoted field name may hold any character.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (s STRUCT("lo[" INT, hi INT) NOT NULL, u UNION("x]" INT, y TEXT) NOT NULL);
+```
+
+```sql
+SELECT s, u FROM t
+-- columns: s: dict[str, int] (STRUCT(lo[ INT, hi INT))
+-- columns: u: int | str (UNION(x] INT, y TEXT))
+```
