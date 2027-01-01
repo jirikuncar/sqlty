@@ -66,6 +66,7 @@ fn an_array_gives_its_elements() {
         Some("ARRAY<VARCHAR(9)>")
     );
     assert_eq!(array.innermost().name(), "VARCHAR");
+    assert_eq!(array.name(), "ARRAY<ARRAY<VARCHAR(9)>>");
     assert_eq!(ColumnType::new("INT").innermost().text(), "INT");
 }
 
@@ -91,4 +92,14 @@ fn a_constant_has_the_type_of_its_value() {
         ];
         assert_eq!(types, expected, "{dialect}");
     }
+}
+
+#[test]
+fn a_parameter_has_the_type_of_its_use() {
+    let sql = "SELECT 1 WHERE $1 = 3000000000 AND $2 IS NULL";
+    let params = analyzer::analyze_params(sql, "postgres", None).unwrap();
+    let types: Vec<_> = { params.iter() }
+        .map(|param| param.sql().map(ColumnType::text))
+        .collect();
+    assert_eq!(types, [Some("BIGINT"), None]);
 }
