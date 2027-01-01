@@ -17,7 +17,7 @@ use super::dialect::SqlDialect;
 use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
 use super::names::table_key;
-use super::sources::{relations, Named, Scope, Source, Table};
+use super::sources::{relations, Meant, Named, Scope, Source, Table};
 use super::suggest;
 use super::typed::Typed;
 use super::Candidate;
@@ -765,17 +765,14 @@ impl<'a> Analyzer<'a> {
                 if matches!(qualifier.as_str(), "old" | "new" | "excluded") {
                     return self.diag.explain_silently();
                 }
-                let mut message =
-                    format!("`{qualifier}` is not a table or alias in the FROM clause");
-                if let Some(meant) = self.meant_source(qualifier, &all) {
-                    let _ = write!(message, "; did you mean `{meant}`?");
-                }
-                return self.diag.record_about(
-                    Rule::UnknownTable,
-                    message,
-                    Some(qualifier),
-                    Some(&column.value),
-                );
+                let message = format!("`{qualifier}` is not a table or alias in the FROM clause");
+                let unknown = NameDiagnostic {
+                    table: Some(qualifier.clone()),
+                    column: Some(column.value.clone()),
+                    ..NameDiagnostic::new(Rule::UnknownTable, message)
+                };
+                let meant = self.meant_source(qualifier, &all);
+                return self.diag.push_suggesting(unknown, meant);
             }
         }
         let tables = || self.listed_tables(&candidates);
@@ -786,8 +783,10 @@ impl<'a> Analyzer<'a> {
         let Some(tables) = tables else {
             return self.diag.explain_silently();
         };
-        let suggestion = self.suggestion(column, &candidates);
-        let mut message = match (&qualifier, tables.is_empty()) {
+        let named = (qualifier.clone(), column.to_string());
+        let suggest = || self.suggestion(column, &candidates);
+        let suggestion = scope.meant(&self.outer, named, suggest);
+        let message = match (&qualifier, tables.is_empty()) {
             (Some(qualifier), _) => {
                 format!("column `{}` does not exist in `{qualifier}`", column.value)
             }
@@ -797,25 +796,25 @@ impl<'a> Analyzer<'a> {
             ),
             (None, false) => format!("column `{}` does not exist in {}", column.value, tables),
         };
-        let replacement = suggestion.map(|(name, spelling)| {
-            let shown = spelling.as_deref().unwrap_or(&name);
-            let _ = write!(message, "; did you mean `{shown}`?");
-            spelling.map(|spelling| {
-                let mut spelled: Vec<String> = qualifiers.iter().map(Ident::to_string).collect();
-                spelled.push(spelling);
-                spelled.join(".")
-            })
+        let (name, spelling) = suggestion.unzip();
+        let spelling = spelling.flatten();
+        let meant = spelling.clone().or(name);
+        let replacement = spelling.map(|spelling| {
+            let mut spelled: Vec<String> = qualifiers.iter().map(Ident::to_string).collect();
+            spelled.push(spelling);
+            spelled.join(".")
         });
         let table = match candidates.as_slice() {
             [source] => source.table.named(),
             _ => None,
         };
-        self.diag.push(NameDiagnostic {
-            replacement: replacement.flatten(),
+        let unknown = NameDiagnostic {
+            replacement,
             table: table.map(str::to_string),
             column: Some(column.value.clone()),
             ..NameDiagnostic::new(Rule::UnknownColumn, message)
-        });
+        };
+        self.diag.push_suggesting(unknown, meant.as_deref());
     }
 
     fn listed_tables(&self, candidates: &[&&Source]) -> Option<String> {
@@ -884,11 +883,7 @@ impl<'a> Analyzer<'a> {
         suggest::closest(name, &names).map(str::to_string)
     }
 
-    fn suggestion(
-        &self,
-        column: &Ident,
-        candidates: &[&&Source],
-    ) -> Option<(String, Option<String>)> {
+    fn suggestion(&self, column: &Ident, candidates: &[&&Source]) -> Option<Meant> {
         if !self.diag.compares(candidates.len()) {
             return None;
         }

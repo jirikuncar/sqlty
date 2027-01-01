@@ -1310,6 +1310,31 @@ fn a_query_compares_a_bounded_number_of_names_for_suggestions() {
 }
 
 #[test]
+fn a_name_used_past_the_suggestion_budget_is_reported_once() {
+    let columns: Vec<String> = (0..1024).map(|i| format!("c{i} INT")).collect();
+    let columns = columns.join(", ");
+    let schema = format!("CREATE TABLE t (total INT); CREATE TABLE u ({columns});");
+    let (schema, _) = analyzer::load_schema_with_skipped(&schema, "postgres");
+    for (selects, name, uses, joined) in [
+        (1, "totl", 200, 1),
+        (1, "totl", 2, 40),
+        (80, "totl", 1, 1),
+        (1, "summry.total", 200, 400),
+    ] {
+        let joined: String = (0..joined).map(|i| format!(", u j{i}")).collect();
+        let uses = vec![format!("{name} = 1"); uses].join(" OR ");
+        let select = format!("SELECT 1 AS one FROM t summary{joined} WHERE {uses}");
+        let sql = vec![select; selects].join(" UNION ALL ");
+        let found = analyzer::analyze_with_diagnostics(&sql, "postgres", Some(&schema)).1;
+        let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
+        assert!(
+            matches!(messages.as_slice(), [only] if only.contains("did you mean")),
+            "{messages:?}"
+        );
+    }
+}
+
+#[test]
 fn a_sequence_is_unknown_only_to_a_schema() {
     let sql = "SELECT NEXT VALUE FOR lost";
     let (_, found) = analyzer::analyze_with_diagnostics(sql, "mariadb", None);

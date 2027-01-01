@@ -4,6 +4,7 @@
 //! every untyped column has a reason; those of subqueries and CTEs join their query's.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::hash::BuildHasher as _;
 use std::ops::Range;
 use std::rc::Rc;
@@ -95,6 +96,7 @@ struct Inner {
     at: Vec<Span>,
     explained: usize,
     compared: usize,
+    suggested: FxHashMap<String, u64>,
     probing: bool,
     probe: Option<Vec<crate::editor::Candidate>>,
     names: Option<Vec<(Span, crate::editor::Highlight)>>,
@@ -182,6 +184,24 @@ impl Diagnostics {
         let mut inner = self.0.borrow_mut();
         inner.compared = inner.compared.saturating_add(names);
         inner.compared <= MAX_COMPARED
+    }
+
+    pub(crate) fn push_suggesting(&self, mut item: NameDiagnostic, meant: Option<&str>) {
+        if let Some(meant) = meant {
+            let plain = item.message.clone();
+            let _ = write!(item.message, "; did you mean `{meant}`?");
+            self.0.borrow_mut().suggested.insert(plain, item.key());
+        } else if self.already_suggested(&item.message) {
+            return self.explain_silently();
+        }
+        self.push(item);
+    }
+
+    fn already_suggested(&self, plain: &str) -> bool {
+        let inner = self.0.borrow();
+        let suggested = inner.suggested.get(plain);
+        inner.compared > MAX_COMPARED
+            && suggested.is_some_and(|key| inner.recorded.contains_key(key))
     }
 
     pub(crate) fn names_wanted(&self) -> bool {
