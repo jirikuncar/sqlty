@@ -873,11 +873,11 @@ impl Catalog {
     }
 
     pub(crate) fn identifies_a_row(&self, name: &str, column: &str) -> bool {
-        let Some((table, column)) = self.chain_end(name, column) else {
-            return false;
-        };
-        let keys = self.unique_keys(table).unwrap_or_default();
-        keys.iter().any(|key| *key == [column])
+        let end = self.chain_end(name, column);
+        end.is_some_and(|(table, column)| {
+            let keys = self.unique_keys(table).unwrap_or_default();
+            keys.iter().any(|key| *key == [column])
+        })
     }
 
     fn chain_end<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {
