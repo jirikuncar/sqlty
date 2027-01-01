@@ -15,7 +15,7 @@ use super::hashing::ExprKey;
 use super::inference::FunctionNullability;
 use super::json::is_null_literal;
 use super::nullability::rows_pass_where;
-use super::registry::{lookup, Behavior};
+use super::registry::{behavior, Behavior};
 use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
@@ -605,7 +605,7 @@ impl<'a> Analyzer<'a> {
                 rule.nullability,
                 FunctionNullability::Strict | FunctionNullability::Aggregate
             )
-        ) && lookup(name).is_none_or(|info| info.behavior != Behavior::AlwaysValued)
+        ) && behavior(name, self.dialect) != Behavior::AlwaysValued
     }
 
     #[recursive::recursive]
@@ -693,7 +693,7 @@ impl<'a> Analyzer<'a> {
             Expr::Function(func) => {
                 learned.exprs.insert(ExprKey::of(expr));
                 let args = positional_args(&func.args);
-                let of_rows = self.per_group && is_aggregate_call(expr);
+                let of_rows = self.per_group && is_aggregate_call(expr, self.dialect);
                 if func.over.is_none()
                     && !of_rows
                     && self.is_strict_call(&function_name(func), &args, scope)

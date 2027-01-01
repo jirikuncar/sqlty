@@ -283,8 +283,16 @@ impl FunctionRule {
         !self.dialects.is_empty() && self.dialects.iter().all(flavor)
     }
 
+    fn covers(&self, dialect: SqlDialect) -> bool {
+        self.dialects.is_empty() || self.dialects.contains(&dialect)
+    }
+
+    pub(crate) fn aggregates(&self, dialect: SqlDialect) -> bool {
+        self.nullability == FunctionNullability::Aggregate && self.covers(dialect)
+    }
+
     pub(crate) fn available(&self, dialect: SqlDialect, server: Server) -> bool {
-        (self.dialects.is_empty() || self.dialects.contains(&dialect))
+        self.covers(dialect)
             && server.extensions.admit(self.extension)
             && self.references.hold(dialect, server.oldest)
     }

@@ -212,7 +212,7 @@ impl Analyzer<'_> {
             || !matches!(&select.group_by, GroupByExpr::Expressions(keys, _) if keys.is_empty())
             || select.projection.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                    if has_aggregate(expr))
+                    if has_aggregate(expr, self.dialect))
             });
         let mut passed = Vec::new();
         for item in &select.projection {

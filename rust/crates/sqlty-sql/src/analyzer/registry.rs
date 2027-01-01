@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
+use super::dialect::SqlDialect;
+use super::inference::function_rules;
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum Behavior {
     #[default]
@@ -12,19 +15,26 @@ pub(super) enum Behavior {
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct FunctionInfo {
-    pub(super) behavior: Behavior,
+    behavior: Behavior,
     pub(super) same_type: bool,
     pub(super) signature: Option<&'static [&'static str]>,
 }
 
-impl FunctionInfo {
-    pub(super) fn is_aggregate(&self) -> bool {
-        self.behavior != Behavior::Scalar
-    }
-}
-
 pub(super) fn lookup(name: &str) -> Option<&'static FunctionInfo> {
     REGISTRY.get(name)
+}
+
+pub(super) fn behavior(name: &str, dialect: SqlDialect) -> Behavior {
+    let listed = lookup(name).map_or(Behavior::Scalar, |info| info.behavior);
+    let ruled = || {
+        function_rules(name)
+            .iter()
+            .any(|rule| rule.aggregates(dialect))
+    };
+    match listed {
+        Behavior::Scalar if ruled() => Behavior::Aggregate,
+        _ => listed,
+    }
 }
 
 static REGISTRY: LazyLock<HashMap<&'static str, FunctionInfo>> = LazyLock::new(|| {
@@ -144,6 +154,9 @@ const NULL_ON_FEW_ROWS: &[&str] = &[
     "REGR_SYY",
     "MEDIAN",
     "PERCENTILE",
+    "KURTOSIS",
+    "KURTOSIS_POP",
+    "SKEWNESS",
 ];
 
 const ALWAYS_VALUED_AGGREGATES: &[&str] = &[

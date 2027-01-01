@@ -115,7 +115,7 @@ impl Analyzer<'_> {
             .collect();
         if keys.is_empty()
             && select.having.is_none()
-            && !items.iter().any(|expr| has_aggregate(expr))
+            && !items.iter().any(|expr| has_aggregate(expr, self.dialect))
         {
             return None;
         }
@@ -299,7 +299,7 @@ impl Visitor for Ungrouped<'_, '_> {
         if !self.skipping.is_empty() || self.queries > 0 {
             return ControlFlow::Continue(());
         }
-        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr))
+        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr, self.analyzer.dialect))
             || (!self.grouped.expressions.is_empty()
                 && self
                     .grouped
@@ -349,8 +349,8 @@ impl Visitor for Ungrouped<'_, '_> {
     }
 }
 
-pub(super) fn has_aggregate(expr: &Expr) -> bool {
-    any_call(expr, |call, _| is_aggregate_call(call))
+pub(super) fn has_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
+    any_call(expr, |call, _| is_aggregate_call(call, dialect))
 }
 
 pub(super) fn grouping_keys(keys: &[Expr]) -> Vec<&Expr> {

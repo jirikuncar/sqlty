@@ -166,7 +166,7 @@ impl<'a> Analyzer<'a> {
     fn aggregates_own_rows(&self, select: &Select) -> bool {
         aggregates(select, self.dialect)
             && any_call(&select.projection, |call, _| {
-                is_aggregate_call(call) && !self.reads_only_outer(call, select)
+                is_aggregate_call(call, self.dialect) && !self.reads_only_outer(call, select)
             })
     }
 
@@ -449,7 +449,7 @@ impl<'a> Analyzer<'a> {
                     .as_ref()
                     .is_some_and(|top| top.to_string().trim() == "TOP 1")
                     || self.set_returning_items(&select.projection) == 0
-                        && (select.from.is_empty() || aggregates_all(select))
+                        && (select.from.is_empty() || aggregates_all(select, self.dialect))
             }
             SetExpr::Values(values) => values.rows.len() == 1,
             _ => false,
@@ -548,10 +548,10 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(Rows::Unknown);
         }
-        let aggregating = select.having.as_ref().is_some_and(has_aggregate)
+        let aggregating = select.having.as_ref().is_some_and(|having| has_aggregate(having, self.dialect))
             || select.projection.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                    if has_aggregate(expr))
+                    if has_aggregate(expr, self.dialect))
             });
         if group_by.is_empty() && aggregating {
             return Ok(match select.having {
@@ -802,11 +802,11 @@ fn groups_everything(group_by: &GroupByExpr) -> bool {
             && keys.iter().all(|key| matches!(key, Expr::Tuple(items) if items.is_empty())))
 }
 
-fn aggregates_all(select: &Select) -> bool {
+fn aggregates_all(select: &Select, dialect: SqlDialect) -> bool {
     select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
         && select.projection.iter().any(|item| {
             matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                if has_aggregate(expr))
+                if has_aggregate(expr, dialect))
         })
 }
 

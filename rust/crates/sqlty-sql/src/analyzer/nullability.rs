@@ -25,7 +25,7 @@ use super::memo::{first_column, Reporting};
 use super::merged_star::MAX_JOINED;
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
-use super::registry::{lookup, Behavior};
+use super::registry::{behavior, Behavior};
 use super::resolve::{ColumnRef, Resolved};
 use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
@@ -377,7 +377,7 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
                 && !scalar_min_max
                 && !mysql_any_value
                 && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-                    || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate)))
+                    || behavior(&name, dialect) != Behavior::Scalar))
                 || args.into_iter().any(within)
         }
         Expr::Nested(inner)
@@ -1287,7 +1287,6 @@ impl<'a> Analyzer<'a> {
         facts: &Facts,
     ) -> Nulls {
         let name = function_name(func);
-        let info = lookup(&name);
         let args = positional_args(&func.args);
         let all_positional = arg_list(&func.args).len() == args.len();
         let of = |inner: &Expr| self.nullability(inner, scope, facts);
@@ -1368,7 +1367,7 @@ impl<'a> Analyzer<'a> {
                 .first()
                 .map_or(Nulls::UNKNOWN, |arg| self.nullability(arg, scope, &rows));
         }
-        let behavior = info.map_or(Behavior::Scalar, |info| info.behavior);
+        let behavior = behavior(&name, self.dialect);
         if behavior != Behavior::Scalar {
             let rows = match func.over {
                 Some(_) => facts.clone(),

@@ -262,3 +262,50 @@ CREATE TABLE t (epoch DOUBLE NOT NULL, maybe DOUBLE, at TIMESTAMPTZ NOT NULL);
 SELECT to_timestamp(epoch) AS a, to_timestamp(maybe) AS b, generate_series(at, at, INTERVAL 1 DAY) AS c FROM t
 -- inferred: tuple[datetime.datetime, datetime.datetime | None, list[datetime.datetime]]
 ```
+
+## DuckDB aggregates are NULL over no rows
+
+Every aggregate a rule names is one, whatever its name means in another dialect. `kurtosis`
+and `skewness` are also NULL over too few rows.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (k INTEGER NOT NULL, x DOUBLE NOT NULL, b BOOLEAN NOT NULL);
+```
+
+```sql
+SELECT mean(x) AS m, product(x) AS p, first(CAST(k AS DECIMAL)) AS f, count_if(b) AS c, sem(x) AS s FROM t
+-- columns: m: float | None (DOUBLE)
+-- columns: p: float | None (DOUBLE)
+-- columns: f: decimal.Decimal | None (DECIMAL)
+-- columns: c: int | None (INT128)
+-- columns: s: float | None (DOUBLE)
+
+SELECT k, mean(x) AS m, kurtosis(x) AS w, skewness(x) AS s FROM t GROUP BY k
+-- columns: k: int (INT)
+-- columns: m: float (DOUBLE)
+-- columns: w: float | None (DOUBLE)
+-- columns: s: float | None (DOUBLE)
+```
+
+## A name another dialect aggregates is a plain function
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (k INTEGER NOT NULL);
+CREATE FUNCTION product(x INTEGER) RETURNS INTEGER STRICT LANGUAGE sql AS 'SELECT x';
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int, int]]("--sql\nSELECT k, product(k) FROM t")
+```
