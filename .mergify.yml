@@ -10,9 +10,12 @@ queue_rules:
           - and:
               - "#approved-reviews-by >= 1"
               - "#changes-requested-reviews-by = 0"
+    # Merge conditions that differ from the queue's make Mergify test every pull request in a
+    # mergify/merge-queue/ one, also one that is up to date: tests.yml runs every job there
+    # (the queue lane), and only the ready pull request's own jobs before.
+    merge_conditions:
+      - check-success = CI
     merge_method: squash
-    # Batches test in a mergify/merge-queue/ pull request, never in place: tests.yml runs
-    # every job there (the queue lane), and only the ready pull request's own jobs before.
     batch_size: 3
 priority_rules:
   - name: hotfix
