@@ -50,10 +50,12 @@ A foreign key column may be compared with:
 - the same column of another row, as in a self-join,
 - a column holding the same keys: one referencing the same column, or reaching it
   through a chain of foreign keys,
-- a column of the same name that is no key, as in a log or audit table.
+- a column of the same name that is no key by itself, as in a log or audit table, or the
+  tenant column of a composite key.
 
 The columns of a composite foreign key are compared with their referenced columns
-of one row, all of them. A key column and its referenced column equal to the same
+of one row, all of them. Once one row holds the whole key, other rows of that table may be
+compared with part of it. A key column and its referenced column equal to the same
 constant or parameter, as a tenant id often is, count as compared:
 
 ```python
@@ -93,7 +95,7 @@ and every column of a composite key: `ON w.region = s.region AND w.code = s.code
 ## Configuration
 
 Needs a [schema](../../guide/schema-inference.md) with foreign keys. Every
-declared key counts, `NOT VALID` and `NOT ENFORCED` ones included; MySQL tables of
+declared key counts, `DEFERRABLE`, `NOT VALID` and `NOT ENFORCED` ones included; MySQL tables of
 an engine other than InnoDB have none. A key whose referenced table or column was
 renamed by `ALTER TABLE` is not judged. Columns of views, CTEs and derived tables
 are not judged. [`entity-mismatch`](entity-mismatch.md) also compares primary keys with each

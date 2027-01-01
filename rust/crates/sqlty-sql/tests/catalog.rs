@@ -577,9 +577,10 @@ fn entities_follow_foreign_keys_to_a_key() {
         found("SELECT 1 FROM a, x WHERE a.note = x.id").is_empty(),
         "a column outside a key holds no entity"
     );
-    assert!(
-        found("SELECT 1 FROM x, a WHERE x.y_id = a.id").is_empty(),
-        "a cycle has no root"
+    assert!(found("SELECT 1 FROM x, y WHERE x.y_id = y.x_id").is_empty());
+    assert_eq!(
+        found("SELECT 1 FROM y, a WHERE y.x_id = a.id"),
+        ["y.x_id holds x keys, a.id holds a keys"]
     );
 }
 
