@@ -276,25 +276,26 @@ An inference rule MUST state its syntax and types in one or more signatures,
 a placeholder in that place gets, and the type of the result. Operators, function calls and
 SQL's own syntax (`AT TIME ZONE`, `TRIM`, `LIKE`, `BETWEEN`, `CASE`) MUST use this one form.
 A result that is not one SQL type (the element of an array, the common type of the branches)
-MUST name one of a closed list of computed results.
-Status: planned ([rule grammar](../plans/2026-12-31-rule-grammar.md))
+MUST name one of a closed list of computed results. The columns a function returns in `FROM`
+MUST be declared in the same form, `-> SETOF ROW(name type, ...)`.
+Verified by: rust/crates/sqlty-sql/tests/inference_compiler.rs, tests/mdtest/type_inference/rule_coverage.md, tests/mdtest/postgres/set_returning_functions.md
 
 r[sql.types.rule-agreement]
 The type of an expression, its nullability, the types of the placeholders in it and the rule
 `--explain` names MUST come from the same rule. Two spellings the server treats as one
 function (`timezone(zone, x)` and `x AT TIME ZONE zone`, `btrim(x)` and `trim(x)`) MUST give
 the same type, nullability and parameter types.
-Status: planned ([rule grammar](../plans/2026-12-31-rule-grammar.md))
+Verified by: tests/mdtest/type_inference/syntax.md, tests/mdtest/nullability/branches.md, tests/mdtest/type_inference/common_types.md
 
 r[sql.types.rule-automata]
 The build MUST compile the signatures of an operator into one deterministic table per dialect,
 from the types of the operands that choose the rule, at most two, to that rule. A function or a
 form of SQL's syntax finds the few rules of its name by binary search. Choosing a rule MUST NOT
-allocate or grow with the number of rules, except those a
-server version or extension limits. The build MUST fail when two signatures give one
+allocate or grow with the number of rules, except those a server version or extension limits.
+The build MUST fail when two signatures give one
 combination of operand types different results and neither is a special case of the other.
 Typing an operand for a parameter MUST keep the cost of a chain or nest of nodes linear.
-Status: planned ([rule grammar](../plans/2026-12-31-rule-grammar.md))
+Verified by: rust/crates/sqlty-sql/tests/inference_compiler.rs, rust/crates/sqlty-sql/src/analyzer/inference.rs::rule_dispatch_does_not_allocate, rust/crates/sqlty-sql/tests/scaling.rs
 
 r[sql.types.rule-versions]
 Every inference rule MUST state, for each database it cites in `reference`, the server
