@@ -37,7 +37,7 @@ SELECT * FROM n
 SELECT * FROM app."W"
 -- inferred: tuple[int]
 
--- error: [unknown-table] "table `v` does not exist in the schema"
+-- error: [unknown-table] "table `v` is not defined in the schema"
 SELECT id FROM v
 ```
 

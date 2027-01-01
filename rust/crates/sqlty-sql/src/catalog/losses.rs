@@ -91,6 +91,18 @@ impl Loader {
         self.losses.queries.insert(key.to_string(), query);
     }
 
+    pub(super) fn move_view(&mut self, from: &str, to: &str) {
+        let Some(query) = self.losses.queries.remove(from) else {
+            self.losses.queries.remove(to);
+            return;
+        };
+        for source in &query.sources {
+            let readers = self.losses.readers.entry(source.clone()).or_default();
+            readers.push(to.to_string());
+        }
+        self.losses.queries.insert(to.to_string(), query);
+    }
+
     pub(super) fn outdate_readers(&mut self, source: &str) {
         if self.losses.lost.remove(source) {
             let direct = self.readers_of(source);
@@ -118,8 +130,10 @@ impl Loader {
         let mut views = BTreeSet::new();
         while let Some(source) = found.pop_first() {
             for view in self.readers_of(&source) {
-                if views.insert(view.clone()) {
-                    found.insert(view.1);
+                let mut name = views.insert(view.clone()).then_some(view.1);
+                while let Some(lost) = name.filter(|name| !found.contains(name)) {
+                    name = self.losses.moved.get(&lost).cloned();
+                    found.insert(lost);
                 }
             }
         }

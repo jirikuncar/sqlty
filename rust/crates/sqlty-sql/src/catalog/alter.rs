@@ -32,8 +32,12 @@ impl Loader {
             }
         }
         let Some((key, root)) = self.table_of(&name, path) else {
-            if self.lookup(&self.relations, &name, path).is_none() {
+            let Some(key) = self.lookup(&self.relations, &name, path) else {
                 return alter.if_exists;
+            };
+            if let [AlterTableOperation::RenameTable { table_name }] = alter.operations.as_slice() {
+                self.rename_relation(&key, renamed(table_name), path);
+                return true;
             }
             let reshapes = alter.operations.iter().any(|op| {
                 matches!(
@@ -146,14 +150,7 @@ impl Loader {
         }
         self.forget_view_values(values.as_ref());
         if let Some(new_name) = rename {
-            let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
-            let new_key = match parts(&new_name, self.dialect).as_slice() {
-                [only] => format!("{schema}.{only}"),
-                _ => self.new_key(&new_name, path),
-            };
-            self.move_relation(&key, new_key.clone());
-            self.refresh_relation(key.clone());
-            self.refresh_relation(new_key.clone());
+            let new_key = self.rename_relation(&key, &new_name, path);
             if self.inherited.contains(&key) {
                 self.inherited.insert(new_key.clone());
                 for rel in self.relations.values_mut() {
@@ -170,6 +167,18 @@ impl Loader {
             }
         }
         true
+    }
+
+    fn rename_relation(&mut self, key: &str, name: &ObjectName, path: &[String]) -> String {
+        let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
+        let new_key = match parts(name, self.dialect).as_slice() {
+            [only] => format!("{schema}.{only}"),
+            _ => self.new_key(name, path),
+        };
+        self.move_relation(key, &new_key);
+        self.refresh_relation(key.to_string());
+        self.refresh_relation(new_key.clone());
+        new_key
     }
 
     pub(super) fn add_not_null(
@@ -465,6 +474,11 @@ fn alter_field(
     }
 }
 
+fn renamed(name: &RenameTableNameKind) -> &ObjectName {
+    let (RenameTableNameKind::As(name) | RenameTableNameKind::To(name)) = name;
+    name
+}
+
 pub(super) fn alter_op(
     table: &mut RawTable,
     key: &str,
@@ -623,8 +637,7 @@ pub(super) fn alter_op(
         },
         AlterTableOperation::RenameTable { table_name } => {
             if strict {
-                let (RenameTableNameKind::As(name) | RenameTableNameKind::To(name)) = table_name;
-                *rename = Some(name.clone());
+                *rename = Some(renamed(table_name).clone());
             }
         }
         AlterTableOperation::AlterColumn { column_name, op } => {
