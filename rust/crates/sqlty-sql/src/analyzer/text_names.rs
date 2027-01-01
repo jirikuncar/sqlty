@@ -2,9 +2,10 @@ use std::cell::OnceCell;
 use std::ops::Range;
 
 use sqlparser::ast::{Expr, Ident, Value};
-use sqlparser::tokenizer::{Location, Token, Tokenizer};
+use sqlparser::tokenizer::{Location, Token, TokenWithSpan, Tokenizer};
 
 use super::dialect::SqlDialect;
+use super::input::Input;
 
 pub(super) fn ident_name(ident: &Ident) -> String {
     match ident.quote_style {
@@ -44,8 +45,10 @@ pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> 
 #[derive(Debug)]
 pub(super) struct SourceText {
     text: Box<str>,
+    respelled: Option<Box<str>>,
     dialect: SqlDialect,
     spelled: OnceCell<Option<Vec<Spelled>>>,
+    selects: OnceCell<Option<Vec<(Location, usize)>>>,
 }
 
 #[derive(Debug)]
@@ -56,20 +59,19 @@ struct Spelled {
 }
 
 impl SourceText {
-    pub(super) fn new(text: &str, dialect: SqlDialect) -> Self {
+    pub(super) fn new(input: &Input<'_>, dialect: SqlDialect) -> Self {
         Self {
-            text: Box::from(text),
+            text: Box::from(&*input.source),
+            respelled: input.respelled().map(Box::from),
             dialect,
             spelled: OnceCell::new(),
+            selects: OnceCell::new(),
         }
     }
 
     fn spelled(&self) -> Option<&[Spelled]> {
         let spell = || {
-            let parser_dialect = self.dialect.parser_dialect();
-            let tokens = Tokenizer::new(parser_dialect.as_ref(), &self.text)
-                .tokenize_with_location()
-                .ok()?;
+            let tokens = self.tokens(&self.text)?;
             let mut offsets = Offsets::new(&self.text);
             tokens
                 .into_iter()
@@ -87,10 +89,35 @@ impl SourceText {
         self.spelled.get_or_init(spell).as_deref()
     }
 
+    fn tokens(&self, text: &str) -> Option<Vec<TokenWithSpan>> {
+        Tokenizer::new(self.dialect.parser_dialect().as_ref(), text)
+            .tokenize_with_location()
+            .ok()
+    }
+
+    fn selects(&self) -> Option<&[(Location, usize)]> {
+        let pair = || {
+            let spelled = self.spelled()?;
+            let written = (0..).zip(spelled);
+            let written = written.filter(|(_, token)| is_word(&token.token, &["SELECT"]));
+            let parsed = match &self.respelled {
+                Some(respelled) => (self.tokens(respelled)?.into_iter())
+                    .filter(|token| is_word(&token.token, &["SELECT"]))
+                    .map(|token| token.span.start)
+                    .collect(),
+                None => written.clone().map(|(_, token)| token.start).collect(),
+            };
+            let parsed: Vec<Location> = parsed;
+            Some(parsed.into_iter().zip(written.map(|(at, _)| at)).collect())
+        };
+        self.selects.get_or_init(pair).as_deref()
+    }
+
     pub(super) fn selected(&self, keyword: Location) -> Option<Vec<&str>> {
-        let spelled = self.spelled()?;
-        let at = spelled.binary_search_by(|token| token.start.cmp(&keyword));
-        self.item_texts(spelled.get(at.ok()?..)?)
+        let selects = self.selects()?;
+        let nth = selects.binary_search_by_key(&keyword, |(start, _)| *start);
+        let (_, at) = selects.get(nth.ok()?)?;
+        self.item_texts(self.spelled()?.get(*at..)?)
     }
 
     pub(super) fn returned(&self) -> Option<Vec<&str>> {
