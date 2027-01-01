@@ -353,7 +353,6 @@ rust/crates/sqlty-wasm/src/template.rs clippy::indexing_slicing 16
 rust/crates/sqlty-wasm/src/template.rs clippy::string_slice 9
 rust/crates/sqlty-wasm/src/template.rs clippy::too_many_arguments 4
 rust/crates/sqlty-wasm/src/template.rs clippy::too_many_lines 1
-rust/crates/sqlty-wasm/src/typescript.rs clippy::string_slice 1
 rust/crates/sqlty-wasm/tests/analyze.rs clippy::indexing_slicing 7
 rust/crates/sqlty-wasm/tests/analyze.rs clippy::string_slice 1
 rust/crates/sqlty-wasm/tests/declared.rs clippy::indexing_slicing 4
