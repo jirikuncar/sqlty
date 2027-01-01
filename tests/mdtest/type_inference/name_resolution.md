@@ -77,4 +77,8 @@ SELECT l.m FROM a, LATERAL (SELECT a.n * 2 AS m) l
 
 SELECT l.label FROM a x CROSS JOIN LATERAL (SELECT x.label) l
 -- inferred: tuple[str | None]
+
+-- A CTE inside the subquery does not rename a table outside it:
+SELECT (WITH a AS (SELECT 'x' AS n) SELECT o.n FROM a LIMIT 1) FROM a AS o
+-- inferred: tuple[int | None]
 ```

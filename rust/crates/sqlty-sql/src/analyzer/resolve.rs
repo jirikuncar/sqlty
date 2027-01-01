@@ -251,10 +251,11 @@ impl<'a> Analyzer<'a> {
                 local: true,
             });
         }
-        if let Some(found) = self.virtual_column(table, column) {
-            return found.map(|column| ColumnRef::Virtual {
-                column,
-                local: self.virtuals.contains_key(table),
+        if let Some(columns) = self.schema.view(table) {
+            let found = self.view_column(table, columns, column)?;
+            return Some(ColumnRef::Virtual {
+                column: found,
+                local: false,
             });
         }
         match self.schema.column(table, column)? {
@@ -447,6 +448,11 @@ impl<'a> Analyzer<'a> {
         let scanned: &[Source] = if indexed.is_some() { &[] } else { scope };
         let indexed = indexed.into_iter().flatten();
         (scanned.iter()).chain(indexed.filter_map(|at| scope.get(at)))
+    }
+
+    fn source_columns<'s>(&'s self, source: &'s Source) -> Option<&'s [Column]> {
+        let rows = source.rows.as_ref().map(Rows::columns);
+        rows.or_else(|| self.schema.view(source.table.named()?))
     }
 
     fn source_names(&self, source: &Source) -> Option<Vec<String>> {
@@ -883,7 +889,7 @@ impl<'a> Analyzer<'a> {
         for source in candidates {
             let table = source.table.named()?;
             let start = names.len();
-            if let Some(columns) = self.virtual_columns(table) {
+            if let Some(columns) = self.source_columns(source) {
                 names.extend(columns.iter().map(|col| {
                     let name = col.name.as_str();
                     (name, plain(name).then_some(name))

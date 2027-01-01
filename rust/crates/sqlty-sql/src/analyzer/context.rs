@@ -104,6 +104,19 @@ impl<'a> Analyzer<'a> {
         })
     }
 
+    pub(super) fn view_column<'c>(
+        &self,
+        view: &str,
+        columns: &'c [Column],
+        column: &str,
+    ) -> Option<&'c Column> {
+        let same = |name: &str| self.same_column(name, column);
+        match self.view_index(view, columns) {
+            Some(index) => index.find(columns, column, same),
+            None => columns.iter().find(|col| same(&col.name)),
+        }
+    }
+
     pub(super) fn has_unknown_star(&self, table: &str) -> bool {
         let Some(columns) = self.virtual_columns(table) else {
             return false;
@@ -279,6 +292,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+    pub(super) fn columns(&self) -> &[Column] {
+        &self.columns
+    }
+
     pub(super) fn names(&self) -> impl Iterator<Item = &str> {
         self.columns.iter().map(|column| column.name.as_str())
     }
