@@ -41,14 +41,13 @@ impl Guard {
     }
 }
 
-#[derive(Default)]
 pub(super) struct Branches<'e> {
     arms: Vec<(Test<'e>, &'e Expr)>,
     otherwise: Option<&'e Expr>,
 }
 
 impl<'e> Branches<'e> {
-    pub(super) fn of_case(case: &'e Expr) -> Self {
+    pub(super) fn of_case(case: &'e Expr) -> Option<Self> {
         let Expr::Case {
             operand,
             conditions,
@@ -56,7 +55,7 @@ impl<'e> Branches<'e> {
             ..
         } = case
         else {
-            return Branches::default();
+            return None;
         };
         let test = |condition| match operand {
             Some(operand) => Test::Equals(operand, condition),
@@ -66,7 +65,7 @@ impl<'e> Branches<'e> {
             .map(|when| (test(&when.condition), &when.result))
             .collect();
         let otherwise = else_result.as_deref();
-        Branches { arms, otherwise }
+        Some(Branches { arms, otherwise })
     }
 
     pub(super) fn results(&self) -> impl Iterator<Item = &'e Expr> + '_ {

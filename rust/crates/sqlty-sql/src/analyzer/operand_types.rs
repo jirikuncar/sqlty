@@ -24,10 +24,7 @@ pub(super) fn type_name(typed: &Typed) -> Option<&str> {
 }
 
 pub(super) fn category(name: &str) -> Option<Category> {
-    match name.ends_with("[]") {
-        true => Some(Category::Array),
-        false => inference::category(type_base(name)),
-    }
+    inference::category(type_base(name))
 }
 
 fn has_operator(op: &BinaryOperator, left: Category, right: Category) -> bool {

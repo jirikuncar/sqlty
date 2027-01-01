@@ -112,9 +112,8 @@ fn arguments(expr: &Expr) -> Vec<&Expr> {
         | Expr::ILike { expr, pattern, .. }
         | Expr::SimilarTo { expr, pattern, .. }
         | Expr::RLike { expr, pattern, .. } => vec![expr, pattern],
-        Expr::Case { .. } => Branches::of_case(expr).results().collect(),
         Expr::MemberOf(member) => vec![&member.value, &member.array],
-        _ => Vec::new(),
+        _ => Branches::of_case(expr).map_or_else(Vec::new, |case| case.results().collect()),
     }
 }
 

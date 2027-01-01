@@ -625,7 +625,9 @@ impl<'a> Analyzer<'a> {
                     Nulls::NULLABLE
                 }
             }
-            Expr::Case { .. } => self.branches_nulls(&Branches::of_case(expr), scope, facts),
+            _ if let Some(branches) = Branches::of_case(expr) => {
+                self.branches_nulls(&branches, scope, facts)
+            }
             Expr::CompoundFieldAccess { root, access_chain } => {
                 self.access_nullability(root, access_chain, scope, facts)
             }

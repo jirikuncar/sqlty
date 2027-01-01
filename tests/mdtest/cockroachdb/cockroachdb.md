@@ -285,6 +285,14 @@ SELECT if(id > 1, name, nick) AS a, ifnull(nick, name) AS b, iferror(id / score,
 -- rules: d: cockroachdb.catalog.iserror / cockroachdb.catalog.iserror
 ```
 
+A placeholder gets a type only where the catalog names one.
+
+```sql
+SELECT generate_subscripts($1, $2) AS i
+-- params: 1: None (None)
+-- params: 2: int (BIGINT)
+```
+
 `st_collect` is an aggregate.
 
 ```sql

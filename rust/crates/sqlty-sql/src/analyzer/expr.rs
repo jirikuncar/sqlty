@@ -237,7 +237,9 @@ impl<'a> Analyzer<'a> {
                         .map_or(Typed::UNKNOWN, Column::typed),
                 )
             }
-            Expr::Case { .. } => self.branches_typed("CASE", &Branches::of_case(expr), scope),
+            _ if let Some(branches) = Branches::of_case(expr) => {
+                self.branches_typed("CASE", &branches, scope)
+            }
             Expr::Function(func) => self.call_typed(func, scope),
             _ => match self.syntax(expr) {
                 Some(syntax) => self.syntax_typed(&syntax, scope),
