@@ -436,6 +436,19 @@ fn is_typed(typed: &Typed) -> bool {
     typed.python.is_some()
 }
 
+fn takes_other_type(op: &BinaryOperator) -> bool {
+    use BinaryOperator::*;
+    matches!(
+        op,
+        StringConcat
+            | BitwiseAnd
+            | BitwiseOr
+            | PGBitwiseXor
+            | PGBitwiseShiftLeft
+            | PGBitwiseShiftRight
+    )
+}
+
 fn is_comparison(op: &BinaryOperator) -> bool {
     use BinaryOperator::*;
     matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq | Spaceship)
@@ -958,6 +971,11 @@ impl<'a> Analyzer<'a> {
             }
             (Some(Parameter::Type(sql)), _) => {
                 out.add(index, self.param_typed(sql), Nullability::Unknown);
+            }
+            (None, _) if takes_other_type(op) => {
+                if let Some((_, read)) = self.beside_untyped(op, &typed, left) {
+                    out.add(index, strip(read, self.dialect), Nullability::Unknown);
+                }
             }
             (None, _) => {}
         }

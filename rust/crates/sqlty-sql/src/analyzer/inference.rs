@@ -13,6 +13,7 @@ pub(crate) enum RuleType {
     Left,
     Right,
     Common,
+    Appended,
     Promote,
     PromoteToDecimal,
     PromoteLeft,

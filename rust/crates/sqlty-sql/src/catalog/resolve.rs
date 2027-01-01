@@ -890,7 +890,7 @@ fn function(
 fn scalar_return(returned: Resolved<'_>, dialect: SqlDialect) -> (Option<String>, Option<String>) {
     match returned.sql_type.as_str() {
         "VOID" => (Some("None".to_string()), Some(returned.sql_type)),
-        "" => (None, None),
+        "" | "ANYARRAY" => (None, None),
         _ => typed(returned.sql_type, returned.python_type, dialect),
     }
 }

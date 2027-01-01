@@ -91,11 +91,12 @@ const RELATIONS: [(&str, &str); 2] = [
     ("ComparedType", "COMPARED_TYPE"),
 ];
 
-const RESULTS: [(&str, &str); 8] = [
+const RESULTS: [(&str, &str); 9] = [
     ("@any", "RuleType::Any"),
     ("@unknown", "RuleType::Unknown"),
     ("@left", "RuleType::Left"),
     ("@right", "RuleType::Right"),
+    ("@appended", "RuleType::Appended"),
     ("@common", "RuleType::Common"),
     ("@promote", "RuleType::Promote"),
     ("@promote-decimal", "RuleType::PromoteToDecimal"),

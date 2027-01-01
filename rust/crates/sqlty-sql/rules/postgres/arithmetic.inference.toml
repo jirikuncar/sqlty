@@ -204,7 +204,7 @@ reasoning = "Adding or subtracting intervals gives an interval."
 
 [[rule]]
 id = "postgres.datetime.interval-scaled"
-signatures = ["Multiply | Divide(INTERVAL, @numeric: DOUBLE) -> INTERVAL"]
+signatures = ["Multiply | Divide(INTERVAL | TIME, @numeric: DOUBLE) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval * double precision → interval, interval / double precision → interval)"
 versions.postgres = ">=0"
@@ -213,7 +213,7 @@ reasoning = "Scaling an interval by a number gives an interval."
 
 [[rule]]
 id = "postgres.datetime.scaled-interval"
-signatures = ["Multiply(@numeric: DOUBLE, INTERVAL) -> INTERVAL"]
+signatures = ["Multiply(@numeric: DOUBLE, INTERVAL | TIME) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (double precision * interval → interval)"
 versions.postgres = ">=0"
@@ -450,7 +450,7 @@ reasoning = "Bitwise operators on integers give the wider integer type."
 
 [[rule]]
 id = "postgres.bitwise.shift"
-signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@integer, @integer) -> @promote-left"]
+signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@integer, @integer: INT) -> @promote-left"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (integral_type << integer → integral_type)"
 versions.postgres = ">=0"

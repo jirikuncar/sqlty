@@ -3,6 +3,7 @@ use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
+use super::functions::is_untyped;
 use super::inference::{operand, prefix_symbol, symbol, BinaryRule, Operand, RuleType};
 use super::operand_types::{reads_unknown, untyped_string};
 use super::sources::Scope;
@@ -142,20 +143,27 @@ impl Analyzer<'_> {
         Ok(rule.map(|rule| (rule, operands)))
     }
 
-    fn beside_literal<'t>(
+    pub(super) fn beside_untyped(
         &self,
-        left: &Expr,
-        right: &Expr,
-        (l, r): &'t (Typed, Typed),
-    ) -> Option<&'t Typed> {
+        op: &BinaryOperator,
+        typed: &Typed,
+        left: bool,
+    ) -> Option<(&'static BinaryRule, Typed)> {
         if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return None;
         }
-        match (untyped_string(left), untyped_string(right)) {
-            (Some(_), None) => Some(r),
-            (None, Some(_)) => Some(l),
-            _ => None,
-        }
+        let server = (self.dialect, self.schema.server());
+        let preferred = preferred_operand(op, typed).map(|sql| from_sql_type(sql, self.dialect));
+        std::iter::once(typed.clone())
+            .chain(preferred)
+            .find_map(|read| {
+                let (l, r) = match left {
+                    true => (rule_operand(&read), rule_operand(typed)),
+                    false => (rule_operand(typed), rule_operand(&read)),
+                };
+                let rule = symbol(op)?.rule(server, l, r)?;
+                (rule.result != RuleType::Unknown).then_some((rule, read))
+            })
     }
 
     fn binary_lookup(
@@ -172,11 +180,17 @@ impl Analyzer<'_> {
         let server = (self.dialect, self.schema.server());
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
             let operands = self.rule_operands(left, op, right, typed)?;
-            if let Some(other) = self.beside_literal(left, right, &operands) {
-                let operand = rule_operand(other);
-                if let Some(rule) = symbol.rule(server, operand, operand) {
-                    return Ok((Some(rule), Some((other.clone(), other.clone()))));
-                }
+            let beside = match (is_untyped(left), is_untyped(right)) {
+                (true, false) => self
+                    .beside_untyped(op, &operands.1, true)
+                    .map(|(rule, read)| (rule, (read, operands.1.clone()))),
+                (false, true) => self
+                    .beside_untyped(op, &operands.0, false)
+                    .map(|(rule, read)| (rule, (operands.0.clone(), read))),
+                _ => None,
+            };
+            if let Some((rule, operands)) = beside {
+                return Ok((Some(rule), Some(operands)));
             }
             let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
             return Ok((symbol.rule(server, l, r), Some(operands)));
@@ -190,6 +204,18 @@ impl Analyzer<'_> {
             r.as_ref().and_then(rule_operand),
         );
         Ok((symbol.rule(server, l, r), None))
+    }
+}
+
+fn preferred_operand(op: &BinaryOperator, other: &Typed) -> Option<&'static str> {
+    use BinaryOperator::*;
+    match (op, other.sql()) {
+        (StringConcat, _) => Some("TEXT"),
+        (PGBitwiseShiftLeft | PGBitwiseShiftRight, _) => Some("INT"),
+        (Multiply | Divide, _) => Some("DOUBLE"),
+        (Plus, Some("DATE")) => None,
+        (Plus, _) | (Minus, Some("TIMETZ")) => Some("INTERVAL"),
+        _ => None,
     }
 }
 

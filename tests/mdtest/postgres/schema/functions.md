@@ -72,6 +72,40 @@ d = SQL("--sql\nSELECT shop FROM sales WHERE total(amount) > 1")
 e = SQL("--sql\nSELECT unread(amount) AS a FROM sales")
 ```
 
+### An aggregate beside a function
+
+A call is an aggregate only when no function or built-in of that name takes as many
+arguments. A polymorphic state type leaves the call untyped.
+
+```toml
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (id integer PRIMARY KEY, a integer NOT NULL, tx text NOT NULL);
+CREATE FUNCTION same(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
+CREATE AGGREGATE same(integer) (SFUNC = int4pl, STYPE = integer);
+CREATE AGGREGATE lower(integer) (SFUNC = int4pl, STYPE = integer);
+CREATE AGGREGATE gathered(anyelement) (SFUNC = array_append, STYPE = anyarray, INITCOND = '{}');
+```
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT same(tx), id FROM t")
+b = SQL("--sql\nSELECT id FROM t WHERE same(tx) = 'x'")
+c = SQL("--sql\nSELECT lower(tx), id FROM t WHERE lower(tx) = 'x'")
+d = SQL("--sql\nSELECT same(a), count(*) FROM t")
+```
+
+```sql
+SELECT gathered(a) AS a FROM t
+-- columns: a: None (None)
+```
+
 ## Nullability
 
 A function may return NULL whatever its arguments, so a call is nullable. A `STRICT`

@@ -88,6 +88,7 @@ reasoning = "`->` on a jsonb value gives jsonb; a missing member or element give
 | `@unknown` | Untyped |
 | `@left`, `@right` | The type of that operand |
 | `@common` | The common type of both operands, as `CASE` and `UNION` unify them |
+| `@appended` | An array of the common type of the elements and the other operand (PostgreSQL's `||`) |
 | `@promote` | The wider number: `SMALLINT` < `INT` < `BIGINT` < `DECIMAL` < `REAL` < `DOUBLE` |
 | `@promote-decimal` | `@promote`, and at least `DECIMAL` |
 | `@promote-left` | The canonical type of the left number's rank |

@@ -164,3 +164,43 @@ SELECT jb || '{}' AS a, '{}' || jb AS b, jb || tx AS c, tx || jb AS d, ba || 'x'
 -- columns: i: str (TEXT)
 -- columns: j: list[int] (ARRAY<INT>)
 ```
+
+## NULL and a placeholder take the type of the other operand
+
+When no operator takes the type beside it twice, PostgreSQL prefers text for `||`, an interval
+added to a timestamp and a number that scales an interval.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (i INT NOT NULL, bi BIGINT NOT NULL, n NUMERIC NOT NULL, tm TIME NOT NULL, tz TIMETZ NOT NULL, iv INTERVAL NOT NULL, d DATE NOT NULL, ts TIMESTAMP NOT NULL, jb JSONB NOT NULL, ba BYTEA NOT NULL, ia INT[] NOT NULL);
+```
+
+```sql
+SELECT i || NULL AS a, NULL || ba AS b, ts + '1 day' AS c, NULL + tm AS d, tz - '1 day' AS e, iv * '2' AS f, iv / NULL AS g, tm * 2 AS h, n ^ NULL AS i, bi << NULL AS j, d + NULL AS k FROM t
+-- columns: a: str | None (TEXT)
+-- columns: b: bytes | None (VARBINARY)
+-- columns: c: datetime.datetime (TIMESTAMP)
+-- columns: d: datetime.time | None (TIME)
+-- columns: e: datetime.time (TIMETZ)
+-- columns: f: datetime.timedelta (INTERVAL)
+-- columns: g: datetime.timedelta | None (INTERVAL)
+-- columns: h: datetime.timedelta (INTERVAL)
+-- columns: i: decimal.Decimal | None (DECIMAL)
+-- columns: j: int | None (BIGINT)
+-- columns: k: None (None)
+
+SELECT bi || ia AS a, ia || n AS b, ia || NULL AS c, ia || i AS d FROM t
+-- columns: a: list[int] (ARRAY<BIGINT>)
+-- columns: b: list[decimal.Decimal] (ARRAY<DECIMAL>)
+-- columns: c: list[int] | None (ARRAY<INT>)
+-- columns: d: list[int] (ARRAY<INT>)
+
+SELECT i || $1 AS a, $2 || jb AS b, bi & $3 AS c, bi << $4 AS d, ba || $5 AS e, ts + $6 AS f FROM t
+-- params: 1: str (TEXT)
+-- params: 2: typing.Any (JSONB)
+-- params: 3: int (BIGINT)
+-- params: 4: int (INT)
+-- params: 5: bytes (VARBINARY)
+-- params: 6: datetime.timedelta (INTERVAL)
+```

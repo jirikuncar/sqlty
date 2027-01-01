@@ -236,6 +236,20 @@ pub(super) fn ruled(result: RuleType, left: Typed, right: Typed, dialect: SqlDia
         RuleType::Left => left,
         RuleType::Right => right,
         RuleType::Common => common_type(left, right, dialect).unwrap_or(Typed::UNKNOWN),
+        RuleType::Appended => {
+            let (left, right) = (as_array(left, dialect), as_array(right, dialect));
+            common_type(left, right, dialect).unwrap_or(Typed::UNKNOWN)
+        }
+    }
+}
+
+fn as_array(typed: Typed, dialect: SqlDialect) -> Typed {
+    match typed.sql() {
+        Some(sql) if array_element(sql).is_none() => {
+            Typed::of_sql(&format!("ARRAY<{sql}>"), dialect)
+        }
+        Some(_) => typed,
+        None => Typed::UNKNOWN,
     }
 }
 

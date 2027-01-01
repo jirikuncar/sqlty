@@ -359,7 +359,7 @@ pub(super) fn rule_argument(arg: Option<&Expr>, typed: &Typed) -> Option<Operand
     }
 }
 
-fn is_untyped(expr: &Expr) -> bool {
+pub(super) fn is_untyped(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => is_untyped(inner),
         Expr::Value(value) => {

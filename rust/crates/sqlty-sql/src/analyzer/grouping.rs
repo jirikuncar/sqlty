@@ -13,8 +13,9 @@ use super::misplaced_calls::any_call;
 use super::names::{column_name, object_name, table_key};
 use super::query::names_result_column;
 use super::sources::{any_merging_join, Scope, Source};
-use crate::catalog::{fold, SchemaColumn};
+use crate::catalog::{fold, Aggregates, SchemaColumn};
 use crate::diagnostics::Rule;
+use crate::signatures::signatures;
 
 impl Analyzer<'_> {
     pub(super) fn is_aggregate(&self, call: &Expr) -> bool {
@@ -24,9 +25,19 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn defines_aggregate(&self, func: &Function) -> bool {
-        let name = table_key(&func.name, self.dialect);
-        self.schema
-            .defines_aggregate(&name, arg_list(&func.args).len())
+        self.schema_aggregates(func) == Aggregates::Always
+    }
+
+    fn schema_aggregates(&self, func: &Function) -> Aggregates {
+        let args = arg_list(&func.args).len();
+        let defined = self
+            .schema
+            .aggregates(&table_key(&func.name, self.dialect), args);
+        let builtin = || signatures(self.dialect, &self.builtin_name(&func.name));
+        match defined {
+            Aggregates::Always if builtin().iter().any(|s| s.accepts(args)) => Aggregates::Maybe,
+            _ => defined,
+        }
     }
 
     pub(super) fn has_aggregate(&self, expr: &Expr) -> bool {
@@ -315,7 +326,7 @@ impl Visitor for Ungrouped<'_, '_> {
         if !self.skipping.is_empty() || self.queries > 0 {
             return ControlFlow::Continue(());
         }
-        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || self.analyzer.is_aggregate(expr))
+        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || self.analyzer.is_aggregate(expr) || self.analyzer.schema_aggregates(func) == Aggregates::Maybe)
             || (!self.grouped.expressions.is_empty()
                 && self
                     .grouped

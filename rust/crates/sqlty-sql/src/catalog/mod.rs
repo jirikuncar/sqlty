@@ -115,6 +115,13 @@ pub(crate) struct Function {
     pub aggregate: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Aggregates {
+    Never,
+    Maybe,
+    Always,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ForeignKey {
     pub columns: Vec<String>,
@@ -932,14 +939,16 @@ impl Catalog {
         Some(fits.all(|f| f.strict))
     }
 
-    pub(crate) fn defines_aggregate(&self, name: &str, args: usize) -> bool {
-        lookup_key(&self.functions, &self.search_path, self.norm(name))
-            .and_then(|key| self.functions.get(key))
-            .is_some_and(|overloads| {
-                overloads
-                    .iter()
-                    .any(|f| f.aggregate && f.required <= args && args <= f.max)
-            })
+    pub(crate) fn aggregates(&self, name: &str, args: usize) -> Aggregates {
+        let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
+        let overloads = key.and_then(|key| self.functions.get(key));
+        let fits =
+            || (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
+        match (fits().any(|f| f.aggregate), fits().all(|f| f.aggregate)) {
+            (false, _) => Aggregates::Never,
+            (true, false) => Aggregates::Maybe,
+            (true, true) => Aggregates::Always,
+        }
     }
 
     pub(crate) fn defines_function(&self, name: &str) -> bool {
