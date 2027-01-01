@@ -248,14 +248,11 @@ impl FunctionRule {
 
     pub(crate) fn applies(
         &self,
-        dialect: SqlDialect,
-        server: Server,
         argument: Option<Operand>,
         second: Option<Operand>,
         all: &[Option<Operand>],
     ) -> bool {
-        self.available(dialect, server)
-            && admits(self.argument, argument)
+        admits(self.argument, argument)
             && admits(self.second, second)
             && self.any.is_none_or(|_| {
                 all.iter()
@@ -576,11 +573,6 @@ pub(super) mod tests {
         for name in ["COUNT", "SUM", "AVG", "MIN", "UNKNOWN"] {
             for rule in function_rules(name) {
                 matched += usize::from(rule.applies(
-                    SqlDialect::POSTGRES,
-                    Server {
-                        extensions: Extensions(1),
-                        oldest: 0,
-                    },
                     operand(Some("SMALLINT")),
                     operand(Some("TEXT")),
                     &[],

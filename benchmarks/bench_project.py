@@ -374,6 +374,7 @@ def scaling_queries(parts: int) -> dict[str, str]:
         "compared": f"SELECT {compared} FROM wide WHERE ({compared}) IS NOT NULL",
         "proven": f"SELECT {proven} FROM wide WHERE ({proven}) IS NOT NULL",
         "placeholders": f"SELECT c0 {shifted} AS v FROM wide",
+        "literals": f"SELECT c0{" + '1'" * parts} AS v FROM wide",
         "arguments": f"SELECT COALESCE({columns}, {', '.join(terms('$#', range(1, parts)))}) AS v FROM wide",
         "json": f"SELECT doc{path} AS v FROM docs",
         "case": f"SELECT CASE {' '.join(terms('WHEN c# = 1 THEN $#', range(1, parts)))} END FROM wide",

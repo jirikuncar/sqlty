@@ -29,7 +29,7 @@ use super::preprocess::{
 };
 use super::star_expand::star_columns;
 use super::subjects::Searched;
-use super::text_names::Offsets;
+use super::text_names::{Offsets, SourceText};
 use super::views::{empty, view_columns};
 use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
 use crate::column::{Column, Nulls};
@@ -859,8 +859,9 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
     }
 }
 
-pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
-    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite).then(|| Rc::from(input))
+pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<SourceText>> {
+    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite)
+        .then(|| Rc::new(SourceText::new(input, dialect)))
 }
 
 #[derive(Default)]

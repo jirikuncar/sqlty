@@ -4,14 +4,19 @@ pub(super) fn closest<'c>(name: &str, candidates: &[&'c str]) -> Option<&'c str>
     let mut tied = false;
     for &candidate in candidates {
         let lower = candidate.to_lowercase();
-        let distance = distance(&name, &lower);
         let (short, long) = if name.len() < lower.len() {
             (&name, &lower)
         } else {
             (&lower, &name)
         };
         let contained = short.chars().count() >= 4 && long.contains(short.as_str());
-        if 3 * distance > long.chars().count() && !contained {
+        let length = long.chars().count();
+        let apart = |distance: usize| 3 * distance > length && !contained;
+        if apart(length - short.chars().count().min(length)) {
+            continue;
+        }
+        let distance = distance(&name, &lower);
+        if apart(distance) {
             continue;
         }
         match best {

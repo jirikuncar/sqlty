@@ -1,3 +1,6 @@
+use std::cell::OnceCell;
+use std::ops::Range;
+
 use sqlparser::ast::{Expr, Ident, Value};
 use sqlparser::tokenizer::{Location, Token, Tokenizer};
 
@@ -38,94 +41,118 @@ pub(super) fn text_column_name(expr: &Expr, text: &str, dialect: SqlDialect) -> 
     text.to_string()
 }
 
-pub(super) fn item_texts(source: &str, start: usize, dialect: SqlDialect) -> Option<Vec<&str>> {
-    let rest = source.get(start..)?;
-    let parser_dialect = dialect.parser_dialect();
-    let tokens = Tokenizer::new(parser_dialect.as_ref(), rest)
-        .tokenize_with_location()
-        .ok()?;
-    let mut tokens = tokens
-        .iter()
-        .filter(|token| !matches!(token.token, Token::Whitespace(_)))
-        .skip(1)
-        .peekable();
-    while tokens
-        .next_if(|token| is_word(&token.token, MODIFIERS))
-        .is_some()
-    {}
-    let lines = line_starts(rest);
-    let mut items = Vec::new();
-    let (mut first, mut last) = (None, None);
-    let (mut depth, mut previous) = (0usize, None);
-    for token in tokens {
-        match &token.token {
-            Token::LParen => depth += 1,
-            Token::RParen if depth == 0 => break,
-            Token::RParen => depth -= 1,
-            Token::SemiColon if depth == 0 => break,
-            Token::Comma if depth == 0 => {
-                items.push(&rest[first.take()?..last.take()?]);
-                continue;
-            }
-            word if depth == 0
-                && is_word(word, CLAUSES)
-                && !(is_word(word, &["FROM"]) && previous == Some("DISTINCT"))
-                && !(dialect == SqlDialect::MARIADB
-                    && is_word(word, &["FOR"])
-                    && previous == Some("VALUE")) =>
-            {
-                break
-            }
-            _ => {}
+#[derive(Debug)]
+pub(super) struct SourceText {
+    text: Box<str>,
+    dialect: SqlDialect,
+    spelled: OnceCell<Option<Vec<Spelled>>>,
+}
+
+#[derive(Debug)]
+struct Spelled {
+    token: Token,
+    start: Location,
+    at: Range<usize>,
+}
+
+impl SourceText {
+    pub(super) fn new(text: &str, dialect: SqlDialect) -> Self {
+        Self {
+            text: Box::from(text),
+            dialect,
+            spelled: OnceCell::new(),
         }
-        previous = match &token.token {
-            Token::Word(word) => ["DISTINCT", "VALUE"]
+    }
+
+    fn spelled(&self) -> Option<&[Spelled]> {
+        let spell = || {
+            let parser_dialect = self.dialect.parser_dialect();
+            let tokens = Tokenizer::new(parser_dialect.as_ref(), &self.text)
+                .tokenize_with_location()
+                .ok()?;
+            let mut offsets = Offsets::new(&self.text);
+            tokens
                 .into_iter()
-                .find(|before| word.value.eq_ignore_ascii_case(before)),
-            _ => None,
+                .filter(|token| !matches!(token.token, Token::Whitespace(_)))
+                .map(|token| {
+                    let start = offsets.offset(token.span.start)?;
+                    Some(Spelled {
+                        at: start..offsets.offset(token.span.end)?,
+                        start: token.span.start,
+                        token: token.token,
+                    })
+                })
+                .collect()
         };
-        first = first.or_else(|| offset(rest, &lines, token.span.start));
-        last = Some(offset(rest, &lines, token.span.end)?);
+        self.spelled.get_or_init(spell).as_deref()
     }
-    items.push(&rest[first?..last?]);
-    Some(items)
-}
 
-pub(super) fn returning_start(source: &str, dialect: SqlDialect) -> Option<usize> {
-    let parser_dialect = dialect.parser_dialect();
-    let tokens = Tokenizer::new(parser_dialect.as_ref(), source)
-        .tokenize_with_location()
-        .ok()?;
-    let lines = line_starts(source);
-    let mut depth = 0usize;
-    let mut found = None;
-    for token in &tokens {
-        match &token.token {
-            Token::LParen => depth += 1,
-            Token::RParen => depth = depth.saturating_sub(1),
-            word if depth == 0 && is_word(word, &["RETURNING"]) => {
-                found = offset(source, &lines, token.span.start);
+    pub(super) fn selected(&self, keyword: Location) -> Option<Vec<&str>> {
+        let spelled = self.spelled()?;
+        let at = spelled.binary_search_by(|token| token.start.cmp(&keyword));
+        self.item_texts(spelled.get(at.ok()?..)?)
+    }
+
+    pub(super) fn returned(&self) -> Option<Vec<&str>> {
+        let spelled = self.spelled()?;
+        let mut depth = 0usize;
+        let mut found = None;
+        for (at, token) in spelled.iter().enumerate() {
+            match &token.token {
+                Token::LParen => depth += 1,
+                Token::RParen => depth = depth.saturating_sub(1),
+                word if depth == 0 && is_word(word, &["RETURNING"]) => found = Some(at),
+                _ => {}
             }
-            _ => {}
         }
+        self.item_texts(spelled.get(found?..)?)
     }
-    found
+
+    fn item_texts(&self, tokens: &[Spelled]) -> Option<Vec<&str>> {
+        let mut tokens = tokens.iter().skip(1).peekable();
+        while tokens
+            .next_if(|token| is_word(&token.token, MODIFIERS))
+            .is_some()
+        {}
+        let mut items = Vec::new();
+        let mut item: Option<Range<usize>> = None;
+        let (mut depth, mut previous) = (0usize, None);
+        for token in tokens {
+            match &token.token {
+                Token::LParen => depth += 1,
+                Token::RParen if depth == 0 => break,
+                Token::RParen => depth -= 1,
+                Token::SemiColon if depth == 0 => break,
+                Token::Comma if depth == 0 => {
+                    items.push(self.text.get(item.take()?)?);
+                    continue;
+                }
+                word if depth == 0
+                    && is_word(word, CLAUSES)
+                    && !(is_word(word, &["FROM"]) && previous == Some("DISTINCT"))
+                    && !(self.dialect == SqlDialect::MARIADB
+                        && is_word(word, &["FOR"])
+                        && previous == Some("VALUE")) =>
+                {
+                    break
+                }
+                _ => {}
+            }
+            previous = match &token.token {
+                Token::Word(word) => ["DISTINCT", "VALUE"]
+                    .into_iter()
+                    .find(|before| word.value.eq_ignore_ascii_case(before)),
+                _ => None,
+            };
+            let start = item.map_or(token.at.start, |item| item.start);
+            item = Some(start..token.at.end);
+        }
+        items.push(self.text.get(item?)?);
+        Some(items)
+    }
 }
 
-pub(super) fn offset(source: &str, lines: &[usize], location: Location) -> Option<usize> {
-    let line_start = *lines.get(usize::try_from(location.line).ok()?.checked_sub(1)?)?;
-    let column = usize::try_from(location.column).ok()?.checked_sub(1)?;
-    let line = &source[line_start..];
-    Some(
-        line_start
-            + line
-                .char_indices()
-                .nth(column)
-                .map_or(line.len(), |(index, _)| index),
-    )
-}
-
-pub(super) fn line_starts(source: &str) -> Vec<usize> {
+fn line_starts(source: &str) -> Vec<usize> {
     std::iter::once(0)
         .chain(source.match_indices('\n').map(|(index, _)| index + 1))
         .collect()
