@@ -75,8 +75,8 @@ pub struct SchemaColumn {
     pub(crate) foreign_key: bool,
     /// The labels of the enum the column has, `None` for other types.
     pub allowed_values: Option<Arc<[String]>>,
-    pub(crate) values: Option<crate::values::ValueSet>,
-    pub(crate) checked: Option<crate::values::ValueSet>,
+    pub(crate) values: Option<Box<crate::values::ValueSet>>,
+    pub(crate) checked: Option<Box<crate::values::ValueSet>>,
     /// MySQL's `INVISIBLE`: read only by name, left out of `SELECT *` and of an `INSERT`
     /// without a column list.
     pub invisible: bool,

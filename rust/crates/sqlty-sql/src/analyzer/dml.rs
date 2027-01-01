@@ -757,7 +757,7 @@ impl Analyzer<'_> {
             return;
         };
         let (Some(allowed), Some(written)) = (
-            schema_column.values.as_deref(),
+            schema_column.values.as_deref().map(|set| &**set),
             crate::values::constant(value),
         ) else {
             return;

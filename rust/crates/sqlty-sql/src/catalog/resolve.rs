@@ -581,12 +581,12 @@ impl<'a> Resolver<'a> {
         let checked = checked
             .padded(&resolved.sql_type)
             .filter(|_| values.is_none() && !overridden)
-            .map(|padded| ValueSet::new(padded, relies));
+            .map(|padded| Box::new(ValueSet::new(padded, relies)));
         SchemaColumn {
             name: name.to_string(),
             ident: ident.to_string(),
             sql_type: resolved.sql_type,
-            values,
+            values: values.map(Box::new),
             checked,
             python_type,
             not_null,
@@ -900,7 +900,7 @@ fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
         primary_key: false,
         foreign_key: false,
         allowed_values: None,
-        values: column.values.clone(),
+        values: column.values.clone().map(Box::new),
         checked: None,
         invisible: false,
     }

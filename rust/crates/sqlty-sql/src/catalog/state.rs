@@ -14,7 +14,7 @@ use crate::column::{Column, MAX_COLUMNS};
 use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Reliance, Value, ValueSet};
 
-use super::columns::RawColumn;
+use super::columns::{proves, RawColumn};
 use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
@@ -45,7 +45,7 @@ pub(super) struct RawTable {
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct NamedCheck {
     name: Arc<str>,
-    pub(super) expr: Expr,
+    pub(super) proof: Option<Box<Expr>>,
     pub(super) reads: FxHashSet<String>,
 }
 
@@ -751,7 +751,7 @@ pub(super) fn name_check(
     named.unsure |= name.len() > 63;
     named.add(NamedCheck {
         name: Arc::from(name),
-        expr: expr.clone(),
+        proof: proves(expr, &reads, dialect).then(|| Box::new(expr.clone())),
         reads,
     });
 }

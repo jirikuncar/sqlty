@@ -300,6 +300,14 @@ fn discriminates(check: &Expr) -> bool {
     values && nulls
 }
 
+pub(super) fn proves(check: &Expr, reads: &FxHashSet<String>, dialect: SqlDialect) -> bool {
+    let limits =
+        |name: &String| values::check_values(check, &|ident| fold(ident, dialect) == *name);
+    !nonnull_groups(check, dialect).is_empty()
+        || discriminating(check).is_some()
+        || reads.iter().any(|name| limits(name).is_some())
+}
+
 pub(super) fn add_proofs(table: &mut RawTable, check: &Expr, dialect: SqlDialect) {
     table.nonnull_groups.extend(nonnull_groups(check, dialect));
     table.checks.extend(discriminating(check));

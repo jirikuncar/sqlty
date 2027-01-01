@@ -531,7 +531,7 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn checked_values(&self, expr: &Expr, scope: &Scope) -> Option<ValueSet> {
         match self.find_reference(expr, scope)?.found {
-            ColumnRef::Schema(column) => column.checked.clone(),
+            ColumnRef::Schema(column) => column.checked.as_deref().cloned(),
             _ => None,
         }
     }
