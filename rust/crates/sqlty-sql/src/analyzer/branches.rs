@@ -108,7 +108,7 @@ impl Analyzer<'_> {
             }
             let rest = skipped.learn_skipped(&condition, scope);
             if rest.limits_values() {
-                skipped.facts = skipped.facts.with(rest);
+                skipped.facts = std::mem::take(&mut skipped.facts).and(rest);
             }
         }
         if let Some(expr) = branches.otherwise {
@@ -151,9 +151,11 @@ impl Analyzer<'_> {
         let mut results = Vec::with_capacity(branches.arms.len() + 1);
         for (test, result) in &branches.arms {
             let condition = test.condition();
-            let taken = skipped.with(self.learn(&condition, true, scope));
-            if reached(&taken) {
-                results.push(self.arm_nulls(result, scope, &taken));
+            {
+                let taken = skipped.with(self.learn(&condition, true, scope));
+                if reached(&taken) {
+                    results.push(self.arm_nulls(result, scope, &taken));
+                }
             }
             let unmatched = self.learn_not_true(&condition, scope, &skipped);
             skipped = skipped

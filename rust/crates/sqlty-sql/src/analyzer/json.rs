@@ -242,7 +242,7 @@ impl<'a> Analyzer<'a> {
                         shapes.push(inner.json_operand(&when.result, scope)?);
                     }
                     let unmatched = self.learn_not_true(&condition, scope, &skipped);
-                    skipped = skipped.with(unmatched);
+                    skipped = skipped.and(unmatched);
                 }
                 if let Some(result) = else_result.as_deref().filter(|e| !is_null_literal(e)) {
                     let mut inner = self.clone();
