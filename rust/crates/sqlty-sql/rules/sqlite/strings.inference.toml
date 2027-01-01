@@ -1,12 +1,21 @@
 # SQLite's overrides of `common/strings.inference.toml`.
 
-[[function]]
+[[rule]]
 id = "sqlite.string.format"
-function = "FORMAT"
+signatures = ["FORMAT(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (concat_ws(), format())"
 versions.sqlite = ">=3.38"
 docs.sqlite = "lang_corefunc.html#format"
 reasoning = "Every dialect returns text. SQLite returns NULL for an empty result, such as `format('%s', '')`."
+
+[[rule]]
+id = "sqlite.string.trim"
+signatures = ["TRIM(_: TEXT, _: TEXT, _...) -> TEXT"]
+dialects = ["sqlite"]
+nullability = "strict"
+reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (trim)"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html#trim"
+reasoning = "The result is text, for a blob too."

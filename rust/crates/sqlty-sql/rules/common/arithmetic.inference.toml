@@ -3,10 +3,7 @@
 
 [[rule]]
 id = "common.arithmetic.numbers"
-operators = ["Plus", "Minus", "Multiply"]
-left = ["@numeric"]
-right = ["@numeric"]
-type = "@promote"
+signatures = ["Plus | Minus | Multiply(@numeric: @common, @numeric: @common) -> @promote"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
@@ -20,10 +17,7 @@ reasoning = "Arithmetic on two numbers gives the wider of their types."
 
 [[rule]]
 id = "common.arithmetic.division"
-operators = ["Divide", "Modulo"]
-left = ["@numeric"]
-right = ["@numeric"]
-type = "@promote"
+signatures = ["Divide | Modulo(@numeric: @common, @numeric: @common) -> @promote"]
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (Division by zero produces a NULL result)"
 versions.mysql = ">=0"
@@ -35,8 +29,7 @@ reasoning = "Division gives the wider type, and NULL for a zero divisor."
 
 [[rule]]
 id = "common.arithmetic.division-other"
-operators = ["Divide", "Modulo"]
-type = "@unknown"
+signatures = ["Divide | Modulo(_, _) -> @unknown"]
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (Division by zero produces a NULL result)"
 versions.mysql = ">=0"
@@ -45,10 +38,7 @@ reasoning = "A division by zero gives NULL whatever the operand types; other ope
 
 [[rule]]
 id = "common.arithmetic.power-numeric"
-operator = "PGExp"
-left = ["DECIMAL", "NUMERIC"]
-right = ["@integer", "DECIMAL", "NUMERIC"]
-type = "DECIMAL"
+signatures = ["PGExp(DECIMAL | NUMERIC, @integer | DECIMAL | NUMERIC) -> DECIMAL"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric ^ numeric → numeric)"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
@@ -56,10 +46,7 @@ reasoning = "`^` keeps exact numbers exact: an integer converts to numeric impli
 
 [[rule]]
 id = "common.arithmetic.power-integer-numeric"
-operator = "PGExp"
-left = ["@integer"]
-right = ["DECIMAL", "NUMERIC"]
-type = "DECIMAL"
+signatures = ["PGExp(@integer, DECIMAL | NUMERIC) -> DECIMAL"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (numeric ^ numeric → numeric)"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
@@ -67,8 +54,7 @@ reasoning = "`^` keeps exact numbers exact: an integer converts to numeric impli
 
 [[rule]]
 id = "common.arithmetic.power"
-operator = "PGExp"
-type = "DOUBLE"
+signatures = ["PGExp(_, _) -> DOUBLE"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (double precision ^ double precision → double precision)"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"

@@ -285,6 +285,24 @@ SELECT if(id > 1, name, nick) AS a, ifnull(nick, name) AS b, iferror(id / score,
 -- rules: d: cockroachdb.catalog.iserror / cockroachdb.catalog.iserror
 ```
 
+A placeholder gets a type only where the catalog names one.
+
+```sql
+SELECT generate_subscripts($1, $2) AS i
+-- params: 1: None (None)
+-- params: 2: int (BIGINT)
+```
+
+`st_collect` is an aggregate.
+
+```sql
+SELECT id, st_collect(NULL::geometry) AS shapes FROM users GROUP BY id
+-- columns: id: int (BIGINT)
+-- columns: shapes: str | None (GEOMETRY)
+-- rules: id: - / -
+-- rules: shapes: cockroachdb.aggregates.collect / cockroachdb.aggregates.collect
+```
+
 An overload is chosen by the argument types, also where PostgreSQL has one result for all.
 
 ```sql
@@ -340,6 +358,10 @@ SELECT a:::INT8 AS a FROM widths
 SELECT ntile(2) OVER (ORDER BY a) AS n FROM widths
 -- columns: n: int (BIGINT)
 -- rules: n: cockroachdb.window.ntile / cockroachdb.window.ntile
+
+SELECT array_cat_agg(ARRAY[1]) AS joined
+-- rules: joined: cockroachdb.aggregates.array-cat / cockroachdb.aggregates.array-cat
+-- columns: joined: list[int] | None (ARRAY<BIGINT>)
 ```
 
 ```python

@@ -90,6 +90,12 @@ SELECT CHR(n) AS a, SFORMAT(s, n) AS b, SYS_GUID() AS c, LENGTHB(s) AS d, CRC32C
 -- rules: q: mariadb.strings.nvl2 / mariadb.strings.nvl2
 -- rules: r: mariadb.strings.median / mariadb.strings.median
 -- rules: t: mariadb.strings.value / mariadb.strings.value
+
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY n) OVER () AS mean, percentile_disc(0.5) WITHIN GROUP (ORDER BY n) OVER () AS value FROM g
+-- rules: mean: mariadb.strings.percentile-cont / mariadb.strings.percentile-cont
+-- rules: value: mariadb.strings.percentile-disc / mariadb.strings.percentile-disc
+-- columns: mean: float | None (DOUBLE)
+-- columns: value: int | None (INT)
 ```
 
 ## JSON and dynamic columns

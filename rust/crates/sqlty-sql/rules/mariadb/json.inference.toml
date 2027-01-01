@@ -1,65 +1,62 @@
 # MariaDB JSON functions MySQL 8.4 lacks. MariaDB's JSON is LONGTEXT.
 
-[[function]]
+[[rule]]
 id = "mariadb.json.text"
-functions = ["JSON_COMPACT", "JSON_DETAILED", "JSON_LOOSE", "JSON_NORMALIZE", "JSON_QUERY", "JSON_ARRAY_INTERSECT", "JSON_OBJECT_FILTER_KEYS", "JSON_OBJECT_TO_ARRAY", "JSON_KEY_VALUE"]
+signatures = ["""
+    JSON_COMPACT | JSON_DETAILED | JSON_LOOSE | JSON_NORMALIZE | JSON_QUERY |
+    JSON_ARRAY_INTERSECT | JSON_OBJECT_FILTER_KEYS | JSON_OBJECT_TO_ARRAY | JSON_KEY_VALUE(_...)
+    -> TEXT"""]
 dialects = ["mariadb"]
-type = "TEXT"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, JSON functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/special-functions/json-functions/json_compact"
 reasoning = "A JSON document as text, NULL for an argument that is not valid JSON or a path that matches nothing."
 
-[[function]]
+[[rule]]
 id = "mariadb.json.int"
-functions = ["JSON_EQUALS", "JSON_EXISTS"]
+signatures = ["JSON_EQUALS | JSON_EXISTS(_...) -> INT"]
 dialects = ["mariadb"]
-type = "INT"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, JSON functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/special-functions/json-functions/json_equals"
 reasoning = "1 or 0, NULL for an argument that is not valid JSON."
 
-[[function]]
+[[rule]]
 id = "mariadb.json.dynamic-blob"
-functions = ["COLUMN_CREATE", "COLUMN_ADD", "COLUMN_DELETE"]
+signatures = ["COLUMN_CREATE | COLUMN_ADD | COLUMN_DELETE(_...) -> VARBINARY"]
 dialects = ["mariadb"]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_create"
 reasoning = "A dynamic column blob, NULL when a value cannot be stored."
 
-[[function]]
+[[rule]]
 id = "mariadb.json.dynamic-int"
-functions = ["COLUMN_CHECK", "COLUMN_EXISTS"]
+signatures = ["COLUMN_CHECK | COLUMN_EXISTS(_...) -> INT"]
 dialects = ["mariadb"]
-type = "INT"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_check"
 reasoning = "1 or 0."
 
-[[function]]
+[[rule]]
 id = "mariadb.json.dynamic-text"
-functions = ["COLUMN_JSON", "COLUMN_LIST"]
+signatures = ["COLUMN_JSON | COLUMN_LIST(_...) -> TEXT"]
 dialects = ["mariadb"]
-type = "TEXT"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/special-functions/dynamic-columns-functions/column_json"
 reasoning = "The dynamic columns as JSON or a name list."
 
-[[function]]
+[[rule]]
 id = "mariadb.json.dynamic-get"
-function = "COLUMN_GET"
+signatures = ["COLUMN_GET(_...) -> BLOB"]
 dialects = ["mariadb"]
-type = "BLOB"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, Dynamic columns functions"
 versions.mariadb = ">=0"

@@ -1,43 +1,39 @@
 # SQLite date and time functions.
 
-[[function]]
+[[rule]]
 id = "sqlite.datetime.bigint"
-function = "UNIXEPOCH"
+signatures = ["UNIXEPOCH(_...) -> BIGINT"]
 dialects = ["sqlite"]
-type = "BIGINT"
 nullability = "code"
 reference.sqlite = "SQLite documentation, Date And Time Functions"
 versions.sqlite = ">=3.38"
 docs.sqlite = "lang_datefunc.html"
 reasoning = "The function returns an integer. SQLite also returns NULL for a time value or modifier it cannot read. With no argument, or `'now'` alone, it reads the current time and is never NULL; `analyzer/nullability.rs` checks the arguments."
 
-[[function]]
+[[rule]]
 id = "sqlite.datetime.double"
-function = "JULIANDAY"
+signatures = ["JULIANDAY(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-type = "DOUBLE"
 nullability = "code"
 reference.sqlite = "SQLite documentation, Date And Time Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_datefunc.html"
 reasoning = "The function returns a floating-point value. SQLite also returns NULL for a time value or modifier it cannot read. With no argument, or `'now'` alone, it reads the current time and is never NULL; `analyzer/nullability.rs` checks the arguments."
 
-[[function]]
+[[rule]]
 id = "sqlite.datetime.text"
-functions = ["DATE", "TIME", "DATETIME"]
+signatures = ["DATE | TIME | DATETIME(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "code"
 reference.sqlite = "SQLite documentation, Date And Time Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_datefunc.html"
 reasoning = "Each of these returns text. SQLite also returns NULL for a time value or modifier it cannot read. With no argument, or `'now'` alone, each reads the current time and is never NULL; `analyzer/nullability.rs` checks the arguments."
 
-[[function]]
+[[rule]]
 id = "sqlite.datetime.formatted"
-functions = ["TIMEDIFF", "STRFTIME"]
+signatures = ["TIMEDIFF | STRFTIME(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Date And Time Functions"
 versions.sqlite = ">=0"

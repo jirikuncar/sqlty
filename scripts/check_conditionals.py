@@ -16,9 +16,7 @@ from tree_sitter import Language, Node, Parser
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_CONDITIONS = 2
-GENERATED = re.compile(
-    r"^rust/crates/(sqlty-python/src/types/stdlib_table|sqlty-sql/src/analyzer/pg_record_functions)\.rs$"
-)
+GENERATED = re.compile(r"^rust/crates/sqlty-python/src/types/stdlib_table\.rs$")
 PYTHON = Language(tree_sitter_python.language())
 JAVASCRIPT = Language(tree_sitter_javascript.language())
 LANGUAGES = {

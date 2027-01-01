@@ -261,4 +261,103 @@ CREATE TABLE t (epoch DOUBLE NOT NULL, maybe DOUBLE, at TIMESTAMPTZ NOT NULL);
 ```sql
 SELECT to_timestamp(epoch) AS a, to_timestamp(maybe) AS b, generate_series(at, at, INTERVAL 1 DAY) AS c FROM t
 -- inferred: tuple[datetime.datetime, datetime.datetime | None, list[datetime.datetime]]
+
+-- `generate_series` gives one list in DuckDB, not a row per value.
+SELECT (SELECT generate_series(1, 3)) AS one, (SELECT unnest([1, 2]) LIMIT 1) AS first
+-- columns: one: list[int] (ARRAY<BIGINT>)
+-- columns: first: None (None)
+```
+
+## DuckDB aggregates are NULL over no rows
+
+Every aggregate a rule names is one, whatever its name means in another dialect. `kurtosis`
+and `skewness` are also NULL over too few rows.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (k INTEGER NOT NULL, x DOUBLE NOT NULL, b BOOLEAN NOT NULL);
+```
+
+```sql
+SELECT mean(x) AS m, product(x) AS p, first(CAST(k AS DECIMAL)) AS f, count_if(b) AS c, sem(x) AS s FROM t
+-- columns: m: float | None (DOUBLE)
+-- columns: p: float | None (DOUBLE)
+-- columns: f: decimal.Decimal | None (DECIMAL)
+-- columns: c: int | None (INT128)
+-- columns: s: float | None (DOUBLE)
+
+SELECT k, mean(x) AS m, kurtosis(x) AS w, skewness(x) AS s FROM t GROUP BY k
+-- columns: k: int (INT)
+-- columns: m: float (DOUBLE)
+-- columns: w: float | None (DOUBLE)
+-- columns: s: float | None (DOUBLE)
+```
+
+## DuckDB aggregates that return one of the values, or a list of them
+
+`max(x, n)` is the list of the `n` greatest values, not the greater of two.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (i INTEGER NOT NULL, r REAL NOT NULL, n DECIMAL(10, 2) NOT NULL, d DATE NOT NULL, ts TIMESTAMP NOT NULL);
+```
+
+```sql
+SELECT max(i, 2) AS a, min(d, 3) AS b, max(i) AS c, first(i) AS d, last(d) AS e, arbitrary(n) AS f, any_value(ts) AS g, sum(r) AS h FROM t
+-- columns: a: list[int] | None (ARRAY<INT>)
+-- columns: b: list[datetime.date] | None (ARRAY<DATE>)
+-- columns: c: int | None (INT)
+-- columns: d: int | None (INT)
+-- columns: e: datetime.date | None (DATE)
+-- columns: f: decimal.Decimal | None (DECIMAL(10, 2))
+-- columns: g: datetime.datetime | None (TIMESTAMP)
+-- columns: h: float | None (DOUBLE)
+-- rules: a: duckdb.aggregate.min-max-list / duckdb.aggregate.min-max-list
+-- rules: b: duckdb.aggregate.min-max-list / duckdb.aggregate.min-max-list
+-- rules: c: duckdb.aggregate.min-max / duckdb.aggregate.min-max
+-- rules: d: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: e: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: f: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: g: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: h: duckdb.aggregate.sum-floats / duckdb.aggregate.sum-floats
+
+SELECT i, max(r, 2) AS a, first(d) AS b FROM t GROUP BY i
+-- columns: i: int (INT)
+-- columns: a: list[float] (ARRAY<FLOAT>)
+-- columns: b: datetime.date (DATE)
+
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS a, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS b, percentile_cont(0.5) WITHIN GROUP (ORDER BY d) AS c, percentile_cont(0.5) WITHIN GROUP (ORDER BY ts) AS d, percentile_cont([0.2, 0.5]) WITHIN GROUP (ORDER BY d) AS e FROM t
+-- columns: a: float | None (DOUBLE)
+-- columns: b: decimal.Decimal | None (DECIMAL(10, 2))
+-- columns: c: datetime.datetime | None (TIMESTAMP)
+-- columns: d: datetime.datetime | None (TIMESTAMP)
+-- columns: e: list[datetime.datetime] | None (ARRAY<TIMESTAMP>)
+```
+
+## A name another dialect aggregates is a plain function
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (k INTEGER NOT NULL);
+CREATE FUNCTION product(x INTEGER) RETURNS INTEGER STRICT LANGUAGE sql AS 'SELECT x';
+```
+
+```python
+from sqlty import SQL
+
+# error:
+q = SQL[tuple[int, int]]("--sql\nSELECT k, product(k) FROM t")
 ```

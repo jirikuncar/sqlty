@@ -279,8 +279,8 @@ SELECT LOWER(bits) AS a, TRIM(bits) AS b, SUBSTRING(bits, 1) AS c, CONCAT(name, 
 -- columns: g: bytes | None (VARBINARY)
 -- columns: h: str (TEXT)
 -- rules: a: mysql.string.binary / mysql.string.binary
--- rules: b: - / -
--- rules: c: - / -
+-- rules: b: common.string.part / common.string.part
+-- rules: c: common.string.part / common.string.part
 -- rules: d: mysql.string.bit-any-argument / mysql.string.bit-any-argument
 -- rules: e: mysql.string.binary-any-argument-leading / mysql.string.binary-any-argument-leading
 -- rules: f: mysql.string.binary-any-argument-nullable / mysql.string.binary-any-argument-nullable

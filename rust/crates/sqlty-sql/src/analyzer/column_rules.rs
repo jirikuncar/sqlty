@@ -42,7 +42,7 @@ impl Analyzer<'_> {
                     _ => None,
                 }
             }
-            _ => None,
+            _ => self.syntax_explained(expr, scope),
         };
         (rule, rule)
     }

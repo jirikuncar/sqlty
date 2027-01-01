@@ -11,8 +11,8 @@ paths:
 # Inference rules
 
 - Type operators, functions, aggregates and JSON accessors with `*.inference.toml` rules in
-  `rust/crates/sqlty-sql/rules/`, not in Rust. `build.rs` compiles them into match arms.
-  Format, lookup order and how to verify a reference:
+  `rust/crates/sqlty-sql/rules/`, not in Rust. `build.rs` compiles their signatures into
+  tables. Format, lookup order and how to verify a reference:
   [`rules/README.md`](../../rust/crates/sqlty-sql/rules/README.md).
 - A result that needs code (it depends on an argument's value) gets a `@` result kind in
   `compile.rs`, cited by the rule.

@@ -10,12 +10,10 @@ use super::ast::{row_items, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::facts::{merge, restrict, restricted, shown, ColumnValues, Facts, Learned};
-use super::functions::{function_name, is_aggregate_call, positional_args};
+use super::functions::{function_name, positional_args};
 use super::hashing::ExprKey;
-use super::inference::FunctionNullability;
+use super::inference::{Aggregate, FunctionNullability};
 use super::json::is_null_literal;
-use super::nullability::rows_pass_where;
-use super::registry::{lookup, Behavior};
 use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
@@ -192,7 +190,7 @@ impl<'a> Analyzer<'a> {
         let plain = select.from.len() == 1
             && select.from[0].joins.is_empty()
             && select.distinct.is_none()
-            && rows_pass_where(select, self.dialect)
+            && self.rows_pass_where(select)
             && matches!(&select.group_by, sqlparser::ast::GroupByExpr::Expressions(by, _) if by.is_empty());
         let projected = projected.filter(|_| plain)?;
         let (mut analyzer, scope) = self.scope_of(&select.from).ok()?;
@@ -372,6 +370,12 @@ impl<'a> Analyzer<'a> {
         match cond {
             Expr::IsNull(inner) if !truth => self.proven(inner, scope),
             Expr::IsNotNull(inner) if truth => self.proven(inner, scope),
+            Expr::Between {
+                expr,
+                negated,
+                low,
+                high,
+            } if truth != *negated => self.proven_all(&[expr, low, high], scope),
             Expr::IsNull(inner) | Expr::IsNotNull(inner)
                 if matches!(**inner, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) =>
             {
@@ -580,7 +584,7 @@ impl<'a> Analyzer<'a> {
         let Some(selection) = select
             .selection
             .as_ref()
-            .filter(|_| rows_pass_where(select, self.dialect))
+            .filter(|_| self.rows_pass_where(select))
         else {
             return Learned::default();
         };
@@ -613,9 +617,10 @@ impl<'a> Analyzer<'a> {
             self.function_rule(name, args, scope),
             Ok(Some((rule, _))) if matches!(
                 rule.nullability,
-                FunctionNullability::Strict | FunctionNullability::Aggregate
+                FunctionNullability::Strict
+                    | FunctionNullability::Aggregate(Aggregate::Values | Aggregate::Nullable)
             )
-        ) && lookup(name).is_none_or(|info| info.behavior != Behavior::AlwaysValued)
+        )
     }
 
     #[recursive::recursive]
@@ -669,17 +674,7 @@ impl<'a> Analyzer<'a> {
                 ..
             }
             | Expr::AnyOp { .. } => return learned,
-            Expr::Between {
-                expr: inner,
-                low,
-                high,
-                ..
-            } => {
-                return self
-                    .proven(inner, scope)
-                    .union(self.proven(low, scope))
-                    .union(self.proven(high, scope))
-            }
+            Expr::Between { expr: inner, .. } => return self.proven(inner, scope),
             Expr::Like {
                 expr: inner,
                 pattern,
@@ -703,7 +698,7 @@ impl<'a> Analyzer<'a> {
             Expr::Function(func) => {
                 learned.exprs.insert(ExprKey::of(expr));
                 let args = positional_args(&func.args);
-                let of_rows = self.per_group && is_aggregate_call(expr);
+                let of_rows = self.per_group && self.is_aggregate(expr);
                 if func.over.is_none()
                     && !of_rows
                     && self.is_strict_call(&function_name(func), &args, scope)
@@ -720,6 +715,12 @@ impl<'a> Analyzer<'a> {
         learned
     }
 
+    fn proven_all(&self, parts: &[&Expr], scope: &Scope) -> Learned {
+        { parts.iter() }.fold(Learned::default(), |learned, part| {
+            learned.union(self.proven(part, scope))
+        })
+    }
+
     fn proven_rows(&self, sides: [&Expr; 2], scope: &Scope) -> Learned {
         match sides.into_iter().all(is_row) {
             true => (self.proven_row(sides[0], scope)).union(self.proven_row(sides[1], scope)),
@@ -733,9 +734,7 @@ impl<'a> Analyzer<'a> {
             SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
         );
         let items = row_items(expr).filter(|_| by_field).unwrap_or_default();
-        (items.into_iter()).fold(Learned::default(), |learned, item| {
-            learned.union(self.proven(item, scope))
-        })
+        self.proven_all(&items, scope)
     }
 
     fn proven_chain(&self, expr: &Expr, scope: &Scope) -> Learned {

@@ -1,0 +1,70 @@
+# The SQL types rules name, by the name `sql_type.rs` gives them, and what they have in
+# common. `README.md` describes each key.
+
+names = [
+    "UDECIMAL", "UTINYINT", "USMALLINT", "UMEDIUMINT", "UINT", "UBIGINT", "UDOUBLE",
+    "SMALLINT", "TINYINT", "MEDIUMINT", "INT", "BIGINT", "INT128", "UINT128", "DECIMAL",
+    "NUMERIC", "REAL", "FLOAT", "DOUBLE", "TEXT", "VARCHAR", "CHAR", '"CHAR"', "BOOLEAN",
+    "DATE", "TIME", "TIMETZ", "TIMESTAMP", "TIMESTAMPTZ", "DATETIME", "INTERVAL", "JSON",
+    "JSONB", "UUID", "BYTEA", "BLOB", "VARBINARY", "BINARY", "INET", "CIDR", "MACADDR",
+    "HSTORE", "LTREE", "LQUERY", "VECTOR", "HALFVEC", "SPARSEVEC", "TSVECTOR", "TSQUERY",
+    "PATH", "LSEG", "XID", "NAME", "REGTYPE", "RECORD", "MONEY", "INT4RANGE", "INT8RANGE",
+    "NUMRANGE", "DATERANGE", "TSRANGE", "TSTZRANGE", "INT4MULTIRANGE", "INT8MULTIRANGE",
+    "NUMMULTIRANGE", "DATEMULTIRANGE", "TSMULTIRANGE", "TSTZMULTIRANGE", "OID", "XML",
+    "ACLITEM", "POINT", "LINE", "BOX", "CIRCLE", "POLYGON", "GEOMETRY", "GEOGRAPHY", "BOX2D",
+    "BOX3D", "MACADDR8", "PG_LSN", "PG_SNAPSHOT", "TXID_SNAPSHOT", "TID", "CID", "OIDVECTOR",
+    "INT2VECTOR", "PG_NODE_TREE", "PG_DDL_COMMAND", "CSTRING", "XID8", "OID8", "REGCONFIG", "REGCLASS",
+    "REGCOLLATION", "REGDICTIONARY", "REGDATABASE", "REGNAMESPACE", "REGOPER", "REGOPERATOR",
+    "REGPROC", "REGPROCEDURE", "REGROLE", "BIT", "VARBIT", "YEAR", "ENUM", "SET", "ARRAY",
+    "ARRAY<INT>",
+]
+
+ranks = [
+    ["SMALLINT", "TINYINT"],
+    ["INT", "MEDIUMINT"],
+    ["BIGINT"],
+    ["DECIMAL", "NUMERIC"],
+    ["FLOAT", "REAL"],
+    ["DOUBLE"],
+]
+
+[converted.mysql]
+BIGINT = ["@unsigned", "YEAR", "BIT", "BOOLEAN"]
+DECIMAL = ["UDECIMAL"]
+DOUBLE = ["UDOUBLE", "@text", "ENUM", "SET"]
+
+[converted.sqlite]
+BIGINT = ["BOOLEAN"]
+DOUBLE = ["@text", "BLOB", "VARBINARY", "BINARY"]
+
+[categories]
+Number = ["@numeric"]
+String = ["@text", "NAME"]
+Boolean = ["BOOLEAN"]
+Date = ["DATE", "TIMESTAMP", "TIMESTAMPTZ"]
+Time = ["TIME", "TIMETZ"]
+Interval = ["INTERVAL"]
+Json = ["@json"]
+Uuid = ["UUID"]
+Bytes = ["BYTEA", "VARBINARY"]
+Money = ["MONEY"]
+Array = ["ARRAY"]
+
+[classes]
+integer = ["SMALLINT", "TINYINT", "MEDIUMINT", "INT", "BIGINT"]
+numeric = [
+    "SMALLINT", "TINYINT", "MEDIUMINT", "INT", "BIGINT", "DECIMAL", "NUMERIC", "REAL",
+    "FLOAT", "DOUBLE",
+]
+unsigned = ["UTINYINT", "USMALLINT", "UMEDIUMINT", "UINT", "UBIGINT"]
+text = ["TEXT", "VARCHAR", "CHAR"]
+temporal = ["DATE", "TIME", "DATETIME", "TIMESTAMP", "TIMESTAMPTZ"]
+json = ["JSON", "JSONB"]
+address = ["INET", "CIDR"]
+array = ["ARRAY"]
+binary = ["BYTEA", "BLOB", "VARBINARY", "BINARY"]
+range = ["INT4RANGE", "INT8RANGE", "NUMRANGE", "DATERANGE", "TSRANGE", "TSTZRANGE"]
+multirange = [
+    "INT4MULTIRANGE", "INT8MULTIRANGE", "NUMMULTIRANGE", "DATEMULTIRANGE", "TSMULTIRANGE",
+    "TSTZMULTIRANGE",
+]

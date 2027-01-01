@@ -379,6 +379,8 @@ In PostgreSQL the schema is a catalog that the statements build, not a list of
   apart by their number of arguments, and a built-in function of the same name
   wins. Any function can return NULL, so a call is nullable, unless the function is
   `STRICT` (`RETURNS NULL ON NULL INPUT`): then it is nullable only when an argument is.
+- `CREATE AGGREGATE` types calls to the aggregate by its `STYPE`, or by what its
+  `FINALFUNC` returns when the schema defines that function. A call is nullable.
 - `pg_catalog` and `information_schema` relations are always known, with their
   PostgreSQL column types and `NOT NULL` columns: `pg_class`, `pg_namespace`,
   `pg_attribute`, `pg_type`, `pg_index`, `pg_constraint`, `pg_enum`, `pg_proc`,

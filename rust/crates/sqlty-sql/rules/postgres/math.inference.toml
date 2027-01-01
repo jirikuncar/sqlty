@@ -1,121 +1,118 @@
 # PostgreSQL mathematical functions.
 
-[[function]]
+[[rule]]
 id = "postgres.math.common"
-function = "MOD"
+signatures = ["MOD(_...) -> @common"]
 dialects = ["postgres"]
-type = "@common"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions (mod ( y numeric_type, x numeric_type ) → numeric_type; available for smallint, integer, bigint, and numeric)"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "Both arguments convert to the narrowest listed type that holds the two."
 
-[[function]]
+[[rule]]
 id = "postgres.math.random"
-function = "RANDOM"
+signatures = ["RANDOM(_...) -> @random"]
 dialects = ["postgres"]
-type = "@random"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.6 Random Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE"
 reasoning = "Without arguments the result is `double precision`; with bounds it has their type."
 
-[[function]]
+[[rule]]
 id = "postgres.math.real"
-functions = ["CEIL", "CEILING", "FLOOR", "SQRT", "EXP", "LN", "LOG10", "POWER", "SIGN"]
+signatures = [
+    "CEIL | CEILING | FLOOR | SQRT | EXP | LN | LOG10 | SIGN(_: DOUBLE, _...) -> @real",
+    "POWER | POW(REAL | FLOAT | DOUBLE, DECIMAL | NUMERIC, _...) -> DOUBLE",
+    "POWER | POW(DECIMAL | NUMERIC, REAL | FLOAT | DOUBLE, _...) -> DOUBLE",
+    "POWER | POW(DECIMAL | NUMERIC, _: DECIMAL, _...) -> DECIMAL",
+    "POWER | POW(_: DECIMAL, DECIMAL | NUMERIC, _...) -> DECIMAL",
+    "POWER | POW(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE",
+]
 dialects = ["postgres"]
-type = "@real"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "Floating-point and integer input give `double precision`, and `numeric` input gives `numeric`."
 
-[[function]]
+[[rule]]
 id = "postgres.math.truncated-address"
-function = "TRUNC"
+signatures = ["TRUNC(MACADDR | MACADDR8, _...) -> @argument-type(0)"]
 dialects = ["postgres"]
-argument = ["MACADDR", "MACADDR8"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.41 MAC Address Functions, Table 9.42 MAC Address 8 Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#MACADDR-FUNCTIONS-TABLE"
 reasoning = "Truncating a MAC address keeps its type: `trunc(macaddr)` gives `macaddr`, `trunc(macaddr8)` gives `macaddr8`."
 
-[[function]]
+[[rule]]
 id = "postgres.math.scaled"
-functions = ["ROUND", "TRUNC", "LOG"]
+signatures = ["ROUND | TRUNC | LOG(_...) -> @scaled"]
 dialects = ["postgres"]
-type = "@scaled"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The one-argument form follows the argument as `ceil` does, and a scale or base makes it `numeric`."
 
-[[function]]
+[[rule]]
 id = "postgres.math.decimal"
-functions = ["TRIM_SCALE", "FACTORIAL", "DIV"]
+signatures = ["TRIM_SCALE | FACTORIAL | DIV(_...) -> DECIMAL"]
 dialects = ["postgres"]
-type = "DECIMAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `numeric` result."
 
-[[function]]
+[[rule]]
 id = "postgres.math.double"
-functions = ["CBRT", "ERF", "ERFC", "RANDOM_NORMAL", "COT", "SIND", "COSD", "TAND", "COTD", "ASIND", "ACOSD", "ATAND", "ATAN2D", "SINH", "COSH", "TANH", "ASINH", "ACOSH", "ATANH"]
+signatures = ["""
+    CBRT | ERF | ERFC | RANDOM_NORMAL | COT | SIND | COSD | TAND | COTD | ASIND | ACOSD | ATAND
+    | ATAN2D | SINH | COSH | TANH | ASINH | ACOSH | ATANH(_...) -> DOUBLE"""]
 dialects = ["postgres"]
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions, Table 9.6 Random Functions, Table 9.7 Trigonometric Functions, Table 9.8 Hyperbolic Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The documentation gives each of these a `double precision` result."
 
-[[function]]
+[[rule]]
 id = "postgres.math.int"
-functions = ["WIDTH_BUCKET", "SCALE", "MIN_SCALE"]
+signatures = ["WIDTH_BUCKET | SCALE | MIN_SCALE(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.math.void"
-function = "SETSEED"
+signatures = ["SETSEED(_...) -> @void"]
 dialects = ["postgres"]
-type = "@void"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.6 Random Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-RANDOM-TABLE"
 reasoning = "The function returns `void`, which the driver reads as None."
 
-[[function]]
+[[rule]]
 id = "postgres.math.common-integer"
-functions = ["GCD", "LCM"]
+signatures = ["GCD | LCM(_...) -> @series"]
 dialects = ["postgres"]
-type = "@series"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
 reasoning = "The overloads take two `integer`, `bigint` or `numeric` arguments and return that type, so the result is the arguments' common type with `smallint` widened to `integer`."
 
-[[function]]
+[[rule]]
 id = "postgres.math.gamma"
-functions = ["GAMMA", "LGAMMA"]
+signatures = ["GAMMA | LGAMMA(_...) -> DOUBLE"]
 dialects = ["postgres"]
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=18"

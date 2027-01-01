@@ -9,12 +9,12 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
-use super::functions::{arg_list, function_name, is_aggregate_call};
-use super::inference::Returns;
+use super::functions::{arg_list, function_name};
+use super::inference::{operand, rows_rules, RowShape, RowsRule};
 use super::misplaced_calls::any_call;
 use super::names::{rename_columns, table_key};
-use super::pg_record_functions::record_columns;
 use super::sources::Scope;
+use super::typed::Typed;
 
 use super::Inferred;
 use crate::column::{any_nullable, Column, Nulls};
@@ -48,27 +48,6 @@ impl FunctionRows {
     }
 }
 
-const SET_RETURNING: &[&str] = &[
-    "GENERATE_SERIES",
-    "GENERATE_SUBSCRIPTS",
-    "UNNEST",
-    "REGEXP_MATCHES",
-    "REGEXP_SPLIT_TO_TABLE",
-    "STRING_TO_TABLE",
-    "JSON_ARRAY_ELEMENTS",
-    "JSON_ARRAY_ELEMENTS_TEXT",
-    "JSONB_ARRAY_ELEMENTS",
-    "JSONB_ARRAY_ELEMENTS_TEXT",
-    "JSON_EACH",
-    "JSON_EACH_TEXT",
-    "JSONB_EACH",
-    "JSONB_EACH_TEXT",
-    "JSON_OBJECT_KEYS",
-    "JSONB_OBJECT_KEYS",
-    "JSONB_PATH_QUERY",
-    "JSONB_PATH_QUERY_TZ",
-];
-
 impl Analyzer<'_> {
     pub(super) fn is_set_returning(&self, func: &Function) -> bool {
         let count = arg_list(&func.args).len();
@@ -78,7 +57,7 @@ impl Analyzer<'_> {
         {
             Some(FunctionReturn::Scalar(_) | FunctionReturn::Row(..)) => false,
             Some(_) => true,
-            None => SET_RETURNING.contains(&function_name(func).as_str()),
+            None => rows_rules(&function_name(func), self.dialect).any(|rule| rule.set),
         }
     }
 
@@ -98,6 +77,16 @@ impl Analyzer<'_> {
         any_call(node, |_, func| self.is_set_returning(func))
     }
 
+    fn rows_rule(&self, name: &str, args: &[&Expr], scope: &Scope) -> Inferred<Option<RowShape>> {
+        let mut rules = rows_rules(name, self.dialect);
+        let typed = match args.first() {
+            Some(first) if rules.clone().any(RowsRule::reads) => self.expr(first, scope)?,
+            _ => Typed::UNKNOWN,
+        };
+        let first = operand(typed.sql());
+        Ok({ rules.find(|rule| rule.applies(first)) }.map(|rule| rule.shape))
+    }
+
     pub(super) fn builtin_rows(
         &self,
         name: &str,
@@ -105,13 +94,6 @@ impl Analyzer<'_> {
         scope: &Scope,
         facts: &Facts,
     ) -> Inferred<Option<FunctionRows>> {
-        let column = |name: &str, sql: &str, nullability| {
-            Column::from_typed(
-                name.to_string(),
-                from_sql_type(sql, self.dialect),
-                nullability,
-            )
-        };
         let scalar = |column: Column| FunctionRows {
             columns: vec![column],
             scalar: true,
@@ -119,6 +101,9 @@ impl Analyzer<'_> {
         let named = |columns: Vec<Column>| FunctionRows {
             columns,
             scalar: false,
+        };
+        let typed = |name: &str, sql: &str, nulls| {
+            Column::from_typed(name.to_string(), from_sql_type(sql, self.dialect), nulls)
         };
         let of = |arg: &Expr| self.nullability(arg, scope, facts);
         let filling = match name {
@@ -133,43 +118,23 @@ impl Analyzer<'_> {
             || filling.map_or(non_null, |arg| of(arg)),
             || Nulls::NON_NULL,
         );
-        if self.dialect == SqlDialect::Sqlite {
-            return Ok(match name {
-                "json_each" | "json_tree" | "jsonb_each" | "jsonb_tree" => Some(named(vec![
-                    Column::unknown("key"),
-                    Column::unknown("value"),
-                    column("type", "TEXT", non_null),
-                    Column::unknown("atom"),
-                    column("id", "BIGINT", non_null),
-                    column("parent", "BIGINT", nullable),
-                    column("fullkey", "TEXT", non_null),
-                    column("path", "TEXT", non_null),
-                ])),
-                _ => None,
-            });
+        let shape = self.rows_rule(&name.to_uppercase(), args, scope)?;
+        if let Some(RowShape::Columns(columns)) = shape {
+            return Ok(Some(named(
+                columns
+                    .iter()
+                    .map(|column| match (column.sql, column.nullable) {
+                        (None, _) => Column::unknown(column.name),
+                        (Some(sql), true) => typed(column.name, sql, nullable),
+                        (Some(sql), false) => typed(column.name, sql, non_null),
+                    })
+                    .collect(),
+            )));
         }
         if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return Ok(None);
         }
         Ok(match name {
-            "generate_series" => Some(scalar(Column::from_typed(
-                name.to_string(),
-                self.function_type(Returns::Series, args, scope)?,
-                non_null,
-            ))),
-            "unnest" if args.len() == 1 && self.expr(args[0], scope)?.sql() == Some("TSVECTOR") => {
-                Some(named(vec![
-                    column("lexeme", "TEXT", non_null),
-                    column("positions", "ARRAY<SMALLINT>", nullable),
-                    column("weights", "ARRAY<TEXT>", nullable),
-                ]))
-            }
-            "pg_input_error_info" => Some(named(
-                ["message", "detail", "hint", "sql_error_code"]
-                    .into_iter()
-                    .map(|name| column(name, "TEXT", nullable))
-                    .collect(),
-            )),
             "unnest" => {
                 let constructed: Vec<_> = args
                     .iter()
@@ -200,25 +165,6 @@ impl Analyzer<'_> {
                     columns,
                 })
             }
-            "regexp_split_to_table" | "jsonb_object_keys" | "json_object_keys" => {
-                Some(scalar(column(name, "TEXT", non_null)))
-            }
-            "jsonb_path_query" | "jsonb_path_query_tz" => {
-                Some(scalar(column(name, "JSONB", non_null)))
-            }
-            "jsonb_array_elements" => Some(named(vec![column("value", "JSONB", non_null)])),
-            "json_array_elements" => Some(named(vec![column("value", "JSON", non_null)])),
-            "jsonb_array_elements_text" | "json_array_elements_text" => {
-                Some(named(vec![column("value", "TEXT", nullable)]))
-            }
-            "jsonb_each" => Some(named(vec![
-                column("key", "TEXT", non_null),
-                column("value", "JSONB", non_null),
-            ])),
-            "json_each" => Some(named(vec![
-                column("key", "TEXT", non_null),
-                column("value", "JSON", non_null),
-            ])),
             "jsonb_populate_record"
             | "json_populate_record"
             | "jsonb_populate_recordset"
@@ -243,16 +189,6 @@ impl Analyzer<'_> {
                         )
                     })
             }
-            "jsonb_each_text" | "json_each_text" => Some(named(vec![
-                column("key", "TEXT", non_null),
-                column("value", "TEXT", nullable),
-            ])),
-            _ if let Some(columns) = record_columns(name) => Some(named(
-                columns
-                    .iter()
-                    .map(|&(column_name, sql)| column(column_name, sql, nullable))
-                    .collect(),
-            )),
             _ => {
                 let call = Expr::Function(Function {
                     name: ObjectName::from(vec![Ident::new(name)]),
@@ -271,7 +207,7 @@ impl Analyzer<'_> {
                     over: None,
                     within_group: Vec::new(),
                 });
-                if is_aggregate_call(&call)
+                if self.is_aggregate(&call)
                     || self
                         .function_rule(&name.to_uppercase(), args, scope)?
                         .is_none()
@@ -279,8 +215,13 @@ impl Analyzer<'_> {
                     return Ok(None);
                 }
                 let typed = self.expr(&call, scope)?;
-                (typed.is_known() && typed.sql() != Some("RECORD")).then(|| {
-                    let nullability = self.nullability(&call, scope, &Facts::default());
+                let named =
+                    typed.is_known() || matches!(shape, Some(RowShape::Scalar { nullable: false }));
+                (named && typed.sql() != Some("RECORD")).then(|| {
+                    let nullability = match shape {
+                        Some(RowShape::Scalar { nullable: false }) => non_null,
+                        _ => self.nullability(&call, scope, facts),
+                    };
                     scalar(Column::from_typed(name.to_string(), typed, nullability))
                 })
             }

@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
+from signatures import function_rules, parameters, slots
 
 from sqlty import core
 
@@ -38,7 +39,7 @@ RULES = ROOT / "rust" / "crates" / "sqlty-sql" / "rules"
 OUTPUT = RULES / "duckdb" / "catalog.inference.toml"
 MDTEST = ROOT / "tests" / "mdtest" / "duckdb" / "catalog.md"
 CATALOG = ROOT / "rust" / "crates" / "sqlty-sql" / "functions" / "duckdb.txt"
-COMPILER = RULES / "compile.rs"
+TYPES = RULES / "types.toml"
 
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 SKIPPED_NAME = re.compile(r"^(collate_|icu_collate_|__|pg_|st_|variant_)")
@@ -53,6 +54,7 @@ PARSED = {
     "ceiling",
     "floor",
 }
+NULL_ON_FEW_ROWS = re.compile(r"^(corr|covar_|kurtosis|regr_|skewness)")
 MAY_FIND_NOTHING = re.compile(
     r"^try_|extract|^json_|element_at|position|indexof|^nullif$|getvariable|current_setting|"
     r"^(list|array)_(min|max|first|last|any_value|aggr|aggregate|reduce)|^map_|^struct_|^union_"
@@ -100,8 +102,8 @@ class Overload:
 
 
 def sql_types() -> set[str]:
-    block = COMPILER.read_text().split("const SQL_TYPES", 1)[1].split("];", 1)[0]
-    return set(re.findall(r'"([A-Z0-9]+)"', block)) - {"ARRAY"}
+    names = tomllib.loads(TYPES.read_text())["names"]
+    return {name for name in names if name.isalnum()} - {"ARRAY"}
 
 
 def ruled_names() -> set[str]:
@@ -109,10 +111,7 @@ def ruled_names() -> set[str]:
     for path in RULES.rglob("*.inference.toml"):
         if path == OUTPUT or path.parent.name not in ("common", "duckdb"):
             continue
-        for table in tomllib.loads(path.read_text()).get("function", []):
-            names.update(
-                n.lower() for n in [table.get("function"), *table.get("functions", [])] if n
-            )
+        names.update(rule.name for rule in function_rules(path))
     return names
 
 
@@ -139,6 +138,11 @@ def family(duckdb_type: str, known: set[str]) -> str | None:
         return "TEXT_FAMILY"
     sql = canonical(duckdb_type, known)
     return "ARRAY" if sql and sql.startswith("ARRAY<") else sql
+
+
+def parameter(duckdb_type: str, known: set[str]) -> str | None:
+    sql = canonical(duckdb_type, known)
+    return "TEXT" if sql == "VARCHAR" else sql
 
 
 def literal(duckdb_type: str) -> str | None:
@@ -190,6 +194,7 @@ class Rule:
     keys: list[tuple[str, ...]]
     by: int
     example: str
+    parameters: list[str | None]
 
 
 def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
@@ -209,6 +214,9 @@ def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
     for name, typed in sorted(by_name.items()):
         if all(result is None for _, result in typed):
             continue
+        given = parameters(
+            [tuple(parameter(p, known) for p in overload.params) for overload, _ in typed]
+        )
         groups = None
         for by in (0, 1, 2):
             keyed: dict[tuple[str, ...], tuple[str | None, Overload]] = {}
@@ -238,7 +246,7 @@ def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
             example = _call(overload, lambda p: literal(p) or f"CAST(NULL AS {p})")
             rule = merged.setdefault(
                 (result, nullability, key if by == 2 else ()),
-                Rule(name, result, nullability, [], by, example),
+                Rule(name, result, nullability, [], by, example, given),
             )
             rule.keys.append(key)
         out.extend(merged.values())
@@ -253,7 +261,9 @@ def _nullability(conn: duckdb.DuckDBPyConnection, overload: Overload) -> str:
     nulls = _call(overload, lambda p: f"CAST(NULL AS {p})")
     if overload.kind == "aggregate":
         ok, empty = value(conn, f"SELECT {nulls} FROM range(0)")
-        return "non-null" if ok and empty is not None else "aggregate"
+        if ok and empty is not None:
+            return "aggregate-non-null"
+        return "aggregate-nullable" if NULL_ON_FEW_ROWS.search(overload.name) else "aggregate"
     if not all(literal(p) for p in overload.params):
         return "nullable"
     ok, from_null = value(conn, f"SELECT {nulls}")
@@ -288,21 +298,10 @@ def toml(rules: list[Rule], version: str) -> str:
         suffix = f"-{counts[rule.name]}" if counts[rule.name] > 1 else ""
         lines += [
             "",
-            "[[function]]",
+            "[[rule]]",
             f'id = "duckdb.catalog.{rule.name.replace("_", "-")}{suffix}"',
-            f'function = "{rule.name.upper()}"',
+            f'signatures = ["{signature(rule)}"]',
             'dialects = ["duckdb"]',
-        ]
-        if rule.by == 1:
-            args = sorted({t for key in rule.keys for t in predicate(key[0])})
-            lines.append(f"argument = {_list(args)}")
-        elif rule.by == 2:
-            if len(rule.keys) > 1:
-                raise ValueError(f"{rule.name}: several argument pairs give {rule.result}")
-            first, second = rule.keys[0]
-            lines.append(f"arguments = [{_list(predicate(first))}, {_list(predicate(second))}]")
-        lines += [
-            f'type = "{rule.result}"',
             f'nullability = "{rule.nullability}"',
             f'reference.duckdb = "DuckDB {version} duckdb_functions(): {rule.name}"',
             'versions.duckdb = ">=0"',
@@ -316,8 +315,18 @@ def _example(rule: Rule) -> str:
     return rule.example.replace('"', "'")
 
 
-def _list(items: list[str]) -> str:
-    return "[" + ", ".join(f'"{item}"' for item in items) + "]"
+def signature(rule: Rule) -> str:
+    match rule.by:
+        case 0:
+            operands = []
+        case 1:
+            operands = [sorted({t for key in rule.keys for t in predicate(key[0])})]
+        case _ if len(rule.keys) > 1:
+            raise ValueError(f"{rule.name}: several argument pairs give {rule.result}")
+        case _:
+            operands = [predicate(key) for key in rule.keys[0]]
+    types = [" | ".join(operand) for operand in operands]
+    return f"{rule.name.upper()}({slots(types, rule.parameters)}) -> {rule.result}"
 
 
 def mdtest(rules: list[Rule]) -> str:
@@ -366,7 +375,7 @@ def main() -> int:
     for path, text in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    rules_written = outputs[OUTPUT].count("[[function]]")
+    rules_written = outputs[OUTPUT].count("[[rule]]")
     print(
         f"{rules_written} rules; left out, overloads sqlty cannot tell apart: {', '.join(dropped)}"
     )

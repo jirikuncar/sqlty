@@ -16,9 +16,9 @@ The second query is inferable by now, so the message suggests its row type.
 ```python
 from sqlty import SQL, UNTYPED
 
-# error: [unsupported-syntax] "expression `count(*) || %s` is not typed"
+# error: [unsupported-syntax] "expression `1 OPERATOR(pg_catalog.+) %s` is not typed"
 # error: [untyped-query] "SQL[UNTYPED] has no inferable row type"
-q = SQL[UNTYPED]("--sql\nSELECT count(*) || %s AS v")
+q = SQL[UNTYPED]("--sql\nSELECT 1 OPERATOR(pg_catalog.+) %s AS v")
 ```
 
 ## The cause is named

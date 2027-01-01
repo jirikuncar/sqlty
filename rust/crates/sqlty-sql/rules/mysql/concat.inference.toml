@@ -2,9 +2,8 @@
 
 [[rule]]
 id = "mysql.concat.or"
-operator = "StringConcat"
+signatures = ["StringConcat(_, _) -> @unknown"]
 dialects = ["mysql"]
-type = "@unknown"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.3 Logical Operators (|| is a synonym for OR unless PIPES_AS_CONCAT is enabled)"
 versions.mysql = ">=0"
 docs.mysql = "logical-operators.html#operator_or"

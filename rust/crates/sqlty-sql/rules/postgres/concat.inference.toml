@@ -1,11 +1,21 @@
 # PostgreSQL `||`: JSONB, then arrays, then the common rules (text).
 
 [[rule]]
-id = "postgres.concat.jsonb"
-operator = "StringConcat"
+id = "postgres.concat.text-jsonb"
+signatures = [
+    "StringConcat(@text, JSONB) -> TEXT",
+    "StringConcat(JSONB, @text) -> TEXT",
+]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "JSONB"
+reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (text || anynonarray → text)"
+versions.postgres = ">=0"
+docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
+reasoning = "A `text` value turns the other side into text. A literal has no type yet, so it is read as jsonb."
+
+[[rule]]
+id = "postgres.concat.jsonb"
+signatures = ["StringConcat(JSONB, _) -> JSONB"]
+dialects = ["postgres"]
 shadows = ["postgres.concat.array-right"]
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb || jsonb → jsonb)"
 versions.postgres = ">=0"
@@ -14,10 +24,8 @@ reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
 id = "postgres.concat.jsonb-right-operand"
-operator = "StringConcat"
+signatures = ["StringConcat(_, JSONB) -> JSONB"]
 dialects = ["postgres"]
-right = ["JSONB"]
-type = "JSONB"
 shadows = ["postgres.concat.array"]
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb || jsonb → jsonb)"
 versions.postgres = ">=0"
@@ -26,11 +34,8 @@ reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
 id = "postgres.concat.arrays"
-operator = "StringConcat"
+signatures = ["StringConcat(@array: @common, @array: @common) -> @common"]
 dialects = ["postgres"]
-left = ["@array"]
-right = ["@array"]
-type = "@common"
 reference.postgres = "PostgreSQL 17 documentation, 9.19, Table 9.54 Array Operators (anycompatiblearray || anycompatiblearray → anycompatiblearray)"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-OPERATORS-TABLE"
@@ -38,33 +43,26 @@ reasoning = "Two arrays concatenate into an array of their common element type."
 
 [[rule]]
 id = "postgres.concat.array"
-operator = "StringConcat"
+signatures = ["StringConcat(@array, _) -> @appended"]
 dialects = ["postgres"]
-left = ["@array"]
-type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.19, Table 9.54 Array Operators (anycompatiblearray || anycompatible → anycompatiblearray)"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-OPERATORS-TABLE"
-reasoning = "Appending an element keeps the array's type."
+reasoning = "The elements and the appended value get their common type."
 
 [[rule]]
 id = "postgres.concat.array-right"
-operator = "StringConcat"
+signatures = ["StringConcat(_, @array) -> @appended"]
 dialects = ["postgres"]
-right = ["@array"]
-type = "@right"
 reference.postgres = "PostgreSQL 17 documentation, 9.19, Table 9.54 Array Operators (anycompatible || anycompatiblearray → anycompatiblearray)"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-OPERATORS-TABLE"
-reasoning = "Prepending an element keeps the array's type."
+reasoning = "The prepended value and the elements get their common type."
 
 [[rule]]
 id = "postgres.concat.bytea"
-operator = "StringConcat"
+signatures = ["StringConcat(@binary, @binary) -> @left"]
 dialects = ["postgres"]
-left = ["@binary"]
-right = ["@binary"]
-type = "@left"
 reference.postgres = "PostgreSQL 17 documentation, 9.5, Table 9.11 SQL Binary String Functions and Operators (bytea || bytea → bytea)"
 versions.postgres = ">=0"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-SQL"
@@ -72,11 +70,8 @@ reasoning = "Two binary strings concatenate into a binary string."
 
 [[rule]]
 id = "postgres.concat.bits"
-operator = "StringConcat"
+signatures = ["StringConcat(BIT | VARBIT, BIT | VARBIT) -> VARBIT"]
 dialects = ["postgres"]
-left = ["BIT", "VARBIT"]
-right = ["BIT", "VARBIT"]
-type = "VARBIT"
 reference.postgres = "PostgreSQL 17 documentation, 9.6, Table 9.14 Bit String Operators (bit || bit → bit)"
 versions.postgres = ">=0"
 docs.postgres = "functions-bitstring.html#FUNCTIONS-BIT-STRING-OP-TABLE"

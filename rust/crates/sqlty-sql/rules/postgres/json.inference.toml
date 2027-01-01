@@ -3,12 +3,9 @@
 
 [[rule]]
 id = "postgres.json.arrow-json"
-operator = "Arrow"
+signatures = ["Arrow(JSON, _: TEXT) -> JSON"]
 dialects = ["postgres"]
-left = ["JSON"]
-type = "JSON"
 nullability = "nullable"
-right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json -> text → json, json -> integer → json)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
@@ -16,12 +13,9 @@ reasoning = "`->` on a json value gives json; a missing member or element gives 
 
 [[rule]]
 id = "postgres.json.arrow-jsonb"
-operator = "Arrow"
+signatures = ["Arrow(JSONB, _: TEXT) -> JSONB"]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "JSONB"
 nullability = "nullable"
-right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (jsonb -> text → jsonb, jsonb -> integer → jsonb)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
@@ -29,9 +23,8 @@ reasoning = "`->` on a jsonb value gives jsonb; a missing member or element give
 
 [[rule]]
 id = "postgres.json.arrow"
-operator = "Arrow"
+signatures = ["Arrow(_, _) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (jsonb -> text → jsonb)"
 versions.postgres = ">=0"
@@ -40,12 +33,9 @@ reasoning = "`->` on a value of unknown type is read as jsonb's, the type Postgr
 
 [[rule]]
 id = "postgres.json.hash-arrow-json"
-operator = "HashArrow"
+signatures = ["HashArrow(JSON, _: ARRAY<TEXT>) -> JSON"]
 dialects = ["postgres"]
-left = ["JSON"]
-type = "JSON"
 nullability = "nullable"
-right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json #> text[] → json)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
@@ -53,12 +43,9 @@ reasoning = "`#>` on a json value gives json; a missing path gives NULL."
 
 [[rule]]
 id = "postgres.json.hash-arrow-jsonb"
-operator = "HashArrow"
+signatures = ["HashArrow(JSONB, _: ARRAY<TEXT>) -> JSONB"]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "JSONB"
 nullability = "nullable"
-right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (jsonb #> text[] → jsonb)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
@@ -66,9 +53,8 @@ reasoning = "`#>` on a jsonb value gives jsonb; a missing path gives NULL."
 
 [[rule]]
 id = "postgres.json.hash-arrow"
-operator = "HashArrow"
+signatures = ["HashArrow(_, _) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (jsonb #> text[] → jsonb)"
 versions.postgres = ">=0"
@@ -77,11 +63,8 @@ reasoning = "`#>` on a value of unknown type is read as jsonb's, the type Postgr
 
 [[rule]]
 id = "postgres.json.hash-minus-json"
-operator = "HashMinus"
+signatures = ["HashMinus(@json, _: ARRAY<TEXT>) -> JSONB"]
 dialects = ["postgres"]
-left = ["@json"]
-type = "JSONB"
-right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb #- text[] → jsonb)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
@@ -89,9 +72,8 @@ reasoning = "`#-` deletes the value at a path and gives the jsonb that remains; 
 
 [[rule]]
 id = "postgres.json.hash-minus"
-operator = "HashMinus"
+signatures = ["HashMinus(_, _) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb #- text[] → jsonb)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
@@ -99,10 +81,8 @@ reasoning = "`#-` exists only for jsonb, so it gives jsonb."
 
 [[rule]]
 id = "postgres.json.minus"
-operator = "Minus"
+signatures = ["Minus(JSONB, _) -> JSONB"]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "JSONB"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb - text → jsonb, jsonb - text[] → jsonb, jsonb - integer → jsonb)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
@@ -110,11 +90,8 @@ reasoning = "`-` deletes keys or an element from a jsonb value and gives the jso
 
 [[rule]]
 id = "postgres.json.key-exists"
-operator = "Question"
+signatures = ["Question(JSONB, _: TEXT) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "BOOLEAN"
-right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb ? text → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
@@ -122,11 +99,8 @@ reasoning = "`?` tests whether a key or array element exists."
 
 [[rule]]
 id = "postgres.json.keys-exist"
-operators = ["QuestionPipe", "QuestionAnd"]
+signatures = ["QuestionPipe | QuestionAnd(JSONB, _: ARRAY<TEXT>) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "BOOLEAN"
-right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb ?| text[] → boolean, jsonb ?& text[] → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
@@ -134,221 +108,211 @@ reasoning = "`?|` and `?&` test whether any or all of the keys exist."
 
 [[rule]]
 id = "postgres.json.contains"
-operators = ["AtArrow", "ArrowAt"]
+signatures = ["AtArrow | ArrowAt(JSONB: JSONB, JSONB: JSONB) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["JSONB"]
-right = ["JSONB"]
-type = "BOOLEAN"
-left-parameter = "JSONB"
-right-parameter = "JSONB"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb @> jsonb → boolean, jsonb <@ jsonb → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
 reasoning = "`@>` and `<@` test containment between two jsonb values, so a placeholder next to one is jsonb."
 
-[[function]]
+[[rule]]
 id = "postgres.json.boolean"
-functions = ["JSONB_PATH_EXISTS", "JSONB_PATH_EXISTS_TZ", "JSONB_EXISTS", "JSONB_EXISTS_ANY", "JSONB_EXISTS_ALL", "JSON_EXISTS"]
+signatures = ["""
+    JSONB_PATH_EXISTS | JSONB_PATH_EXISTS_TZ | JSONB_EXISTS | JSONB_EXISTS_ANY |
+    JSONB_EXISTS_ALL | JSON_EXISTS(_...) -> BOOLEAN"""]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1 Processing and Creating JSON Data, Table 9.46 Additional jsonb Operators (jsonb ? text → boolean), Table 9.46 Additional jsonb Operators (jsonb ?| text[] → boolean), Table 9.46 Additional jsonb Operators (jsonb ?& text[] → boolean); 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.boolean-nullable"
-functions = ["JSONB_PATH_MATCH", "JSONB_PATH_MATCH_TZ"]
+signatures = ["JSONB_PATH_MATCH | JSONB_PATH_MATCH_TZ(_...) -> BOOLEAN"]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1 Processing and Creating JSON Data, Table 9.46 Additional jsonb Operators (jsonb ? text → boolean), Table 9.46 Additional jsonb Operators (jsonb ?| text[] → boolean), Table 9.46 Additional jsonb Operators (jsonb ?& text[] → boolean); 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSONB-OP-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.json.int"
-functions = ["JSONB_ARRAY_LENGTH", "JSON_ARRAY_LENGTH"]
+signatures = ["JSONB_ARRAY_LENGTH | JSON_ARRAY_LENGTH(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.to-json"
-function = "TO_JSON"
+signatures = ["TO_JSON(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives the function a `json` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.build-object"
-function = "JSON_BUILD_OBJECT"
+signatures = ["JSON_BUILD_OBJECT(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives the function a `json` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.json.to-jsonb"
-function = "TO_JSONB"
+signatures = ["TO_JSONB(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives the function a `jsonb` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.jsonb-build-object"
-function = "JSONB_BUILD_OBJECT"
+signatures = ["JSONB_BUILD_OBJECT(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives the function a `jsonb` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.json.json"
-functions = ["ROW_TO_JSON", "JSON_STRIP_NULLS", "JSON_ARRAY_ELEMENTS", "JSON", "JSON_SCALAR", "ARRAY_TO_JSON"]
+signatures = ["""
+    ROW_TO_JSON | JSON_STRIP_NULLS | JSON_ARRAY_ELEMENTS | JSON | JSON_SCALAR |
+    ARRAY_TO_JSON(_...) -> JSON"""]
 dialects = ["postgres"]
-type = "JSON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.json-non-null"
-functions = ["JSON_BUILD_ARRAY", "JSON_OBJECT", "JSON_ARRAY"]
+signatures = ["JSON_BUILD_ARRAY | JSON_OBJECT | JSON_ARRAY(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives each of these a `json` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.json.json-nullable"
-function = "JSON_EXTRACT_PATH"
+signatures = ["JSON_EXTRACT_PATH(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives each of these a `json` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.json.jsonb"
-functions = ["JSONB_OBJECT", "JSONB_STRIP_NULLS", "JSONB_SET", "JSONB_INSERT", "JSONB_ARRAY_ELEMENTS", "JSONB_PATH_QUERY", "JSONB_PATH_QUERY_TZ", "JSONB_PATH_QUERY_ARRAY", "JSONB_PATH_QUERY_ARRAY_TZ"]
+signatures = ["""
+    JSONB_OBJECT | JSONB_STRIP_NULLS | JSONB_SET | JSONB_INSERT | JSONB_ARRAY_ELEMENTS |
+    JSONB_PATH_QUERY | JSONB_PATH_QUERY_TZ | JSONB_PATH_QUERY_ARRAY |
+    JSONB_PATH_QUERY_ARRAY_TZ(_...) -> JSONB"""]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.jsonb-non-null"
-function = "JSONB_BUILD_ARRAY"
+signatures = ["JSONB_BUILD_ARRAY(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.json.jsonb-nullable"
-functions = ["JSONB_EXTRACT_PATH", "JSONB_PATH_QUERY_FIRST", "JSONB_PATH_QUERY_FIRST_TZ", "JSON_QUERY"]
+signatures = ["JSONB_EXTRACT_PATH | JSONB_PATH_QUERY_FIRST | JSONB_PATH_QUERY_FIRST_TZ | JSON_QUERY(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.47 JSON Creation Functions, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-CREATION-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.json.record"
-functions = ["JSON_EACH", "JSONB_EACH", "JSON_EACH_TEXT", "JSONB_EACH_TEXT", "JSON_TO_RECORD", "JSON_TO_RECORDSET", "JSONB_TO_RECORD", "JSONB_TO_RECORDSET"]
+signatures = ["""
+    JSON_EACH | JSONB_EACH | JSON_EACH_TEXT | JSONB_EACH_TEXT | JSON_TO_RECORD |
+    JSON_TO_RECORDSET | JSONB_TO_RECORD | JSONB_TO_RECORDSET(_...) -> RECORD"""]
 dialects = ["postgres"]
-type = "RECORD"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE"
 reasoning = "The documentation gives each of these a `record` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.text"
-functions = ["JSONB_TYPEOF", "JSON_TYPEOF", "JSONB_PRETTY", "JSONB_ARRAY_ELEMENTS_TEXT", "JSON_ARRAY_ELEMENTS_TEXT", "JSON_OBJECT_KEYS", "JSONB_OBJECT_KEYS", "JSON_SERIALIZE"]
+signatures = ["""
+    JSONB_TYPEOF | JSON_TYPEOF | JSONB_PRETTY | JSONB_ARRAY_ELEMENTS_TEXT |
+    JSON_ARRAY_ELEMENTS_TEXT | JSON_OBJECT_KEYS | JSONB_OBJECT_KEYS | JSON_SERIALIZE(_...) ->
+    TEXT"""]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE"
 reasoning = "The documentation gives each of these a `text` result."
 
-[[function]]
+[[rule]]
 id = "postgres.json.text-nullable"
-functions = ["JSON_EXTRACT_PATH_TEXT", "JSONB_EXTRACT_PATH_TEXT", "JSON_VALUE"]
+signatures = ["JSON_EXTRACT_PATH_TEXT | JSONB_EXTRACT_PATH_TEXT | JSON_VALUE(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions; 9.16.3 SQL/JSON Query Functions, Table 9.52 SQL/JSON Query Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE"
 reasoning = "The documentation gives each of these a `text` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.json.populate-record-valid"
-function = "JSONB_POPULATE_RECORD_VALID"
+signatures = ["JSONB_POPULATE_RECORD_VALID(_...) -> BOOLEAN"]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=17"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE"
 reasoning = "The documentation gives the function a `boolean` result. It is NULL when the JSON object is."
 
-[[function]]
+[[rule]]
 id = "postgres.json.set-lax"
-function = "JSONB_SET_LAX"
+signatures = ["JSONB_SET_LAX(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-PROCESSING-TABLE"
 reasoning = "The documentation gives the function a `jsonb` result. It is NULL when the target, the path or a flag is, but not for a NULL `new_value`."
 
-[[function]]
+[[rule]]
 id = "postgres.json.populated"
-functions = ["JSON_POPULATE_RECORD", "JSONB_POPULATE_RECORD", "JSON_POPULATE_RECORDSET", "JSONB_POPULATE_RECORDSET"]
+signatures = ["""
+    JSON_POPULATE_RECORD | JSONB_POPULATE_RECORD | JSON_POPULATE_RECORDSET |
+    JSONB_POPULATE_RECORDSET(_...) -> @argument-type(0)"""]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16 JSON Functions and Operators, Table 9.49 JSON Processing Functions"
 versions.postgres = ">=0"

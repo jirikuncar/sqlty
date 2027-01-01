@@ -1,19 +1,20 @@
 use std::rc::Rc;
 
 use sqlparser::ast::{
-    BinaryOperator, DateTimeField, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator,
-    FunctionArguments,
+    BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator, FunctionArguments,
+    Value,
 };
 
+use super::branches::Branches;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule, Returns};
-use super::registry::lookup;
+use super::inference::{
+    aggregate, function_rules, numeric_rank, operand, FunctionRule, Operand, Returns,
+};
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
-    common_of, compared, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type,
-    strip, value_set,
+    common_of, compared, is_text, mysql_date_add, mysql_date_shift, operand_type, strip,
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
@@ -112,35 +113,11 @@ impl<'a> Analyzer<'a> {
                 for expr in args {
                     typed_args.push(self.expr(expr, scope)?);
                 }
-                let opaque = typed_args
-                    .iter()
-                    .any(|typed| !typed.is_known() && !typed.null);
-                if let Some(common) = common_of(typed_args.iter().cloned(), self.dialect) {
-                    return Ok(if opaque {
-                        strip(common, self.dialect)
-                    } else {
-                        common
-                    });
-                }
-                if self.reject_unmatched("argument", &typed_args) {
-                    return Ok(Typed::UNKNOWN);
-                }
-                let first = typed_args
-                    .iter()
-                    .find(|typed| typed.is_known())
-                    .cloned()
-                    .unwrap_or(Typed::UNKNOWN);
-                Ok(if value_set(&first).is_some() {
-                    strip(first, self.dialect)
-                } else {
-                    first
-                })
+                Ok(self.unified("argument", &typed_args))
             }
-            Returns::Branches(i) => self.function_type(
-                Returns::FirstKnown,
-                args.get(i..).unwrap_or_default(),
-                scope,
-            ),
+            Returns::Branches(guard) => {
+                self.branches_typed("argument", &Branches::of_call(guard, args), scope)
+            }
             Returns::StrToDate(i) => Ok(self.named_by(args.get(i), str_to_date_type)),
             Returns::DatePart(i) => Ok(self.named_by(args.get(i), date_part_type)),
             Returns::Sequence(i) => {
@@ -233,14 +210,6 @@ impl<'a> Analyzer<'a> {
                     None => Ok(Typed::UNKNOWN),
                 }
             }
-            Returns::AtZone(i) => Ok(
-                match operand_type(&arg(i.min(args.len().saturating_sub(1)))?) {
-                    Some("TIMESTAMP") => from_sql_type("TIMESTAMPTZ", self.dialect),
-                    Some("TIMESTAMPTZ") => from_sql_type("TIMESTAMP", self.dialect),
-                    Some("TIME" | "TIMETZ") => from_sql_type("TIMETZ", self.dialect),
-                    _ => Typed::UNKNOWN,
-                },
-            ),
             Returns::Trunc(i) => {
                 let typed = arg(i)?;
                 match operand_type(&typed) {
@@ -292,6 +261,15 @@ impl<'a> Analyzer<'a> {
         if rules.is_empty() || self.unreleased(name) || self.missing(name) {
             return Ok(None);
         }
+        self.applied_rule(rules, args, scope)
+    }
+
+    pub(super) fn applied_rule(
+        &self,
+        rules: &'static [FunctionRule],
+        args: &[&Expr],
+        scope: &Scope,
+    ) -> Inferred<Option<(&'static FunctionRule, RuleArguments)>> {
         let typed = |position: usize| -> Inferred<Option<Typed>> {
             if !rules.iter().any(|rule| rule.reads(position)) {
                 return Ok(None);
@@ -302,7 +280,10 @@ impl<'a> Analyzer<'a> {
             }))
         };
         let typed = [typed(0)?, typed(1)?];
-        let [first, second] = [0, 1].map(|i| operand(typed[i].as_ref().and_then(rule_operand)));
+        let [first, second] = [0, 1].map(|at| {
+            let typed = { &typed }.get(at)?.as_ref()?;
+            rule_argument(args.get(at).copied(), typed)
+        });
         let mut all = Vec::new();
         if rules.iter().any(FunctionRule::reads_all) {
             for arg in args {
@@ -367,43 +348,38 @@ fn str_to_date_type(format: &str) -> &'static str {
     }
 }
 
-fn rule_operand(typed: &Typed) -> Option<&str> {
+pub(super) fn rule_argument(arg: Option<&Expr>, typed: &Typed) -> Option<Operand> {
+    let Some(arg) = arg else {
+        return Some(Operand::ABSENT);
+    };
+    let named = operand(rule_operand(typed));
+    match is_untyped(arg) {
+        true => Some(Operand::untyped(named)),
+        false => named,
+    }
+}
+
+pub(super) fn is_untyped(expr: &Expr) -> bool {
+    match expr {
+        Expr::Nested(inner) => is_untyped(inner),
+        Expr::Value(value) => {
+            matches!(
+                value.value,
+                Value::SingleQuotedString(_) | Value::Null | Value::Placeholder(_)
+            )
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn rule_operand(typed: &Typed) -> Option<&str> {
     typed
         .sql()
         .or_else(|| operand_type(typed))
         .or_else(|| is_text(typed).then_some("TEXT"))
 }
 
-pub(super) fn extract_type(dialect: SqlDialect, field: &DateTimeField) -> Option<&'static str> {
-    let name = field
-        .to_string()
-        .trim_matches(['\'', '"'])
-        .to_ascii_uppercase();
-    match dialect {
-        SqlDialect::COCKROACHDB => Some("DOUBLE"),
-        SqlDialect::Postgres(_) | SqlDialect::Other("generic") => Some("DECIMAL"),
-        SqlDialect::MySql(_) => Some("BIGINT"),
-        SqlDialect::Other("duckdb") => Some(date_part_type(&name)),
-        SqlDialect::ClickHouse => clickhouse_extract_type(&name),
-        _ => None,
-    }
-}
-
-fn clickhouse_extract_type(field: &str) -> Option<&'static str> {
-    Some(match field {
-        "QUARTER" | "MONTH" | "MONTHS" | "WEEK" | "WEEKS" | "DAY" | "DAYS" | "DOW" | "ISODOW"
-        | "HOUR" | "HOURS" | "MINUTE" | "MINUTES" | "SECOND" | "SECONDS" => "UTINYINT",
-        "YEAR" | "YEARS" | "DOY" | "ISOYEAR" | "DECADE" | "MILLISECOND" | "MILLISECONDS" => {
-            "USMALLINT"
-        }
-        "MICROSECOND" | "MICROSECONDS" | "NANOSECOND" | "NANOSECONDS" | "EPOCH" => "UINT",
-        "TIMEZONE_HOUR" => "INT",
-        "CENTURY" | "MILLENNIUM" | "TIMEZONE_MINUTE" => "BIGINT",
-        _ => return None,
-    })
-}
-
-pub(super) fn date_part_type(part: &str) -> &'static str {
+fn date_part_type(part: &str) -> &'static str {
     if part.eq_ignore_ascii_case("epoch") || part.eq_ignore_ascii_case("julian") {
         "DOUBLE"
     } else {
@@ -423,15 +399,16 @@ fn decimal_integer_digits(sql_type: &str) -> u32 {
     }
 }
 
-pub(crate) fn is_aggregate_call(expr: &Expr) -> bool {
+pub(crate) fn is_aggregate_call(expr: &Expr, dialect: SqlDialect) -> bool {
     let Expr::Function(func) = expr else {
         return false;
     };
     let name = function_name(func);
-    let scalar_min_max =
-        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
     func.over.is_none()
-        && !scalar_min_max
-        && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-            || lookup(&name).is_some_and(super::registry::FunctionInfo::is_aggregate))
+        && !is_scalar_min_max(&name, positional_args(&func.args).len(), dialect)
+        && aggregate(&name, dialect).is_some()
+}
+
+pub(super) fn is_scalar_min_max(name: &str, args: usize, dialect: SqlDialect) -> bool {
+    matches!(name, "MIN" | "MAX") && args >= 2 && dialect != SqlDialect::Other("duckdb")
 }

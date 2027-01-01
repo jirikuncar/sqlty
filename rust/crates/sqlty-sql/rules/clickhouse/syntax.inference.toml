@@ -1,0 +1,51 @@
+# ClickHouse's own syntax.
+
+[[rule]]
+id = "clickhouse.syntax.extract-byte"
+signatures = ["Extract:QUARTER | Extract:MONTH | Extract:MONTHS | Extract:WEEK | Extract:WEEKS | Extract:DAY | Extract:DAYS | Extract:DOW | Extract:ISODOW | Extract:HOUR | Extract:HOURS | Extract:MINUTE | Extract:MINUTES | Extract:SECOND | Extract:SECONDS(_...) -> UTINYINT"]
+dialects = ["clickhouse"]
+nullability = "strict"
+reference.clickhouse = "ClickHouse documentation, Date and time functions, toYear, toQuarter, toMonth and the other functions EXTRACT calls"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/functions/date-time-functions"
+reasoning = "The function of each of these parts returns `UInt8`."
+
+[[rule]]
+id = "clickhouse.syntax.extract-short"
+signatures = ["Extract:YEAR | Extract:YEARS | Extract:DOY | Extract:ISOYEAR | Extract:DECADE | Extract:MILLISECOND | Extract:MILLISECONDS(_...) -> USMALLINT"]
+dialects = ["clickhouse"]
+nullability = "strict"
+reference.clickhouse = "ClickHouse documentation, Date and time functions, toYear, toQuarter, toMonth and the other functions EXTRACT calls"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/functions/date-time-functions"
+reasoning = "The function of each of these parts returns `UInt16`."
+
+[[rule]]
+id = "clickhouse.syntax.extract-fraction"
+signatures = ["Extract:MICROSECOND | Extract:MICROSECONDS | Extract:NANOSECOND | Extract:NANOSECONDS | Extract:EPOCH(_...) -> UINT"]
+dialects = ["clickhouse"]
+nullability = "strict"
+reference.clickhouse = "ClickHouse documentation, Date and time functions, toYear, toQuarter, toMonth and the other functions EXTRACT calls"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/functions/date-time-functions"
+reasoning = "The function of each of these parts returns `UInt32`."
+
+[[rule]]
+id = "clickhouse.syntax.extract-zone-hour"
+signatures = ["Extract:TIMEZONE_HOUR(_...) -> INT"]
+dialects = ["clickhouse"]
+nullability = "strict"
+reference.clickhouse = "ClickHouse documentation, Date and time functions, toYear, toQuarter, toMonth and the other functions EXTRACT calls"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/functions/date-time-functions"
+reasoning = "The function of each of these parts returns `Int32`."
+
+[[rule]]
+id = "clickhouse.syntax.extract-long"
+signatures = ["Extract:CENTURY | Extract:MILLENNIUM | Extract:TIMEZONE_MINUTE(_...) -> BIGINT"]
+dialects = ["clickhouse"]
+nullability = "strict"
+reference.clickhouse = "ClickHouse documentation, Date and time functions, toYear, toQuarter, toMonth and the other functions EXTRACT calls"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/functions/date-time-functions"
+reasoning = "The function of each of these parts returns `Int64`."

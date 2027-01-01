@@ -1,176 +1,163 @@
 # MySQL date and time functions.
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.argument-type"
-functions = ["SUBTIME", "ADDTIME"]
+signatures = ["SUBTIME | ADDTIME(_...) -> @argument-type(0)"]
 dialects = ["mysql"]
-type = "@argument-type(0)"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The result has the type of the first argument. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.date-add"
-functions = ["SUBDATE", "DATE_ADD", "DATE_SUB", "ADDDATE"]
+signatures = ["SUBDATE | DATE_ADD | DATE_SUB | ADDDATE(_...) -> @date-add"]
 dialects = ["mysql"]
-type = "@date-add"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "Adding to a DATE gives a DATE for day units and a DATETIME for time units; a DATETIME stays one. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.bigint"
-functions = ["UNIX_TIMESTAMP", "YEAR", "MONTH", "DAY", "DAYOFMONTH", "DAYOFWEEK", "DAYOFYEAR", "HOUR", "MINUTE", "SECOND", "MICROSECOND", "QUARTER", "WEEK", "WEEKDAY", "WEEKOFYEAR", "YEARWEEK", "DATEDIFF", "TIMESTAMPDIFF", "TO_DAYS", "TO_SECONDS", "TIME_TO_SEC", "PERIOD_ADD", "PERIOD_DIFF"]
+signatures = ["""
+    UNIX_TIMESTAMP | YEAR | MONTH | DAY | DAYOFMONTH | DAYOFWEEK | DAYOFYEAR | HOUR | MINUTE |
+    SECOND | MICROSECOND | QUARTER | WEEK | WEEKDAY | WEEKOFYEAR | YEARWEEK | DATEDIFF |
+    TIMESTAMPDIFF | TO_DAYS | TO_SECONDS | TIME_TO_SEC | PERIOD_ADD | PERIOD_DIFF(_...) ->
+    BIGINT"""]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.date"
-functions = ["CURDATE", "UTC_DATE", "FROM_DAYS"]
+signatures = ["CURDATE | UTC_DATE | FROM_DAYS(_...) -> DATE"]
 dialects = ["mysql"]
-type = "DATE"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATE value."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.date-nullable"
-functions = ["DATE", "MAKEDATE", "LAST_DAY"]
+signatures = ["DATE | MAKEDATE | LAST_DAY(_...) -> DATE"]
 dialects = ["mysql"]
-type = "DATE"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATE value. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.datetime"
-functions = ["SYSDATE", "UTC_TIMESTAMP"]
+signatures = ["SYSDATE | UTC_TIMESTAMP(_...) -> DATETIME"]
 dialects = ["mysql"]
-type = "DATETIME"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATETIME value."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.datetime-non-null"
-functions = ["NOW", "CURRENT_TIMESTAMP", "LOCALTIME", "LOCALTIMESTAMP"]
+signatures = ["NOW | CURRENT_TIMESTAMP | LOCALTIME | LOCALTIMESTAMP(_...) -> DATETIME"]
 dialects = ["mysql"]
-type = "DATETIME"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html#function_now"
 reasoning = "The manual describes each of these as returning a DATETIME value. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.from-unixtime-format"
-function = "FROM_UNIXTIME"
+signatures = ["FROM_UNIXTIME(_, @text, _...) -> TEXT"]
 dialects = ["mysql"]
-arguments = [[], ["@text"]]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions (FROM_UNIXTIME(unix_timestamp, format): if format is given, the result is formatted according to the format string)"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html#function_from-unixtime"
 reasoning = "With a format, the timestamp is formatted as a string, as DATE_FORMAT does; NULL for a timestamp out of range."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.datetime-nullable"
-functions = ["TIMESTAMP", "FROM_UNIXTIME", "CONVERT_TZ"]
+signatures = ["TIMESTAMP | FROM_UNIXTIME | CONVERT_TZ(_...) -> DATETIME"]
 dialects = ["mysql"]
-type = "DATETIME"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a DATETIME value. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.text"
-functions = ["DATE_FORMAT", "TIME_FORMAT", "DAYNAME", "MONTHNAME"]
+signatures = ["DATE_FORMAT | TIME_FORMAT | DAYNAME | MONTHNAME(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.text-nullable"
-function = "GET_FORMAT"
+signatures = ["GET_FORMAT(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html#function_get-format"
 reasoning = "The manual describes each of these as returning a string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.time"
-functions = ["CURTIME", "UTC_TIME", "SEC_TO_TIME", "TIMEDIFF"]
+signatures = ["CURTIME | UTC_TIME | SEC_TO_TIME | TIMEDIFF(_...) -> TIME"]
 dialects = ["mysql"]
-type = "TIME"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a TIME value."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.time-non-null"
-function = "CURRENT_TIME"
+signatures = ["CURRENT_TIME(_...) -> TIME"]
 dialects = ["mysql"]
-type = "TIME"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html#function_current-time"
 reasoning = "The manual describes each of these as returning a TIME value. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.time-nullable"
-functions = ["TIME", "MAKETIME"]
+signatures = ["TIME | MAKETIME(_...) -> TIME"]
 dialects = ["mysql"]
-type = "TIME"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html"
 reasoning = "The manual describes each of these as returning a TIME value. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.format"
-function = "STR_TO_DATE"
+signatures = ["STR_TO_DATE(_...) -> @str-to-date(1)"]
 dialects = ["mysql"]
-type = "@str-to-date(1)"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"
 docs.mysql = "date-and-time-functions.html#function_str-to-date"
 reasoning = "A literal format decides between DATE, TIME and DATETIME by the parts it reads. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.datetime.timestamp-add"
-function = "TIMESTAMPADD"
+signatures = ["TIMESTAMPADD(_...) -> @timestamp-add"]
 dialects = ["mysql"]
-type = "@timestamp-add"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions"
 versions.mysql = ">=0"

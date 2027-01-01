@@ -1,0 +1,34 @@
+# The common type of two values where one column or expression takes either: the results of
+# `CASE`, `COALESCE` and set operations.
+
+[[rule]]
+id = "common.type.numbers"
+signatures = ["CommonType(@numeric{2}) -> @promote"]
+reference.postgres = "PostgreSQL 17 documentation, 10.5 UNION, CASE, and Related Constructs"
+versions.postgres = ">=0"
+docs.postgres = "typeconv-union-case.html"
+reasoning = "Two numbers give the wider of their types."
+
+[[rule]]
+id = "common.type.text"
+signatures = [
+    "CommonType(TEXT, @text) -> TEXT",
+    "CommonType(VARCHAR, @text) -> VARCHAR",
+    "CommonType(CHAR, @text) -> CHAR",
+]
+reference.postgres = "PostgreSQL 17 documentation, 10.5 UNION, CASE, and Related Constructs"
+versions.postgres = ">=0"
+docs.postgres = "typeconv-union-case.html"
+reasoning = "Strings convert to each other, so the first type stays."
+
+[[rule]]
+id = "common.type.moments"
+signatures = [
+    "CommonType(DATE{2}) -> DATE",
+    "CommonType(DATE | TIMESTAMP{2}) -> TIMESTAMP",
+    "CommonType(DATE | TIMESTAMP | TIMESTAMPTZ{2}) -> TIMESTAMPTZ",
+]
+reference.postgres = "PostgreSQL 17 documentation, 10.5 UNION, CASE, and Related Constructs"
+versions.postgres = ">=0"
+docs.postgres = "typeconv-union-case.html"
+reasoning = "A date converts to a timestamp, and a timestamp to one with time zone."

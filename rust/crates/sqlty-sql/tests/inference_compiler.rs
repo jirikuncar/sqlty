@@ -12,9 +12,7 @@ use inference::compile;
 const VALID: &str = r#"
 [[rule]]
 id = "test.long-arrow"
-operator = "LongArrow"
-left = ["@json"]
-type = "TEXT"
+signatures = ["LongArrow(@json, _) -> TEXT"]
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, Table 9.45"
 versions.postgres = ">=14"
@@ -42,8 +40,10 @@ fn predicates<'a>(code: &'a str, field: &str) -> Vec<&'a str> {
 fn a_rule_becomes_data_and_a_match_arm() {
     let code = compile_one("rules/common/a.inference.toml", VALID).unwrap();
     assert!(code.contains(r#"id: "test.long-arrow""#));
-    assert_eq!(predicates(&code, "left"), ["JSON | JSONB"]);
-    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[0..1]"));
+    assert!(code.contains("LongArrow(JSON | JSONB, _)\n"));
+    assert!(code.contains(
+        "BinaryOperator::LongArrow => Some(&Symbol { reads_left: true, reads_right: false,"
+    ));
 }
 
 #[test]
@@ -65,36 +65,37 @@ fn no_rules_compile_to_an_empty_table() {
 
 #[test]
 fn custom_operators_match_their_text() {
-    let rule = VALID.replace(r#""LongArrow""#, r#""Custom:<<=""#);
+    let rule = VALID.replace("LongArrow", "Custom:<<=");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains(r#""<<=" => &BINARY_RULES[0..1]"#));
+    assert!(code.contains(r#""<<=" => Some(&Symbol {"#));
 }
 
 #[test]
 fn prefix_operators_get_their_own_match() {
     let rule = VALID
-        .replace(r#""LongArrow""#, r#""Prefix:DoubleAt""#)
-        .replace("left = ", "right = ")
+        .replace("LongArrow(@json, _)", "Prefix:DoubleAt(@json)")
         .replace("nullability = \"nullable\"\n", "");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("UnaryOperator::DoubleAt => &BINARY_RULES[0..1]"));
+    assert!(code.contains(
+        "UnaryOperator::DoubleAt => Some(&Symbol { reads_left: false, reads_right: true,"
+    ));
     assert!(!code.contains("BinaryOperator::DoubleAt"));
 }
 
 #[test]
 fn prefix_operators_have_one_operand_and_its_nullability() {
-    let prefix = VALID.replace(r#""LongArrow""#, r#""Prefix:DoubleAt""#);
+    let prefix = VALID.replace("LongArrow", "Prefix:DoubleAt");
     let message = error("rules/common/a.inference.toml", &prefix);
     assert!(
-        message.ends_with("a prefix operator has no left operand"),
+        message.ends_with("a prefix operator has one operand"),
         "{message}"
     );
-    let nullable = prefix.replace("left = ", "right = ");
+    let nullable = prefix.replace("(@json, _)", "(@json)");
     let message = error("rules/common/a.inference.toml", &nullable);
     assert!(message.contains("drop `nullability`"), "{message}");
     let common = nullable
         .replace("nullability = \"nullable\"\n", "")
-        .replace(r#"type = "TEXT""#, r#"type = "@common""#);
+        .replace("-> TEXT", "-> @common");
     let message = error("rules/common/a.inference.toml", &common);
     assert!(message.ends_with("a SQL type or `@right`"), "{message}");
 }
@@ -112,7 +113,7 @@ fn malformed_toml_names_the_file() {
 fn unknown_fields_are_errors() {
     let message = error(
         "rules/common/a.inference.toml",
-        &VALID.replace("type =", "typo = 1\ntype ="),
+        &VALID.replace("signatures =", "typo = 1\nsignatures ="),
     );
     assert!(message.contains("unknown field `typo`"), "{message}");
 }
@@ -121,11 +122,11 @@ fn unknown_fields_are_errors() {
 fn errors_name_the_rule_and_file() {
     let cases = [
         (
-            VALID.replace(r#"["@json"]"#, r#"["JSONZ"]"#),
+            VALID.replace("@json", "JSONZ"),
             "unknown operand type \"JSONZ\"",
         ),
         (
-            VALID.replace(r#""TEXT""#, r#""STRING""#),
+            VALID.replace("-> TEXT", "-> STRING"),
             "unknown result type \"STRING\"",
         ),
         (
@@ -133,8 +134,8 @@ fn errors_name_the_rule_and_file() {
             "unknown nullability \"maybe\"",
         ),
         (
-            VALID.replace(r#""LongArrow""#, r#""long-arrow""#),
-            "operator \"long-arrow\"",
+            VALID.replace("LongArrow", "long-arrow"),
+            "\"long-arrow\" is neither an upper-case function",
         ),
         (
             VALID.replace("Text out.", ""),
@@ -177,7 +178,7 @@ fn errors_name_the_rule_and_file() {
             "is not a page of the documentation or an https URL",
         ),
         (
-            VALID.replace("operator =", "dialects = [\"postgres\"]\noperator ="),
+            VALID.replace("signatures =", "dialects = [\"postgres\"]\nsignatures ="),
             "a rule in `common/` applies to every dialect",
         ),
     ];
@@ -193,7 +194,7 @@ fn errors_name_the_rule_and_file() {
 
 #[test]
 fn dialect_rules_name_known_dialects() {
-    let rule = VALID.replace("operator =", "dialects = [\"postgress\"]\noperator =");
+    let rule = VALID.replace("signatures =", "dialects = [\"postgress\"]\nsignatures =");
     let message = error("rules/postgres/a.inference.toml", &rule);
     assert!(
         message.contains("unknown dialect \"postgress\""),
@@ -212,7 +213,7 @@ fn duplicate_ids_are_errors() {
         ),
         (
             "rules/common/b.inference.toml".to_string(),
-            VALID.replace(r#""LongArrow""#, r#""HashLongArrow""#),
+            VALID.replace("LongArrow", "HashLongArrow"),
         ),
     ];
     let message = compile(&files).unwrap_err();
@@ -224,7 +225,7 @@ fn duplicate_ids_are_errors() {
 
 #[test]
 fn a_later_rule_an_earlier_one_covers_is_an_error() {
-    let general = VALID.replace("left = [\"@json\"]\n", "");
+    let general = VALID.replace("(@json, _)", "(_, _)");
     let specific = VALID.replace("test.long-arrow", "test.specific");
     let ok = format!(
         "{specific}\n{}",
@@ -244,20 +245,19 @@ fn a_partial_overlap_with_another_result_is_an_error_unless_shadowed() {
     let json = VALID.replace("test.long-arrow", "test.left");
     let right = VALID
         .replace("test.long-arrow", "test.right")
-        .replace("left = [\"@json\"]", "right = [\"@text\"]")
-        .replace("type = \"TEXT\"", "type = \"JSONB\"");
+        .replace("(@json, _) -> TEXT", "(_, @text) -> JSONB");
     let message = error("rules/common/a.inference.toml", &format!("{json}\n{right}"));
     assert!(
         message.contains("rule test.right (rules/common/a.inference.toml) overlaps rule test.left"),
         "{message}"
     );
-    let shadowing = json.replace("operator =", "shadows = [\"test.right\"]\noperator =");
+    let shadowing = json.replace("signatures =", "shadows = [\"test.right\"]\nsignatures =");
     assert!(compile_one(
         "rules/common/a.inference.toml",
         &format!("{shadowing}\n{right}")
     )
     .is_ok());
-    let unknown = json.replace("operator =", "shadows = [\"test.nope\"]\noperator =");
+    let unknown = json.replace("signatures =", "shadows = [\"test.nope\"]\nsignatures =");
     let message = error("rules/common/a.inference.toml", &unknown);
     assert!(
         message.contains("`shadows` names unknown rule test.nope"),
@@ -266,25 +266,75 @@ fn a_partial_overlap_with_another_result_is_an_error_unless_shadowed() {
 }
 
 #[test]
-fn one_rule_can_cover_several_operators() {
+fn one_rule_can_have_several_signatures() {
     let rule = VALID.replace(
-        "operator = \"LongArrow\"",
-        "operators = [\"LongArrow\", \"HashLongArrow\"]",
+        "[\"LongArrow(@json, _) -> TEXT\"]",
+        "[\"LongArrow(JSON, _) -> TEXT\", \"\"\"LongArrow(JSONB,\n  _) -> JSONB\"\"\"]",
     );
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("BinaryOperator::HashLongArrow => &BINARY_RULES[0..1]"));
-    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[1..2]"));
-    let both = rule.replace("operators =", "operator = \"Eq\"\noperators =");
-    let message = error("rules/common/a.inference.toml", &both);
-    assert!(
-        message.contains("give `operator` or `operators`, not both"),
-        "{message}"
-    );
+    assert_eq!(code.matches(r#"id: "test.long-arrow""#).count(), 2);
+    assert!(code.contains(r#"result: RuleType::Sql("JSONB")"#));
+    let none = VALID.replace("[\"LongArrow(@json, _) -> TEXT\"]", "[]");
+    let message = error("rules/common/a.inference.toml", &none);
+    assert!(message.contains("`signatures` is empty"), "{message}");
+}
+
+#[test]
+fn an_infix_operator_has_two_operands_that_do_not_repeat() {
+    for (operands, expected) in [
+        ("(@json)", "an infix operator has two operands"),
+        ("(@json, _...)", "an operand of an operator does not repeat"),
+        ("(@json{3})", "an infix operator has two operands"),
+        ("(@json, _{2})", "an operand of an operator does not repeat"),
+        (
+            "(any @json, _)",
+            "an operand of an operator does not repeat",
+        ),
+    ] {
+        let message = error(
+            "rules/common/a.inference.toml",
+            &VALID.replace("(@json, _)", operands),
+        );
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn one_rule_can_cover_several_operators() {
+    let rule = VALID.replace("LongArrow", "LongArrow | HashLongArrow");
+    let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
+    assert!(code.contains("BinaryOperator::HashLongArrow => Some(&Symbol {"));
+    assert!(code.contains("BinaryOperator::LongArrow => Some(&Symbol {"));
+}
+
+#[test]
+fn a_rule_of_later_versions_leaves_its_operands_to_the_next_rule() {
+    let ungated = |rule: &str| rule.replace("\">=14\"", "\">=0\"");
+    let postgres = |id: &str| {
+        VALID
+            .replace("test.long-arrow", id)
+            .replace("signatures =", "dialects = [\"postgres\"]\nsignatures =")
+    };
+    let general = ungated(VALID).replace("(@json, _)", "(_, _)");
+    let chains = |first: &str| {
+        let code = compile(&[
+            (
+                "rules/postgres/a.inference.toml".to_string(),
+                first.to_string(),
+            ),
+            ("rules/common/a.inference.toml".to_string(), general.clone()),
+        ])
+        .unwrap();
+        let chains = code.split_once("static CHAINS: &[u16] = &").unwrap().1;
+        chains.split_once(';').unwrap().0.to_string()
+    };
+    assert!(chains(&postgres("test.later")).contains("0, 1, 65535"));
+    assert!(!chains(&ungated(&postgres("test.always"))).contains("0, 1,"));
 }
 
 #[test]
 fn rules_of_different_dialects_do_not_overlap() {
-    let sqlite = VALID.replace("operator =", "dialects = [\"sqlite\"]\noperator =");
+    let sqlite = VALID.replace("signatures =", "dialects = [\"sqlite\"]\nsignatures =");
     let mysql = sqlite
         .replace("sqlite", "mysql")
         .replace("test.long-arrow", "test.mysql");
@@ -295,7 +345,7 @@ fn rules_of_different_dialects_do_not_overlap() {
 #[test]
 fn a_dialect_rule_repeating_a_common_one_is_an_error() {
     let sqlite = VALID
-        .replace("operator =", "dialects = [\"sqlite\"]\noperator =")
+        .replace("signatures =", "dialects = [\"sqlite\"]\nsignatures =")
         .replace("test.long-arrow", "test.sqlite");
     let files = [
         (
@@ -311,7 +361,7 @@ fn a_dialect_rule_repeating_a_common_one_is_an_error() {
         ),
         "{message}"
     );
-    let other = sqlite.replace("\"TEXT\"", "\"JSON\"");
+    let other = sqlite.replace("-> TEXT", "-> JSON");
     let files = [
         (
             "rules/common/a.inference.toml".to_string(),
@@ -323,11 +373,9 @@ fn a_dialect_rule_repeating_a_common_one_is_an_error() {
 }
 
 const FUNCTION: &str = r#"
-[[function]]
+[[rule]]
 id = "test.sum"
-function = "SUM"
-argument = ["@integer"]
-type = "BIGINT"
+signatures = ["SUM(@integer, _...) -> BIGINT"]
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, Table 9.60"
 versions.postgres = ">=14"
@@ -342,9 +390,10 @@ fn function_rules_become_their_own_table() {
     assert!(code.contains(r#"("SUM", 0, 1),"#));
     assert!(code.contains("result: FunctionType::Sql(\"BIGINT\")"));
     assert!(code.contains("nullability: FunctionNullability::Aggregate"));
-    let known = FUNCTION
-        .replace("[\"@integer\"]", "[\"@known\"]")
-        .replace("\"BIGINT\"", "\"@argument-as TEXT\"");
+    let known = FUNCTION.replace(
+        "(@integer, _...) -> BIGINT",
+        "(@known, _...) -> @argument-as TEXT",
+    );
     let code = compile_one("rules/common/a.inference.toml", &known).unwrap();
     assert!(code.contains("argument: Some(0x80000000000000000000000000000000 /* @known */)"));
     assert!(code.contains(r#"result: FunctionType::ArgumentAs("TEXT")"#));
@@ -352,36 +401,66 @@ fn function_rules_become_their_own_table() {
 
 #[test]
 fn function_rules_read_the_first_two_arguments() {
-    let second = FUNCTION
-        .replace("argument = [\"@integer\"]", "arguments = [[], [\"JSON\"]]")
-        .replace("\"BIGINT\"", "\"@argument(1)\"");
+    let second = FUNCTION.replace(
+        "(@integer, _...) -> BIGINT",
+        "(_, JSON, _...) -> @argument(1)",
+    );
     let code = compile_one("rules/common/a.inference.toml", &second).unwrap();
     assert!(code.contains("argument: None,\n        second: Some(0x"));
     assert_eq!(predicates(&code, "second"), ["JSON"]);
     assert!(code.contains("result: FunctionType::Argument(1)"));
     let cases = [
+        ("()", "a function signature ends with `...`"),
+        ("(@integer)", "a function signature ends with `...`"),
+        ("(@integer...)", "only an `any` operand repeats its types"),
+        ("(any @integer, _...)", "`any` is for the repeated operand"),
         (
-            FUNCTION.replace("argument =", "arguments = [[], []]\nargument ="),
-            "give `argument` or `arguments`, not both",
+            "(any _...)",
+            "`any` gives types to arguments no other operand does",
         ),
         (
-            FUNCTION.replace("argument = [\"@integer\"]", "arguments = [[], [], []]"),
-            "`arguments` reads the first two arguments only",
+            "(@integer, any @text...)",
+            "`any` gives types to arguments no other operand does",
+        ),
+        ("(any @integer{0})", "a function signature ends with `...`"),
+        ("(_: STRING, _...)", "unknown parameter type"),
+        (
+            "(_, _, @integer, _...)",
+            "reads the first two arguments only",
         ),
         (
-            FUNCTION.replace("argument = [\"@integer\"]", "any-positions = [1]"),
-            "`any-positions` is a first and an optional last position",
+            "(_: TEXT, any @text...)",
+            "a signature with `any` gives no parameter types",
         ),
+        ("(_..., _)", "only the last operand repeats"),
+        (
+            "(any @integer{x})",
+            "is not `Name(types: parameter, ...) -> type`",
+        ),
+        ("(, _...)", "is not `Name(types: parameter, ...) -> type`"),
+        ("[_]", "is not `Name(types: parameter, ...) -> type`"),
     ];
-    for (text, expected) in cases {
+    for (operands, expected) in cases {
+        let text = FUNCTION.replace("(@integer, _...)", operands);
         let message = error("rules/common/a.inference.toml", &text);
         assert!(message.contains(expected), "{message}");
     }
 }
 
 #[test]
+fn a_function_signature_gives_parameter_types() {
+    let text = FUNCTION.replace("(@integer, _...)", "(@integer, _: TEXT, _, _: @common...)");
+    let code = compile_one("rules/common/a.inference.toml", &text).unwrap();
+    assert!(
+        code.contains(r#"parameters: &[None, Some(Parameter::Type("TEXT")), None]"#),
+        "{code}"
+    );
+    assert!(code.contains("rest: Some(Parameter::Common)"), "{code}");
+}
+
+#[test]
 fn function_rules_read_any_argument() {
-    let any = FUNCTION.replace("argument = [\"@integer\"]", "any-argument = [\"@binary\"]");
+    let any = FUNCTION.replace("(@integer, _...)", "(any @binary...)");
     let code = compile_one("rules/common/a.inference.toml", &any).unwrap();
     assert!(
         code.contains("second: None,\n        any: Some(0x"),
@@ -395,13 +474,13 @@ fn function_rules_read_any_argument() {
         code.contains("any_from: 0,\n        any_to: usize::MAX,"),
         "{code}"
     );
-    let some = any.replace("any-argument", "any-positions = [1, 3]\nany-argument");
+    let some = any.replace("(any @binary...)", "(_, any @binary{3})");
     let code = compile_one("rules/common/a.inference.toml", &some).unwrap();
     assert!(code.contains("any_from: 1,\n        any_to: 4,"), "{code}");
     let unconditional = format!(
         "{any}{}",
         FUNCTION
-            .replace("argument = [\"@integer\"]\n", "")
+            .replace("(@integer, _...)", "(_...)")
             .replace("test.", "test.all-")
     );
     compile_one("rules/common/a.inference.toml", &unconditional).unwrap();
@@ -416,15 +495,15 @@ fn function_rules_read_any_argument() {
 fn function_rules_name_functions_and_their_own_results() {
     let cases = [
         (
-            FUNCTION.replace("\"SUM\"", "\"sum\""),
-            "function \"sum\" is not an upper-case name",
+            FUNCTION.replace("SUM", "sum"),
+            "\"sum\" is neither an upper-case function",
         ),
         (
-            FUNCTION.replace("\"BIGINT\"", "\"@promote\""),
+            FUNCTION.replace("BIGINT", "@promote"),
             "unknown result type \"@promote\"",
         ),
         (
-            FUNCTION.replace("\"BIGINT\"", "\"@argument-as STRING\""),
+            FUNCTION.replace("BIGINT", "@argument-as STRING"),
             "unknown result type",
         ),
         (
@@ -440,30 +519,21 @@ fn function_rules_name_functions_and_their_own_results() {
 
 #[test]
 fn parameter_types_are_generated_and_checked() {
-    let rule = VALID.replace(
-        "operator =",
-        "right-parameter = \"ARRAY<TEXT>\"\noperator =",
-    );
+    let rule = VALID.replace("(@json, _)", "(@json, _: ARRAY<TEXT>)");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
     assert!(code.contains("left_parameter: None"));
-    assert!(code.contains(r#"right_parameter: Some("ARRAY<TEXT>")"#));
-    let unknown = VALID.replace("operator =", "left-parameter = \"STRING\"\noperator =");
+    assert!(code.contains(r#"right_parameter: Some(Parameter::Type("ARRAY<TEXT>"))"#));
+    let unknown = VALID.replace("(@json, _)", "(@json: STRING, _)");
     let message = error("rules/common/a.inference.toml", &unknown);
     assert!(
         message.contains("unknown parameter type \"STRING\""),
-        "{message}"
-    );
-    let function = FUNCTION.replace("function =", "right-parameter = \"TEXT\"\nfunction =");
-    let message = error("rules/common/a.inference.toml", &function);
-    assert!(
-        message.contains("unknown field `right-parameter`"),
         "{message}"
     );
 }
 
 fn function(id: &str, dialect: &str, name: &str) -> String {
     format!(
-        "[[function]]\nid = {id:?}\nfunction = {name:?}\ndialects = [{dialect:?}]\ntype = \"TEXT\"\nnullability = \"strict\"\n\
+        "[[rule]]\nid = {id:?}\nsignatures = [\"{name}(_...) -> TEXT\"]\ndialects = [{dialect:?}]\nnullability = \"strict\"\n\
          reference.postgres = \"Reference\"\nversions.postgres = \">=14\"\ndocs.postgres = \"p.html\"\nreasoning = \"Reason.\"\n"
     )
 }
@@ -537,8 +607,8 @@ const EXTENSIONS: &str = "rules/postgres/extensions/a.inference.toml";
 
 fn hstore_rule(id: &str) -> String {
     VALID.replace("test.long-arrow", id).replace(
-        "operator =",
-        "dialects = [\"postgres\"]\nextension = \"hstore\"\noperator =",
+        "signatures =",
+        "dialects = [\"postgres\"]\nextension = \"hstore\"\nsignatures =",
     )
 }
 
@@ -568,13 +638,13 @@ fn an_extension_rule_is_a_known_postgres_extension_in_its_directory() {
 #[test]
 fn an_extension_rule_neither_hides_nor_conflicts_with_a_dialect_rule() {
     let general = VALID
-        .replace("left = [\"@json\"]\n", "")
-        .replace("type = \"TEXT\"", "type = \"JSONB\"")
-        .replace("operator =", "dialects = [\"postgres\"]\noperator =");
+        .replace("(@json, _)", "(_, _)")
+        .replace("-> TEXT", "-> JSONB")
+        .replace("signatures =", "dialects = [\"postgres\"]\nsignatures =");
     let files = [
         (
             EXTENSIONS.to_string(),
-            hstore_rule("test.hstore").replace("left = [\"@json\"]\n", ""),
+            hstore_rule("test.hstore").replace("(@json, _)", "(_, _)"),
         ),
         ("rules/postgres/a.inference.toml".to_string(), general),
     ];
@@ -585,7 +655,138 @@ fn an_extension_rule_neither_hides_nor_conflicts_with_a_dialect_rule() {
 
 #[test]
 fn an_operator_may_give_an_array() {
-    let rule = VALID.replace("type = \"TEXT\"", "type = \"ARRAY<ARRAY<TEXT>>\"");
+    let rule = VALID.replace("-> TEXT", "-> ARRAY<ARRAY<TEXT>>");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
     assert!(code.contains(r#"result: RuleType::Sql("ARRAY<ARRAY<TEXT>>")"#));
+}
+
+#[test]
+fn syntax_is_ruled_by_its_name_and_word() {
+    let path = "rules/common/a.inference.toml";
+    let signed = |signature: &str| FUNCTION.replace("SUM(@integer, _...)", signature);
+    let code = compile_one(path, &signed("Like(@integer, _: TEXT)")).unwrap();
+    assert!(code.contains(r#"("Like", 0, 1)"#), "{code}");
+    assert!(code.contains(r#"parameters: &[None, Some(Parameter::Type("TEXT"))]"#));
+    let code = compile_one(path, &signed("Extract:EPOCH(_)")).unwrap();
+    assert!(code.contains(r#"("Extract:EPOCH", 0, 1)"#), "{code}");
+    for (signature, expected) in [
+        ("Extract:epoch(_)", "is neither an upper-case function"),
+        ("LOWER(_)", "a function signature ends with `...`"),
+        ("Like()", "a function signature ends with `...`"),
+    ] {
+        let message = error(path, &signed(signature));
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn an_argument_can_be_untyped_or_absent() {
+    let path = "rules/common/a.inference.toml";
+    let signed = |signature: &str| FUNCTION.replace("SUM(@integer, _...) -> BIGINT", signature);
+    let untyped = signed("SUM(@integer, @untyped, _...) -> BIGINT");
+    let code = compile_one(path, &untyped).unwrap();
+    assert_eq!(predicates(&code, "second"), ["@untyped"]);
+    for (other, overlaps) in [
+        ("TEXT", true),
+        ("@known", true),
+        ("DATE", false),
+        ("@absent", false),
+    ] {
+        let other =
+            signed(&format!("SUM(_, {other}, _...) -> DOUBLE")).replace("test.", "test.other-");
+        let compiled = compile_one(path, &format!("{untyped}{other}"));
+        let found = compiled.is_err_and(|message| message.contains("overlaps"));
+        assert_eq!(found, overlaps, "{other}");
+    }
+    let known = signed("SUM(@known, _...) -> DOUBLE").replace("test.", "test.known-");
+    compile_one(
+        path,
+        &format!("{known}{}", signed("SUM(@absent, _...) -> BIGINT")),
+    )
+    .unwrap();
+    let message = error(path, &VALID.replace("@json", "@absent"));
+    assert!(
+        message.contains("@absent is for the arguments of functions"),
+        "{message}"
+    );
+}
+
+fn rows(signatures: &str) -> String {
+    format!("reference = \"Manual\"\ndialects = [\"postgres\"]\nsignatures = [{signatures}]")
+}
+
+#[test]
+fn rows_become_data_per_dialect() {
+    let files = [
+        (
+            "rules/dialects.toml",
+            "[generic]\nextends = [\"postgres\", \"sqlite\"]\nreasoning = \"None.\"".to_string(),
+        ),
+        (
+            "rules/postgres/a.rows.toml",
+            rows(
+                "'PAIR(TSVECTOR, _...) -> ROW(a INT, b ARRAY<TEXT>?)', 'PAIR(_...) -> SETOF @scalar?'",
+            ),
+        ),
+        (
+            "rules/sqlite/a.rows.toml",
+            rows("'PAIR | TREE(_...) -> SETOF ROW(key @unknown)'").replace("postgres", "sqlite"),
+        ),
+    ]
+    .map(|(path, text)| (path.to_string(), text));
+    let code = compile(&files).unwrap();
+    let (_, code) = code.split_once("static ROWS").unwrap();
+    for expected in [
+        "RowColumn { name: \"a\", sql: Some(\"INT\"), nullable: false }, \
+         RowColumn { name: \"b\", sql: Some(\"ARRAY<TEXT>\"), nullable: true }",
+        "&[SqlDialect::POSTGRES, SqlDialect::Other(\"generic\")], argument: None, set: true, \
+         shape: RowShape::Scalar { nullable: true }",
+        "RowsRule { dialects: &[SqlDialect::Sqlite], argument: None, set: true, \
+         shape: RowShape::Columns(&[RowColumn { name: \"key\", sql: None, nullable: false }])",
+        "RowsRule { dialects: &[SqlDialect::Sqlite, SqlDialect::Other(\"generic\")]",
+    ] {
+        assert!(code.contains(expected), "{expected}\n{code}");
+    }
+}
+
+#[test]
+fn malformed_rows_are_rejected() {
+    let path = "rules/postgres/a.rows.toml";
+    for (signatures, expected) in [
+        ("'PAIR(_...)'", "is not `Name("),
+        (
+            "'PAIR(_) -> ROW(a INT)'",
+            "takes `(_...)` or `(types, _...)`",
+        ),
+        ("'Pair(_...) -> ROW(a INT)'", "names an upper-case function"),
+        ("'PAIR(_...) -> INT'", "returns `[SETOF ]ROW("),
+        ("'PAIR(_...) -> @scalar'", "returns `[SETOF ]ROW("),
+        ("'PAIR(_...) -> ROW(a)'", "column \"a\" is not `name TYPE`"),
+        ("'PAIR(_...) -> ROW(a-b INT)'", "column \"a-b INT\" is not"),
+        (
+            "'PAIR(_...) -> ROW(a WORD)'",
+            "unknown column type \"WORD\"",
+        ),
+        ("'PAIR(WORD, _...) -> ROW(a INT)'", "unknown operand type"),
+        (
+            "'PAIR(_...) -> SETOF @scalar', 'PAIR(JSON, _...) -> ROW(a INT)'",
+            "an earlier signature of PAIR hides",
+        ),
+        ("1", "invalid type"),
+    ] {
+        let message = error(path, &rows(signatures));
+        assert!(
+            message.starts_with(path) && message.contains(expected),
+            "{message}"
+        );
+    }
+    let good = rows("'PAIR(_...) -> SETOF @scalar'");
+    for (from, to, expected) in [
+        ("[\"postgres\"]", "[]", "`dialects` is empty"),
+        ("\"postgres\"", "\"oracle\"", "unknown dialect \"oracle\""),
+        ("\"Manual\"", "\" \"", "`reference` must not be empty"),
+    ] {
+        let message = error(path, &good.replace(from, to));
+        assert!(message.contains(expected), "{message}");
+    }
 }

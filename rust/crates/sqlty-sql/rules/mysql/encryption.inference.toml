@@ -1,54 +1,52 @@
 # MySQL encryption and compression functions.
 
-[[function]]
+[[rule]]
 id = "mysql.encryption.text"
-functions = ["MD5", "SHA", "SHA1", "SHA2"]
+signatures = [
+    "MD5(_: TEXT, _...) -> TEXT",
+    "SHA | SHA1 | SHA2(_...) -> TEXT",
+]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
 versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
-[[function]]
+[[rule]]
 id = "mysql.encryption.varbinary"
-functions = ["COMPRESS", "UNCOMPRESS", "AES_ENCRYPT", "RANDOM_BYTES"]
+signatures = ["COMPRESS | UNCOMPRESS | AES_ENCRYPT | RANDOM_BYTES(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
 versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "The manual describes each of these as returning a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.encryption.varbinary-nullable"
-function = "AES_DECRYPT"
+signatures = ["AES_DECRYPT(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
 versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html#function_aes-decrypt"
 reasoning = "The manual describes each of these as returning a binary string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.encryption.digest"
-functions = ["STATEMENT_DIGEST", "STATEMENT_DIGEST_TEXT"]
+signatures = ["STATEMENT_DIGEST | STATEMENT_DIGEST_TEXT(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions (STATEMENT_DIGEST(), STATEMENT_DIGEST_TEXT(): If the argument is NULL, the function returns NULL)"
 versions.mysql = ">=0"
 docs.mysql = "encryption-functions.html"
 reasoning = "Each returns a digest of a statement as a string, and raises an error for one it cannot parse."
 
-[[function]]
+[[rule]]
 id = "mysql.encryption.int"
-functions = ["UNCOMPRESSED_LENGTH", "VALIDATE_PASSWORD_STRENGTH"]
+signatures = ["UNCOMPRESSED_LENGTH | VALIDATE_PASSWORD_STRENGTH(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
 versions.mysql = ">=0"

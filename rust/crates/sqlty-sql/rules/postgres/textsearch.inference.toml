@@ -2,11 +2,8 @@
 
 [[rule]]
 id = "postgres.textsearch.and"
-operator = "PGOverlap"
+signatures = ["PGOverlap(TSQUERY, TSQUERY) -> TSQUERY"]
 dialects = ["postgres"]
-left = ["TSQUERY"]
-right = ["TSQUERY"]
-type = "TSQUERY"
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.42 Text Search Operators (tsquery && tsquery → tsquery)"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-OPERATORS-TABLE"
@@ -14,11 +11,8 @@ reasoning = "`&&` on two queries ANDs them into a query, not an overlap test."
 
 [[rule]]
 id = "postgres.textsearch.or"
-operator = "StringConcat"
+signatures = ["StringConcat(TSQUERY, TSQUERY) -> TSQUERY"]
 dialects = ["postgres"]
-left = ["TSQUERY"]
-right = ["TSQUERY"]
-type = "TSQUERY"
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.42 Text Search Operators (tsquery || tsquery → tsquery)"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-OPERATORS-TABLE"
@@ -26,11 +20,8 @@ reasoning = "`||` on two queries ORs them into a query."
 
 [[rule]]
 id = "postgres.textsearch.concat-vectors"
-operator = "StringConcat"
+signatures = ["StringConcat(TSVECTOR, TSVECTOR) -> TSVECTOR"]
 dialects = ["postgres"]
-left = ["TSVECTOR"]
-right = ["TSVECTOR"]
-type = "TSVECTOR"
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.42 Text Search Operators (tsvector || tsvector → tsvector)"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-OPERATORS-TABLE"
@@ -38,34 +29,27 @@ reasoning = "`||` on two vectors concatenates them into a vector."
 
 [[rule]]
 id = "postgres.textsearch.followed-by"
-operator = "LtDashGt"
+signatures = ["LtDashGt(TSQUERY, TSQUERY) -> TSQUERY"]
 dialects = ["postgres"]
-left = ["TSQUERY"]
-right = ["TSQUERY"]
-type = "TSQUERY"
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.42 Text Search Operators (tsquery <-> tsquery → tsquery)"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-OPERATORS-TABLE"
 reasoning = "`<->` on two queries makes a phrase query."
 
-[[function]]
+[[rule]]
 id = "postgres.geometry.length"
-function = "LENGTH"
+signatures = ["LENGTH(PATH | LSEG, _...) -> DOUBLE"]
 dialects = ["postgres"]
-argument = ["PATH", "LSEG"]
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.11, Table 9.37 Geometric Functions (length ( geometric_type ) → double precision)"
 versions.postgres = ">=0"
 docs.postgres = "functions-geometry.html#FUNCTIONS-GEOMETRY-FUNC-TABLE"
 reasoning = "The length of a path or line segment is a distance, a double."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.headline-json"
-function = "TS_HEADLINE"
+signatures = ["TS_HEADLINE(JSON | JSONB, _...) -> @argument"]
 dialects = ["postgres"]
-argument = ["JSON", "JSONB"]
-type = "@argument"
 nullability = "strict"
 shadows = ["postgres.textsearch.headline-json-config"]
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.43 Text Search Functions (ts_headline example: ts_headline('{\"cat\":\"raining cats and dogs\"}'::jsonb, 'cat') → {\"cat\": \"raining <b>cats</b> and dogs\"}); the signature there says text, the pg_proc catalog says ts_headline(jsonb, tsquery) returns jsonb and ts_headline(json, tsquery) json"
@@ -73,111 +57,104 @@ versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "A headline of a JSON document is the document with its strings marked, of the same JSON type."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.headline-json-config"
-function = "TS_HEADLINE"
+signatures = ["TS_HEADLINE(_, JSON | JSONB, _...) -> @argument(1)"]
 dialects = ["postgres"]
-arguments = [[], ["JSON", "JSONB"]]
-type = "@argument(1)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.43 Text Search Functions (ts_headline example: ts_headline('{\"cat\":\"raining cats and dogs\"}'::jsonb, 'cat') → {\"cat\": \"raining <b>cats</b> and dogs\"}); the signature there says text, the pg_proc catalog says ts_headline(jsonb, tsquery) returns jsonb and ts_headline(json, tsquery) json"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "With a text search configuration first, the document is the second argument, and the headline keeps its JSON type."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.float"
-functions = ["TS_RANK", "TS_RANK_CD"]
+signatures = ["TS_RANK | TS_RANK_CD(_...) -> FLOAT"]
 dialects = ["postgres"]
-type = "FLOAT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `real` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.text"
-functions = ["TS_HEADLINE", "QUERYTREE"]
+signatures = ["TS_HEADLINE | QUERYTREE(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.tsquery"
-functions = ["TO_TSQUERY", "PLAINTO_TSQUERY", "PHRASETO_TSQUERY", "WEBSEARCH_TO_TSQUERY", "TS_REWRITE", "TSQUERY_PHRASE"]
+signatures = ["""
+    TO_TSQUERY | PLAINTO_TSQUERY | PHRASETO_TSQUERY | WEBSEARCH_TO_TSQUERY | TS_REWRITE |
+    TSQUERY_PHRASE(_...) -> TSQUERY"""]
 dialects = ["postgres"]
-type = "TSQUERY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `tsquery` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.tsvector"
-functions = ["TO_TSVECTOR", "SETWEIGHT", "ARRAY_TO_TSVECTOR", "JSON_TO_TSVECTOR", "JSONB_TO_TSVECTOR", "STRIP", "TS_DELETE", "TS_FILTER"]
+signatures = ["""
+    TO_TSVECTOR | SETWEIGHT | ARRAY_TO_TSVECTOR | JSON_TO_TSVECTOR | JSONB_TO_TSVECTOR | STRIP |
+    TS_DELETE | TS_FILTER(_...) -> TSVECTOR"""]
 dialects = ["postgres"]
-type = "TSVECTOR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `tsvector` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.text-array-nullable"
-function = "TS_LEXIZE"
+signatures = ["TS_LEXIZE(_...) -> ARRAY<TEXT>"]
 dialects = ["postgres"]
-type = "ARRAY<TEXT>"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.44 Text Search Debugging Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-DEBUG-TABLE"
 reasoning = "The documentation gives the function a `text[]` result. It is NULL for a word the dictionary does not know."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.text-array"
-function = "TSVECTOR_TO_ARRAY"
+signatures = ["TSVECTOR_TO_ARRAY(_...) -> ARRAY<TEXT>"]
 dialects = ["postgres"]
-type = "ARRAY<TEXT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function a `text[]` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.int"
-function = "NUMNODE"
+signatures = ["NUMNODE(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.record"
-functions = ["TS_DEBUG", "TS_PARSE", "TS_STAT", "TS_TOKEN_TYPE"]
+signatures = ["TS_DEBUG | TS_PARSE | TS_STAT | TS_TOKEN_TYPE(_...) -> RECORD"]
 dialects = ["postgres"]
-type = "RECORD"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.44 Text Search Debugging Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-DEBUG-TABLE"
 reasoning = "The documentation gives each of these a `record` result."
 
-[[function]]
+[[rule]]
 id = "postgres.textsearch.regconfig"
-function = "GET_CURRENT_TS_CONFIG"
+signatures = ["GET_CURRENT_TS_CONFIG(_...) -> REGCONFIG"]
 dialects = ["postgres"]
-type = "REGCONFIG"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
@@ -186,10 +163,8 @@ reasoning = "The documentation gives the function a `regconfig` result."
 
 [[rule]]
 id = "postgres.textsearch.negate"
-operator = "Prefix:PGPrefixFactorial"
+signatures = ["Prefix:PGPrefixFactorial(TSQUERY) -> TSQUERY"]
 dialects = ["postgres"]
-right = ["TSQUERY"]
-type = "TSQUERY"
 reference.postgres = "PostgreSQL 17 documentation, 9.13, Table 9.42 Text Search Operators (!! tsquery → tsquery)"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-OPERATORS-TABLE"

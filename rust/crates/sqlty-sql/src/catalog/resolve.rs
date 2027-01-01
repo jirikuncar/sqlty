@@ -858,16 +858,7 @@ fn function(
                             FunctionReturn::Row(typed(sql, python, dialect), columns)
                         }
                         _ => {
-                            let Resolved {
-                                sql_type: sql,
-                                python_type: python,
-                                ..
-                            } = resolver.resolve(ty);
-                            let value = if sql == "VOID" {
-                                (Some("None".to_string()), Some(sql))
-                            } else {
-                                typed(sql, python, dialect)
-                            };
+                            let value = scalar_return(resolver.resolve(ty), dialect);
                             if set_of {
                                 FunctionReturn::SetOf(value)
                             } else {
@@ -890,9 +881,18 @@ fn function(
                     .collect(),
                 returns,
                 strict: f.strict,
+                aggregate: f.aggregate,
             }
         })
         .collect()
+}
+
+fn scalar_return(returned: Resolved<'_>, dialect: SqlDialect) -> (Option<String>, Option<String>) {
+    match returned.sql_type.as_str() {
+        "VOID" => (Some("None".to_string()), Some(returned.sql_type)),
+        "" | "ANYARRAY" => (None, None),
+        _ => typed(returned.sql_type, returned.python_type, dialect),
+    }
 }
 
 fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {

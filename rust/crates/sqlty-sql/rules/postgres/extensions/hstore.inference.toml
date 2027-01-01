@@ -3,11 +3,8 @@
 
 [[rule]]
 id = "postgres.hstore.arrow-keys"
-operator = "Arrow"
+signatures = ["Arrow(HSTORE, ARRAY) -> ARRAY<TEXT>"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-right = ["ARRAY"]
-type = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore -> text[] → text[])"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
@@ -15,12 +12,9 @@ reasoning = "Looking up an array of keys gives a `text[]` of their values."
 
 [[rule]]
 id = "postgres.hstore.arrow"
-operator = "Arrow"
+signatures = ["Arrow(HSTORE, _: TEXT) -> TEXT"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-type = "TEXT"
 nullability = "nullable"
-right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore -> text → text)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
@@ -28,13 +22,8 @@ reasoning = "Looking up a key gives its value, NULL when the key is missing or i
 
 [[rule]]
 id = "postgres.hstore.concat"
-operator = "StringConcat"
+signatures = ["StringConcat(HSTORE: HSTORE, HSTORE: HSTORE) -> HSTORE"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-right = ["HSTORE"]
-type = "HSTORE"
-left-parameter = "HSTORE"
-right-parameter = "HSTORE"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore || hstore → hstore)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
@@ -42,10 +31,8 @@ reasoning = "Concatenating two hstores gives an hstore."
 
 [[rule]]
 id = "postgres.hstore.delete"
-operator = "Minus"
+signatures = ["Minus(HSTORE, _) -> HSTORE"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-type = "HSTORE"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore - text, hstore - text[], hstore - hstore → hstore)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
@@ -53,11 +40,8 @@ reasoning = "Deleting keys or pairs from an hstore gives the hstore that remains
 
 [[rule]]
 id = "postgres.hstore.has-key"
-operator = "Question"
+signatures = ["Question(HSTORE, _: TEXT) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-type = "BOOLEAN"
-right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore ? text → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
@@ -65,11 +49,8 @@ reasoning = "Testing for a key gives a boolean."
 
 [[rule]]
 id = "postgres.hstore.has-keys"
-operators = ["QuestionAnd", "QuestionPipe"]
+signatures = ["QuestionAnd | QuestionPipe(HSTORE, _: ARRAY<TEXT>) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-type = "BOOLEAN"
-right-parameter = "ARRAY<TEXT>"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore ?& text[], hstore ?| text[] → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
@@ -77,118 +58,108 @@ reasoning = "Testing for all or any of an array of keys gives a boolean."
 
 [[rule]]
 id = "postgres.hstore.contains"
-operators = ["AtArrow", "ArrowAt"]
+signatures = ["AtArrow | ArrowAt(HSTORE, _: HSTORE) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["HSTORE"]
-type = "BOOLEAN"
-right-parameter = "HSTORE"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Operators (hstore @> hstore, hstore <@ hstore → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Containment of one hstore in another gives a boolean."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.arrays"
-functions = ["AKEYS", "AVALS", "HSTORE_TO_ARRAY", "SLICE_ARRAY"]
+signatures = ["AKEYS | AVALS | HSTORE_TO_ARRAY | SLICE_ARRAY(_...) -> ARRAY<TEXT>"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "ARRAY<TEXT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (akeys, avals, hstore_to_array → text[])"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each returns keys, values or pairs as a `text[]`, NULL only for a NULL argument."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.matrix"
-function = "HSTORE_TO_MATRIX"
+signatures = ["HSTORE_TO_MATRIX(_...) -> ARRAY<ARRAY<TEXT>>"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "ARRAY<ARRAY<TEXT>>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore_to_matrix ( hstore ) → text[])"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "The pairs come back as a two-dimensional `text[]`, a list of `[key, value]` lists."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.keys"
-function = "SKEYS"
+signatures = ["SKEYS(_...) -> TEXT"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (skeys ( hstore ) → setof text)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each row is one key, and a key is never NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.values"
-functions = ["SVALS", "FETCHVAL"]
+signatures = ["SVALS | FETCHVAL(_...) -> TEXT"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (svals ( hstore ) → setof text); hstore Operators (hstore -> text, which fetchval implements)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "A value can be NULL, and `fetchval` is NULL for a missing key too."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.tests"
-functions = ["EXIST", "DEFINED", "ISEXISTS", "ISDEFINED", "EXISTS_ALL", "EXISTS_ANY", "HS_CONTAINS", "HS_CONTAINED"]
+signatures = ["""
+    EXIST | DEFINED | ISEXISTS | ISDEFINED | EXISTS_ALL | EXISTS_ANY | HS_CONTAINS |
+    HS_CONTAINED(_...) -> BOOLEAN"""]
 dialects = ["postgres"]
 extension = "hstore"
-type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (exist, defined ( hstore, text ) → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Each tests for keys, values or containment, and is NULL only for a NULL argument."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.transform"
-functions = ["DELETE", "SLICE", "HS_CONCAT"]
+signatures = ["DELETE | SLICE | HS_CONCAT(_...) -> HSTORE"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "HSTORE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (delete, slice → hstore)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "Deleting from, slicing or concatenating hstores gives an hstore, NULL only for a NULL argument."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.construct"
-functions = ["HSTORE", "TCONVERT"]
+signatures = ["HSTORE | TCONVERT(_...) -> HSTORE"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "HSTORE"
 nullability = "leading(1)"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore ( text, text ), hstore ( text[], text[] ) → hstore)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "A NULL value makes a pair with a NULL value; only NULL keys make the result NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.json"
-functions = ["HSTORE_TO_JSON", "HSTORE_TO_JSON_LOOSE"]
+signatures = ["HSTORE_TO_JSON | HSTORE_TO_JSON_LOOSE(_...) -> JSON"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "JSON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore_to_json ( hstore ) → json)"
 versions.postgres = ">=0"
 docs.postgres = "hstore.html#HSTORE-OPS-FUNCS"
 reasoning = "The hstore converted to a json object."
 
-[[function]]
+[[rule]]
 id = "postgres.hstore.jsonb"
-functions = ["HSTORE_TO_JSONB", "HSTORE_TO_JSONB_LOOSE"]
+signatures = ["HSTORE_TO_JSONB | HSTORE_TO_JSONB_LOOSE(_...) -> JSONB"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "JSONB"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (hstore_to_jsonb ( hstore ) → jsonb)"
 versions.postgres = ">=0"
