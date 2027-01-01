@@ -1,4 +1,6 @@
 use foldhash::{HashMap, HashSet, HashSetExt};
+use std::borrow::Cow;
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::{PoisonError, RwLock};
 
@@ -100,9 +102,7 @@ impl Packages {
     /// The directory the packages that hold `path` are in.
     pub fn package_root<'p>(&self, path: &'p Path) -> Option<&'p Path> {
         let directory = path.parent()?;
-        directory
-            .ancestors()
-            .nth(self.package_path(directory).len())
+        directory.ancestors().nth(self.packages(directory).count())
     }
 
     /// Each of `roots` against `cwd`, resolved, that is a directory.
@@ -114,19 +114,14 @@ impl Packages {
             .collect()
     }
 
-    /// The names of `directory` and its parents up through the packages, outermost first.
-    pub fn package_path(&self, directory: &Path) -> Vec<String> {
-        let mut names = Vec::new();
-        let mut current = directory;
-        while let (Some(parent), Some(name)) = (current.parent(), current.file_name()) {
-            if !self.is_package(current) {
-                break;
-            }
-            names.push(name.to_string_lossy().into_owned());
-            current = parent;
-        }
-        names.reverse();
-        names
+    /// The names of `directory` and its parents up through the packages, innermost first.
+    pub fn packages<'p>(
+        &self,
+        directory: &'p Path,
+    ) -> impl Iterator<Item = &'p OsStr> + use<'_, 'p> {
+        directory
+            .ancestors()
+            .map_while(|at| at.file_name().filter(|_| self.is_package(at)))
     }
 
     /// The dotted names the resolved `path` is imported by, the likeliest first: its package
@@ -135,32 +130,27 @@ impl Packages {
     pub fn names(&self, path: &Path, roots: &[PathBuf]) -> Vec<String> {
         let directory = path.parent().unwrap_or(Path::new(""));
         let stem = stem(path);
-        let mut parts = self.package_path(directory);
-        if stem != "__init__" {
-            parts.push(stem.clone());
-        }
+        let mut parts: Vec<Cow<str>> = (self.packages(directory))
+            .map(OsStr::to_string_lossy)
+            .collect();
+        parts.reverse();
+        parts.extend((stem != "__init__").then(|| Cow::Borrowed(stem.as_str())));
         let mut names = vec![parts.join(".")];
         for root in roots {
             let Some(relative) = strip(path, root) else {
                 continue;
             };
-            let mut relative: Vec<String> = relative
-                .components()
-                .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                .collect();
-            let last = relative.pop().map(|last| stem_of(&last));
-            relative.extend(last.filter(|last| last != "__init__"));
-            let name = root
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned());
-            names.push(relative.join("."));
-            names.push(
-                [name.unwrap_or_default()]
-                    .into_iter()
-                    .chain(relative)
-                    .collect::<Vec<_>>()
-                    .join("."),
+            let root = root.file_name().unwrap_or_default();
+            let mut parts = vec![root.to_string_lossy()];
+            parts.extend(
+                (relative.parent().into_iter().flat_map(Path::components))
+                    .map(|part| part.as_os_str().to_string_lossy()),
             );
+            parts.extend((stem != "__init__").then(|| Cow::Borrowed(stem.as_str())));
+            names.extend([
+                parts.get(1..).unwrap_or_default().join("."),
+                parts.join("."),
+            ]);
         }
         let mut found: Vec<String> = Vec::new();
         for name in names {
@@ -190,7 +180,7 @@ impl Packages {
                 continue;
             }
             let mut root = directory;
-            for _ in self.package_path(directory) {
+            for _ in self.packages(directory) {
                 root = root.parent().unwrap_or(root);
             }
             roots.push(root.to_path_buf());
@@ -320,24 +310,26 @@ fn unique(paths: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
         .collect()
 }
 
-fn strip(path: &Path, root: &Path) -> Option<PathBuf> {
+fn strip<'p>(path: &'p Path, root: &Path) -> Option<&'p Path> {
     let depth = fold(path)
-        .strip_prefix(fold(root))
+        .strip_prefix(&*fold(root))
         .ok()?
         .components()
         .count();
-    let parts: Vec<_> = path.components().collect();
-    (depth > 0).then(|| parts[parts.len() - depth..].iter().collect())
+    let outer = path.components().count().saturating_sub(depth);
+    let mut parts = path.components();
+    parts.by_ref().take(outer).for_each(drop);
+    (depth > 0).then(|| parts.as_path())
 }
 
 #[cfg(windows)]
-fn fold(path: &Path) -> PathBuf {
-    PathBuf::from(path.to_string_lossy().to_lowercase())
+fn fold(path: &Path) -> Cow<'_, Path> {
+    Cow::Owned(path.to_string_lossy().to_lowercase().into())
 }
 
 #[cfg(not(windows))]
-fn fold(path: &Path) -> PathBuf {
-    path.to_path_buf()
+fn fold(path: &Path) -> Cow<'_, Path> {
+    Cow::Borrowed(path)
 }
 
 fn stem(path: &Path) -> String {
