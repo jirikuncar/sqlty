@@ -522,9 +522,8 @@ impl Facts {
 
     pub(super) fn and(mut self, learned: Learned) -> Facts {
         let alone = learned.any.iter().filter(|any| any.len() == 1);
-        for (reference, column) in alone.flatten().cloned().chain(learned.columns) {
-            self.never_null(reference, column);
-        }
+        let non_null = alone.flatten().cloned().chain(learned.columns);
+        non_null.for_each(|(reference, column)| self.never_null(reference, column));
         if learned.present.iter().any(|r| !self.present.contains(r)) {
             Rc::make_mut(&mut self.present).extend(learned.present);
         }
@@ -543,14 +542,14 @@ impl Facts {
         {
             Rc::make_mut(&mut self.any_non_null).extend(learned.any);
         }
-        for (reference, columns) in learned.values {
-            for (column, values) in columns {
+        (learned.values.into_iter()).for_each(|(reference, columns)| {
+            (columns.into_iter()).for_each(|(column, values)| {
                 self.one_of(&reference, column, values);
-            }
-        }
-        for (reference, column) in learned.null {
+            });
+        });
+        (learned.null.into_iter()).for_each(|(reference, column)| {
             self.always_null(reference, column);
-        }
+        });
         self.relies_on_checks |= learned.relies_on_checks;
         self
     }

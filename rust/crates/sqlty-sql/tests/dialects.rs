@@ -69,7 +69,7 @@ fn dialects_forward_every_override() {
         let source = block(&source, &format!("impl Dialect for {dialect} {{"));
         let mut overridden = names(&source, r"(?m)^    fn (\w+)");
         overridden.retain(|name| ![own, "parse_infix"].contains(&name.as_str()));
-        let ours = block(&ours, &format!("\nforward! {{\n    {wrapper} {{"));
+        let ours = block(&ours, &format!("\nforward! {{\n    {wrapper} ["));
         let forwarded = names(&ours, r"(?m)^    (\w+)\(");
         assert!(!forwarded.is_empty());
         assert_eq!(overridden, forwarded, "{wrapper}");

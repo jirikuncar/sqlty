@@ -200,10 +200,19 @@ impl SqlDialect {
 struct MySql(MySqlDialect);
 
 macro_rules! forward {
-    ($wrapper:ident { $($custom:tt)* } $($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+    ($wrapper:ident [$($word:path => $op:path,)*] { $($custom:tt)* } $($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
         impl Dialect for $wrapper {
             fn dialect(&self) -> std::any::TypeId {
                 self.0.dialect()
+            }
+
+            fn parse_infix(
+                &self,
+                parser: &mut Parser,
+                expr: &Expr,
+                precedence: u8,
+            ) -> Option<Result<Expr, ParserError>> {
+                parse_words(parser, expr, precedence, &[$(($word, $op)),*])
             }
 
             $($custom)*
@@ -265,7 +274,7 @@ const MY_SHIFT: u8 = 25;
 const MY_XOR: u8 = 7;
 
 forward! {
-    MySql {
+    MySql [Keyword::DIV => BinaryOperator::MyIntegerDivide,] {
             fn get_next_precedence(&self, parser: &Parser) -> Option<Result<u8, ParserError>> {
                 let precedence = match &parser.peek_token_ref().token {
                     Token::Caret => MY_CARET,
@@ -285,16 +294,6 @@ forward! {
                     Precedence::MulDivModOp => MY_UNARY_MINUS,
                     _ => self.0.prec_value(prec),
                 }
-            }
-
-            fn parse_infix(
-                &self,
-                parser: &mut Parser,
-                expr: &Expr,
-                precedence: u8,
-            ) -> Option<Result<Expr, ParserError>> {
-                let words = [(Keyword::DIV, BinaryOperator::MyIntegerDivide)];
-                parse_words(parser, expr, precedence, &words)
             }
     }
     supports_string_literal_table_alias(explicit: bool) -> bool;
@@ -344,21 +343,11 @@ forward! {
 struct Sqlite(SQLiteDialect);
 
 forward! {
-    Sqlite {
-        fn parse_infix(
-            &self,
-            parser: &mut Parser,
-            expr: &Expr,
-            precedence: u8,
-        ) -> Option<Result<Expr, ParserError>> {
-            let words = [
-                (Keyword::REGEXP, BinaryOperator::Regexp),
-                (Keyword::MATCH, BinaryOperator::Match),
-                (Keyword::GLOB, BinaryOperator::Glob),
-            ];
-            parse_words(parser, expr, precedence, &words)
-        }
-    }
+    Sqlite [
+        Keyword::REGEXP => BinaryOperator::Regexp,
+        Keyword::MATCH => BinaryOperator::Match,
+        Keyword::GLOB => BinaryOperator::Glob,
+    ] {}
     is_delimited_identifier_start(ch: char) -> bool;
     identifier_quote_style(identifier: &str) -> Option<char>;
     ordered_bind_placeholder_style() -> Option<BindPlaceholderStyle>;
@@ -503,7 +492,7 @@ const POSTGRES_RESERVED: [Keyword; 100] = [
 ];
 
 forward! {
-    Postgres {
+    Postgres [] {
         fn parse_column_option(
             &self,
             parser: &mut Parser,

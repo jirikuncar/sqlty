@@ -73,9 +73,9 @@ impl<T: Clone> Layers<T> {
         let mut maps: Vec<&ByColumn<T>> = self.maps().collect();
         let mut flat = maps.pop().cloned().unwrap_or_default();
         for columns in maps.into_iter().rev() {
-            for (reference, columns) in columns.clone() {
+            (columns.clone().into_iter()).for_each(|(reference, columns)| {
                 flat.entry(reference).or_default().extend(columns);
-            }
+            });
         }
         flat
     }

@@ -335,12 +335,10 @@ impl Loader {
 
     pub(super) fn alter_composite(&mut self, alter: &AlterTable, path: &[String]) -> bool {
         let dialect = self.dialect;
-        let found = self
-            .lookup(&self.types, &parts(&alter.name, dialect), path)
-            .and_then(|key| Some((self.types.get_mut(&key)?, key)));
-        let Some((def, key)) = found else {
+        let Some(key) = self.lookup(&self.types, &parts(&alter.name, self.dialect), path) else {
             return false;
         };
+        let def = (self.types.entry(key.clone())).or_insert(TypeDef::Unknown);
         let applied = match def {
             TypeDef::Composite(fields) => alter
                 .operations
@@ -358,13 +356,10 @@ impl Loader {
     }
 
     pub(super) fn alter_type(&mut self, alter: &AlterType, path: &[String]) -> bool {
-        let found = self
-            .lookup(&self.types, &parts(&alter.name, self.dialect), path)
-            .and_then(|key| Some((self.types.get_mut(&key)?, key)));
-        let Some((def, key)) = found else {
+        let Some(key) = self.lookup(&self.types, &parts(&alter.name, self.dialect), path) else {
             return false;
         };
-        let changed = key.clone();
+        let def = (self.types.entry(key.clone())).or_insert(TypeDef::Unknown);
         if !matches!(alter.operation, AlterTypeOperation::AddValue(_)) {
             self.enum_labels.remove(&key);
         }
@@ -373,7 +368,7 @@ impl Loader {
                 let value = add.value.value.clone();
                 let new = if labels.len() > LARGE_ENUM {
                     self.enum_labels
-                        .entry(key)
+                        .entry(key.clone())
                         .or_insert_with(|| labels.iter().cloned().collect())
                         .insert(value.clone())
                 } else {
@@ -410,7 +405,7 @@ impl Loader {
                     }
                 }
                 self.type_aliases.remove(&new_key);
-                self.type_aliases.insert(key, new_key.clone());
+                self.type_aliases.insert(key.clone(), new_key.clone());
                 self.types.insert(new_key, def);
                 self.cache = None;
             }
@@ -419,7 +414,7 @@ impl Loader {
                 self.skipped.push(("type", alter.name.to_string()));
             }
         }
-        self.refresh_type(&changed);
+        self.refresh_type(&key);
         true
     }
 }
