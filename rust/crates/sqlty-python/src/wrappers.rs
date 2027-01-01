@@ -3,6 +3,7 @@ use std::ops::Range;
 
 use crate::analyses::Analyses;
 use crate::options::template_wrapper;
+use crate::sql_marker::Decoded;
 use crate::template::template_content;
 use crate::tokens::{Kind, Token};
 
@@ -106,34 +107,44 @@ pub(crate) fn content(source: &str, spans: &[Range<usize>]) -> String {
         .collect()
 }
 
-pub(crate) fn query_offset(
-    source: &str,
-    spans: &[Range<usize>],
-    offset: usize,
-    end: bool,
-) -> Option<usize> {
-    let mut joined = String::new();
-    let mut starts = Vec::with_capacity(spans.len());
-    for span in spans {
-        let literal = &source[span.clone()];
-        let quoted = literal.trim_start_matches(|c: char| c.is_ascii_alphabetic());
-        if literal[..literal.len() - quoted.len()].eq_ignore_ascii_case("t") {
-            return None;
+pub(crate) struct Written {
+    decoded: Decoded,
+    starts: Vec<(usize, usize)>,
+    marker: usize,
+}
+
+impl Written {
+    pub(crate) fn new(source: &str, spans: &[Range<usize>]) -> Option<Self> {
+        let mut joined = String::new();
+        let mut starts = Vec::with_capacity(spans.len());
+        for span in spans {
+            let literal = &source[span.clone()];
+            let quoted = literal.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+            if literal[..literal.len() - quoted.len()].eq_ignore_ascii_case("t") {
+                return None;
+            }
+            let inner = crate::sql_marker::extract_string_content(quoted);
+            let opening = (quoted.len() - inner.len()) / 2;
+            starts.push((joined.len(), span.end - quoted.len() + opening));
+            joined.push_str(inner);
         }
-        let inner = crate::sql_marker::extract_string_content(quoted);
-        let opening = (quoted.len() - inner.len()) / 2;
-        starts.push((joined.len(), span.end - quoted.len() + opening));
-        joined.push_str(inner);
+        let decoded = Decoded::of(&joined);
+        let marker = decoded.text.len() - crate::sql_marker::after_marker(&decoded.text)?.len();
+        Some(Written {
+            decoded,
+            starts,
+            marker,
+        })
     }
-    let decoded = crate::sql_marker::decode_escapes(&joined);
-    let after = crate::sql_marker::after_marker(&decoded)?;
-    let at = offset.checked_sub("--sql".len())? + decoded.len() - after.len();
-    let at = crate::sql_marker::escaped_offset(&joined, at, end);
-    let &(written, start) = starts
-        .iter()
-        .rev()
-        .find(|&&(written, _)| written < at || (!end && written == at))?;
-    Some(start + at - written)
+
+    pub(crate) fn offset(&self, offset: usize, end: bool) -> Option<usize> {
+        let at = offset.checked_sub("--sql".len())? + self.marker;
+        let at = self.decoded.written(at, end);
+        let before = |written: usize| written < at || (!end && written == at);
+        let after = (self.starts).partition_point(|&(written, _)| before(written));
+        let &(written, start) = self.starts.get(after.checked_sub(1)?)?;
+        Some(start + at - written)
+    }
 }
 
 pub(crate) struct Call {

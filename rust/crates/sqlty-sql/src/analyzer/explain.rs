@@ -45,7 +45,7 @@ pub fn explain_select(
     );
     let explained = Explained::default();
     analyzer.explain = Some(Rc::clone(&explained));
-    analyzer.source = super::api::text_source(&input.source, dialect);
+    analyzer.source = super::api::text_source(&input, dialect);
     let columns = analyzer.statement_columns(&stmt, None).ok()??;
     let items = result_items(&stmt);
     let explained = explained.borrow();

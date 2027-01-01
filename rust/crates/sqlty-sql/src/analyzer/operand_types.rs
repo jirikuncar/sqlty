@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::ControlFlow;
 
@@ -114,6 +115,10 @@ fn is_unknown(expr: &Expr) -> bool {
     matches!(expr, Expr::Value(value) if matches!(value.value, Value::Placeholder(_)))
 }
 
+fn invalid_input<'t>(sql: &'t str, text: &str) -> Option<Cow<'t, str>> {
+    rejected(sql, text).filter(|_| !holds_client_syntax(text))
+}
+
 pub(super) fn untyped_string(expr: &Expr) -> Option<&str> {
     match expr {
         Expr::Nested(inner) => untyped_string(inner),
@@ -157,7 +162,10 @@ impl Analyzer<'_> {
                 continue;
             }
             if let (Some(sql), Some(text)) = (sql, untyped_string(other)) {
-                if !known() || self.check_input(sql, text) {
+                if let Some(name) = invalid_input(sql, text) {
+                    if known() {
+                        self.reject_input(&name, text);
+                    }
                     return;
                 }
             }
@@ -168,14 +176,14 @@ impl Analyzer<'_> {
         let (Some(lc), Some(rc)) = (category(l), category(r)) else {
             return;
         };
-        if !known() {
+        if !has_operator(op, lc, rc) {
+            if known() {
+                self.no_operator(l, op, r);
+            }
             return;
         }
-        if !has_operator(op, lc, rc) {
-            return self.no_operator(l, op, r);
-        }
         let compares = !is_arithmetic(op) && lc == rc;
-        if let Some(accepted) = self.accepted.as_ref().filter(|_| compares) {
+        if let Some(accepted) = (self.accepted.as_ref()).filter(|_| compares && known()) {
             accepted.operand(left.0);
             accepted.operand(right.0);
         }
@@ -187,15 +195,19 @@ impl Analyzer<'_> {
     }
 
     pub(super) fn check_input(&self, sql: &str, text: &str) -> bool {
-        if !matches!(self.dialect, SqlDialect::Postgres(_)) || holds_client_syntax(text) {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return false;
         }
-        let Some(name) = rejected(sql, text) else {
-            return false;
-        };
+        let invalid = invalid_input(sql, text);
+        if let Some(name) = &invalid {
+            self.reject_input(name, text);
+        }
+        invalid.is_some()
+    }
+
+    fn reject_input(&self, name: &str, text: &str) {
         let message = format!("`'{text}'` is not valid input for PostgreSQL `{name}`");
         self.diag.record(Rule::RejectedQuery, message);
-        true
     }
 
     pub(super) fn check_operator(&self, expr: &Expr, scope: &Scope, unknowns: &Unknowns) {

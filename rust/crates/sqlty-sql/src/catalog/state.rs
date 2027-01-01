@@ -192,6 +192,7 @@ pub(super) struct RawFunction {
     pub(super) returns: RawReturn,
     pub(super) strict: bool,
     pub(super) aggregate: bool,
+    pub(super) signature: Box<str>,
 }
 
 #[derive(Clone)]

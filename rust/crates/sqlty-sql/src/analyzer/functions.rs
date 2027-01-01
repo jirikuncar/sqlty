@@ -270,8 +270,13 @@ impl<'a> Analyzer<'a> {
         args: &[&Expr],
         scope: &Scope,
     ) -> Inferred<Option<(&'static FunctionRule, RuleArguments)>> {
+        let server = self.schema.server();
+        let available = || {
+            let held = |rule: &&FunctionRule| rule.available(self.dialect, server);
+            rules.iter().filter(held)
+        };
         let typed = |position: usize| -> Inferred<Option<Typed>> {
-            if !rules.iter().any(|rule| rule.reads(position)) {
+            if !available().any(|rule| rule.reads(position)) {
                 return Ok(None);
             }
             Ok(Some(match args.get(position) {
@@ -285,14 +290,12 @@ impl<'a> Analyzer<'a> {
             rule_argument(args.get(at).copied(), typed)
         });
         let mut all = Vec::new();
-        if rules.iter().any(FunctionRule::reads_all) {
+        if available().any(FunctionRule::reads_all) {
             for arg in args {
                 all.push(operand(rule_operand(&self.expr(arg, scope)?)));
             }
         }
-        let found = rules
-            .iter()
-            .find(|rule| rule.applies(self.dialect, self.schema.server(), first, second, &all));
+        let found = available().find(|rule| rule.applies(first, second, &all));
         Ok(found.map(|rule| (rule, typed.clone())))
     }
 
@@ -403,10 +406,12 @@ pub(crate) fn is_aggregate_call(expr: &Expr, dialect: SqlDialect) -> bool {
     let Expr::Function(func) = expr else {
         return false;
     };
+    if func.over.is_some() {
+        return false;
+    }
     let name = function_name(func);
-    func.over.is_none()
+    aggregate(&name, dialect).is_some()
         && !is_scalar_min_max(&name, positional_args(&func.args).len(), dialect)
-        && aggregate(&name, dialect).is_some()
 }
 
 pub(super) fn is_scalar_min_max(name: &str, args: usize, dialect: SqlDialect) -> bool {
