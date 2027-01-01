@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -38,7 +39,7 @@ RULES = ROOT / "rust" / "crates" / "sqlty-sql" / "rules"
 OUTPUT = RULES / "duckdb" / "catalog.inference.toml"
 MDTEST = ROOT / "tests" / "mdtest" / "duckdb" / "catalog.md"
 CATALOG = ROOT / "rust" / "crates" / "sqlty-sql" / "functions" / "duckdb.txt"
-COMPILER = RULES / "compile.rs"
+TYPES = RULES / "types.toml"
 
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 SKIPPED_NAME = re.compile(r"^(collate_|icu_collate_|__|pg_|st_|variant_)")
@@ -101,8 +102,8 @@ class Overload:
 
 
 def sql_types() -> set[str]:
-    block = COMPILER.read_text().split("const SQL_TYPES", 1)[1].split("];", 1)[0]
-    return set(re.findall(r'"([A-Z0-9]+)"', block)) - {"ARRAY"}
+    names = tomllib.loads(TYPES.read_text())["names"]
+    return {name for name in names if name.isalnum()} - {"ARRAY"}
 
 
 def ruled_names() -> set[str]:
