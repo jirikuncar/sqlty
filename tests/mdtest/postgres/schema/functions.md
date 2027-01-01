@@ -45,11 +45,14 @@ CREATE AGGREGATE all_of(VARIADIC integer[]) (SFUNC = array_cat, STYPE = integer[
 CREATE FUNCTION nth_step(integer[], integer) RETURNS integer[] LANGUAGE sql AS 'SELECT $1 || $2';
 CREATE FUNCTION nth_final(integer[], integer) RETURNS integer LANGUAGE sql AS 'SELECT $1[$2]';
 CREATE AGGREGATE nth(integer ORDER BY integer) (SFUNC = nth_step, STYPE = integer[], FINALFUNC = nth_final);
+CREATE FUNCTION either(integer) RETURNS text LANGUAGE sql AS 'SELECT $1::text';
+CREATE FUNCTION either(text) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+CREATE AGGREGATE total_either(integer) (SFUNC = int4pl, STYPE = integer, FINALFUNC = either);
 CREATE AGGREGATE unread(integer) (SFUNC = int4pl, NOPE = 1);
 ```
 
 ```sql
-SELECT shop, total(amount) AS a, total_text(amount) AS b, tally(*) AS c, old_total(amount) AS d, all_of(amount, 2) AS e, nth(1) WITHIN GROUP (ORDER BY amount) AS f, total_abs(amount) AS g FROM sales GROUP BY shop
+SELECT shop, total(amount) AS a, total_text(amount) AS b, tally(*) AS c, old_total(amount) AS d, all_of(amount, 2) AS e, nth(1) WITHIN GROUP (ORDER BY amount) AS f, total_abs(amount) AS g, total_either(amount) AS h FROM sales GROUP BY shop
 -- columns: shop: str (TEXT)
 -- columns: a: int | None (INT)
 -- columns: b: str | None (TEXT)
@@ -58,6 +61,7 @@ SELECT shop, total(amount) AS a, total_text(amount) AS b, tally(*) AS c, old_tot
 -- columns: e: list[int] | None (ARRAY<INT>)
 -- columns: f: int | None (INT)
 -- columns: g: None (None)
+-- columns: h: None (None)
 ```
 
 ```python
