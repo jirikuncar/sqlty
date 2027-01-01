@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -13,7 +11,7 @@ import psycopg  # noqa: E402
 
 from sqlty import core  # noqa: E402
 
-TARGET = ROOT / "rust/crates/sqlty-sql/src/analyzer/pg_record_functions.rs"
+TARGET = ROOT / "rust/crates/sqlty-sql/rules/postgres/records.rows.toml"
 READ_ELSEWHERE = {
     "json_each",
     "json_each_text",
@@ -23,7 +21,7 @@ READ_ELSEWHERE = {
     "pg_input_error_info",
 }
 QUERY = """
-SELECT p.proname,
+SELECT p.proname, p.proretset,
        array_agg(format_type(t.type, NULL) ORDER BY t.n),
        array_agg(p.proargnames[t.n] ORDER BY t.n)
 FROM pg_proc p,
@@ -32,7 +30,7 @@ WHERE p.pronamespace = 'pg_catalog'::regnamespace
   AND p.prorettype = 'record'::regtype
   AND p.proname NOT LIKE '\\_%'
   AND t.mode IN ('o', 'b', 't')
-GROUP BY p.oid, p.proname
+GROUP BY p.oid, p.proname, p.proretset
 ORDER BY p.proname
 """
 
@@ -46,52 +44,27 @@ def main() -> None:
     with psycopg.connect(os.environ["SQLTY_PG_DSN"]) as conn:
         version = conn.execute("SHOW server_version").fetchone()[0]  # type: ignore[index]
         rows = conn.execute(QUERY).fetchall()
-    overloads: dict[str, set[tuple[tuple[str, str], ...]]] = {}
-    for name, types, names in rows:
+    overloads: dict[str, set[tuple[bool, tuple[tuple[str, str], ...]]]] = {}
+    for name, is_set, types, names in rows:
         if name not in READ_ELSEWHERE:
-            overloads.setdefault(name, set()).add(tuple(zip(names, types, strict=True)))
+            overloads.setdefault(name, set()).add((is_set, tuple(zip(names, types, strict=True))))
     entries = []
     for name, shapes in sorted(overloads.items()):
         if len(shapes) != 1:
             continue
-        typed = [(column, sql_type(pg_type)) for column, pg_type in shapes.pop()]
+        is_set, columns = shapes.pop()
+        typed = [(column, sql_type(pg_type)) for column, pg_type in columns]
         if any(sql is None for _, sql in typed):
             continue
-        columns = "".join(f'("{column}", {json.dumps(sql)}), ' for column, sql in typed)
-        entries.append(f'    ("{name}", &[{columns}]),\n')
+        row = ", ".join(f"{column} {sql}?" for column, sql in typed)
+        setof = "SETOF " if is_set else ""
+        entries.append(f"    '{name.upper()}(_...) -> {setof}ROW({row})',\n")
     TARGET.write_text(
-        f"//! Columns of PostgreSQL {version.split('.')[0]}'s built-in functions that return `record`\n"
-        "//! through OUT parameters. Generated from `pg_proc` by\n"
-        "//! `scripts/compat/pg_record_functions.py`; do not edit.\n\n"
-        "type Columns = &'static [(&'static str, &'static str)];\n\n"
-        "/// The functions by name, sorted.\n"
-        "static FUNCTIONS: &[(&str, Columns)] = &[\n"
-        f"{''.join(entries)}"
-        "];\n\n"
-        "/// The `(name, SQL type)` columns of the built-in function `name` (lower case).\n"
-        "pub(super) fn record_columns(name: &str) -> Option<Columns> {\n"
-        "    FUNCTIONS\n"
-        "        .binary_search_by_key(&name, |(function, _)| function)\n"
-        "        .ok()\n"
-        "        .map(|at| FUNCTIONS[at].1)\n"
-        "}\n\n"
-        "const _: () = {\n"
-        "    let mut at = 1;\n"
-        "    while at < FUNCTIONS.len() {\n"
-        "        let (a, b) = (FUNCTIONS[at - 1].0.as_bytes(), FUNCTIONS[at].0.as_bytes());\n"
-        "        let mut byte = 0;\n"
-        "        while byte < a.len() && byte < b.len() && a[byte] == b[byte] {\n"
-        "            byte += 1;\n"
-        "        }\n"
-        "        assert!(\n"
-        "            byte < b.len() && (byte == a.len() || a[byte] < b[byte]),\n"
-        '            "FUNCTIONS is not sorted"\n'
-        "        );\n"
-        "        at += 1;\n"
-        "    }\n"
-        "};\n"
+        "# Generated from `pg_proc` by `scripts/compat/pg_record_functions.py`; do not edit.\n\n"
+        f'reference = "PostgreSQL {version.split(".")[0]}, the OUT parameters of `pg_proc`"\n'
+        'dialects = ["postgres"]\n'
+        f"signatures = [\n{''.join(entries)}]\n"
     )
-    subprocess.run(["rustfmt", "--edition", "2021", str(TARGET)], check=True)
 
 
 if __name__ == "__main__":

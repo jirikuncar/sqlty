@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 use serde::Deserialize;
 
 mod automata;
+mod rows;
 mod signature;
 
 use signature::{Repeat, Signature, Slot};
@@ -303,6 +304,8 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
         None => Vec::new(),
     };
     sorted.sort();
+    let (row_files, sorted): (Vec<_>, Vec<_>) =
+        { sorted.into_iter() }.partition(|(file, _)| file.ends_with(rows::SUFFIX));
     let mut rules: Vec<Rule> = Vec::new();
     for (file, text) in sorted {
         let parsed: RuleFile = toml::from_str(text).map_err(|e| format!("{file}: {e}"))?;
@@ -333,7 +336,7 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
     rules.sort_by_key(|rule| (rule.tier, !rule.file.contains(EXTENSIONS_DIR)));
     check_overlaps(&rules)?;
     check_inherited(&rules)?;
-    Ok(generate(&rules, &extensions))
+    Ok(generate(&rules, &extensions) + &rows::compile(&row_files, &extensions)?)
 }
 
 const DIALECTS_FILE: &str = "rules/dialects.toml";
@@ -449,12 +452,17 @@ fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]
         if rule.function && names(dialect) {
             continue;
         }
-        let first = extends.iter().find(|extended| names(extended));
-        if rule.extension == 0 && first.is_some_and(|extended| rule.dialects.contains(extended)) {
+        if rule.extension == 0 && inherits(extends, names, &rule.dialects) {
             dialects.push(dialect);
         }
     }
     dialects.join(", ")
+}
+
+fn inherits(extends: &[&str], names: impl Fn(&str) -> bool, dialects: &[&str]) -> bool {
+    { extends.iter() }
+        .find(|extended| names(extended))
+        .is_some_and(|extended| dialects.contains(extended))
 }
 
 fn check(def: &Rc<RuleDef>, file: &str, tier: u8) -> Result<Vec<Rule>, String> {

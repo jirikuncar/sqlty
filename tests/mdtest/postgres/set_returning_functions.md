@@ -139,6 +139,17 @@ SELECT * FROM json_each_text('{"a": 1}') AS j(k, v)
 
 SELECT * FROM jsonb_object_keys('{"a": 1}')
 -- columns: jsonb_object_keys: str (TEXT)
+
+-- A strict function returns no row for a NULL argument, so its values are not NULL.
+SELECT m, k FROM regexp_matches(NULL, 'a') AS m, generate_subscripts(NULL::int[], 1) AS k
+-- columns: m: list[str] (ARRAY<TEXT>)
+-- columns: k: int (INT)
+
+SELECT * FROM string_to_table('a,b', ',', 'b')
+-- columns: string_to_table: str | None (TEXT)
+
+SELECT * FROM generate_series($1, $2)
+-- columns: generate_series: None (None)
 ```
 
 ### A row type

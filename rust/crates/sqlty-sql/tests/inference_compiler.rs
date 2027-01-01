@@ -710,3 +710,83 @@ fn an_argument_can_be_untyped_or_absent() {
         "{message}"
     );
 }
+
+fn rows(signatures: &str) -> String {
+    format!("reference = \"Manual\"\ndialects = [\"postgres\"]\nsignatures = [{signatures}]")
+}
+
+#[test]
+fn rows_become_data_per_dialect() {
+    let files = [
+        (
+            "rules/dialects.toml",
+            "[generic]\nextends = [\"postgres\", \"sqlite\"]\nreasoning = \"None.\"".to_string(),
+        ),
+        (
+            "rules/postgres/a.rows.toml",
+            rows(
+                "'PAIR(TSVECTOR, _...) -> ROW(a INT, b ARRAY<TEXT>?)', 'PAIR(_...) -> SETOF @scalar?'",
+            ),
+        ),
+        (
+            "rules/sqlite/a.rows.toml",
+            rows("'PAIR | TREE(_...) -> SETOF ROW(key @unknown)'").replace("postgres", "sqlite"),
+        ),
+    ]
+    .map(|(path, text)| (path.to_string(), text));
+    let code = compile(&files).unwrap();
+    let (_, code) = code.split_once("static ROWS").unwrap();
+    for expected in [
+        "RowColumn { name: \"a\", sql: Some(\"INT\"), nullable: false }, \
+         RowColumn { name: \"b\", sql: Some(\"ARRAY<TEXT>\"), nullable: true }",
+        "&[SqlDialect::POSTGRES, SqlDialect::Other(\"generic\")], argument: None, set: true, \
+         shape: RowShape::Scalar { nullable: true }",
+        "RowsRule { dialects: &[SqlDialect::Sqlite], argument: None, set: true, \
+         shape: RowShape::Columns(&[RowColumn { name: \"key\", sql: None, nullable: false }])",
+        "RowsRule { dialects: &[SqlDialect::Sqlite, SqlDialect::Other(\"generic\")]",
+    ] {
+        assert!(code.contains(expected), "{expected}\n{code}");
+    }
+}
+
+#[test]
+fn malformed_rows_are_rejected() {
+    let path = "rules/postgres/a.rows.toml";
+    for (signatures, expected) in [
+        ("'PAIR(_...)'", "is not `Name("),
+        (
+            "'PAIR(_) -> ROW(a INT)'",
+            "takes `(_...)` or `(types, _...)`",
+        ),
+        ("'Pair(_...) -> ROW(a INT)'", "names an upper-case function"),
+        ("'PAIR(_...) -> INT'", "returns `[SETOF ]ROW("),
+        ("'PAIR(_...) -> @scalar'", "returns `[SETOF ]ROW("),
+        ("'PAIR(_...) -> ROW(a)'", "column \"a\" is not `name TYPE`"),
+        ("'PAIR(_...) -> ROW(a-b INT)'", "column \"a-b INT\" is not"),
+        (
+            "'PAIR(_...) -> ROW(a WORD)'",
+            "unknown column type \"WORD\"",
+        ),
+        ("'PAIR(WORD, _...) -> ROW(a INT)'", "unknown operand type"),
+        (
+            "'PAIR(_...) -> SETOF @scalar', 'PAIR(JSON, _...) -> ROW(a INT)'",
+            "an earlier signature of PAIR hides",
+        ),
+        ("1", "invalid type"),
+    ] {
+        let message = error(path, &rows(signatures));
+        assert!(
+            message.starts_with(path) && message.contains(expected),
+            "{message}"
+        );
+    }
+    let good = rows("'PAIR(_...) -> SETOF @scalar'");
+    for (from, to, expected) in [
+        ("[\"postgres\"]", "[]", "`dialects` is empty"),
+        ("\"postgres\"", "\"oracle\"", "unknown dialect \"oracle\""),
+        ("\"Manual\"", "\" \"", "`reference` must not be empty"),
+    ] {
+        let message = error(path, &good.replace(from, to));
+        assert!(message.contains(expected), "{message}");
+    }
+}

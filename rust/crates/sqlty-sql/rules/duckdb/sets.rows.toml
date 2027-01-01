@@ -1,0 +1,5 @@
+# Functions that return a set of rows from the select list.
+
+reference = "DuckDB documentation, Unnesting Lists and Structs"
+dialects = ["duckdb"]
+signatures = ["UNNEST(_...) -> SETOF @scalar?"]

@@ -227,7 +227,6 @@ rust/crates/sqlty-sql/src/analyzer/nullability.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/params.rs clippy::excessive_nesting 3
 rust/crates/sqlty-sql/src/analyzer/params.rs clippy::too_many_arguments 4
 rust/crates/sqlty-sql/src/analyzer/params.rs clippy::too_many_lines 1
-rust/crates/sqlty-sql/src/analyzer/pg_record_functions.rs clippy::indexing_slicing 7
 rust/crates/sqlty-sql/src/analyzer/preprocess.rs clippy::indexing_slicing 10
 rust/crates/sqlty-sql/src/analyzer/preprocess.rs clippy::string_slice 4
 rust/crates/sqlty-sql/src/analyzer/query.rs clippy::indexing_slicing 2
@@ -251,7 +250,7 @@ rust/crates/sqlty-sql/src/analyzer/star_expand.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/analyzer/star_expand.rs clippy::string_slice 5
 rust/crates/sqlty-sql/src/analyzer/subquery_width.rs clippy::too_many_arguments 2
 rust/crates/sqlty-sql/src/analyzer/suggest.rs clippy::indexing_slicing 14
-rust/crates/sqlty-sql/src/analyzer/table_functions.rs clippy::indexing_slicing 2
+rust/crates/sqlty-sql/src/analyzer/table_functions.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/analyzer/table_functions.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::indexing_slicing 6
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::iter_over_hash_type 1

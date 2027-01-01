@@ -304,6 +304,47 @@ impl FunctionRule {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct RowsRule {
+    dialects: &'static [SqlDialect],
+    argument: Option<u128>,
+    pub(crate) set: bool,
+    pub(crate) shape: RowShape,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RowShape {
+    Columns(&'static [RowColumn]),
+    Scalar { nullable: bool },
+}
+
+#[derive(Debug)]
+pub(crate) struct RowColumn {
+    pub(crate) name: &'static str,
+    pub(crate) sql: Option<&'static str>,
+    pub(crate) nullable: bool,
+}
+
+impl RowsRule {
+    pub(crate) fn reads(&self) -> bool {
+        self.argument.is_some()
+    }
+
+    pub(crate) fn applies(&self, argument: Option<Operand>) -> bool {
+        admits(self.argument, argument)
+    }
+}
+
+pub(crate) fn rows_rules(
+    name: &str,
+    dialect: SqlDialect,
+) -> impl Iterator<Item = &'static RowsRule> + Clone {
+    let found = ROWS.binary_search_by(|(known, _)| (*known).cmp(name)).ok();
+    { found.and_then(|at| ROWS.get(at)).into_iter() }
+        .flat_map(|(_, rules)| *rules)
+        .filter(move |rule| rule.dialects.contains(&dialect))
+}
+
 pub(crate) fn agreed<T: PartialEq>(
     rules: &'static [FunctionRule],
     (dialect, server): (SqlDialect, Server),

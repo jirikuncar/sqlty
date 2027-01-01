@@ -261,6 +261,11 @@ CREATE TABLE t (epoch DOUBLE NOT NULL, maybe DOUBLE, at TIMESTAMPTZ NOT NULL);
 ```sql
 SELECT to_timestamp(epoch) AS a, to_timestamp(maybe) AS b, generate_series(at, at, INTERVAL 1 DAY) AS c FROM t
 -- inferred: tuple[datetime.datetime, datetime.datetime | None, list[datetime.datetime]]
+
+-- `generate_series` gives one list in DuckDB, not a row per value.
+SELECT (SELECT generate_series(1, 3)) AS one, (SELECT unnest([1, 2]) LIMIT 1) AS first
+-- columns: one: list[int] (ARRAY<BIGINT>)
+-- columns: first: None (None)
 ```
 
 ## DuckDB aggregates are NULL over no rows

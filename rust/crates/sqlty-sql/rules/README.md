@@ -237,6 +237,28 @@ signatures = [
 | `categories` | PostgreSQL's type categories: values of two categories neither compare nor unify |
 | `classes` | The `@` classes of signatures, which the other lists may name too |
 
+## Rows of table functions
+
+`*.rows.toml` files say what a function returns in `FROM`, one signature each, next to a
+`reference` and the `dialects` of the file:
+
+```toml
+"JSONB_EACH_TEXT(_...) -> SETOF ROW(key TEXT, value TEXT?)"
+"PG_CONTROL_SYSTEM(_...) -> ROW(pg_control_version INT?, system_identifier BIGINT?)"
+"REGEXP_MATCHES(_...) -> SETOF @scalar"
+"UNNEST(TSVECTOR, _...) -> SETOF ROW(lexeme TEXT, positions ARRAY<SMALLINT>?)"
+```
+
+- `SETOF` marks a function that returns any number of rows; PostgreSQL rejects those in
+  `WHERE`, and a select list with one returns several rows.
+- `ROW(...)` gives the columns. `?` marks one that can be NULL, and `@unknown` one without a
+  type.
+- `@scalar` is one column, named after the function, of the type the function rules give it;
+  `@scalar?` also takes its nullability from them, for a function that returns NULL values.
+- Operand types before `_...` choose between signatures of a function, the first match wins.
+
+Dialects read each other's rows as they read [rules](#dialects-that-read-others-rules).
+
 ## How a rule is chosen
 
 For `left op right`, the rules of `op` are tried in order: those of the dialect
@@ -314,6 +336,7 @@ own, or an unknown dialect in `extends`, fails the build.
   rule is strictly narrower (a specific case before the general one), or the
   earlier rule lists the later one in `shadows`. Otherwise file order would
   decide silently.
+- a signature in a `*.rows.toml` file that an earlier one of its function hides;
 - a dialect rule that repeats a `common/` rule, with the same operands, type and
   nullability: the dialect inherits it already. It stays when another rule of the
   dialect would catch its operands first.
@@ -324,10 +347,10 @@ own, or an unknown dialect in `extends`, fails the build.
 
 `analyzer/operators.rs` keeps one case rules cannot express: MySQL
 `date ± INTERVAL n unit`, where the unit decides between `DATE` and `DATETIME`.
-It is typed before the rules are tried. `EXTRACT(field FROM x)`, whose type depends on
-the field in ClickHouse and DuckDB, is typed by `extract_type` in `analyzer/functions.rs`. Function results that need code are the
-computed results above: each rule still names the functions it covers. A built-in no
-rule types leaves its column untyped.
+It is typed before the rules are tried. Function results that need code are the computed
+results above: each rule still names the functions it covers. `analyzer/table_functions.rs`
+reads the rows of `unnest` from its arrays and those of `json_populate_record` from the
+schema. A built-in no rule types leaves its column untyped.
 
 ## Adding a rule
 
@@ -348,6 +371,9 @@ rule types leaves its column untyped.
    `make bench-rust`.
 
 ## Generated rules
+
+`rules/postgres/records.rows.toml` is written by `scripts/compat/pg_record_functions.py` from
+the OUT parameters of `pg_proc`.
 
 `rules/duckdb/catalog.inference.toml` is written by `scripts/generate_duckdb_rules.py`
 from DuckDB's own catalog, `duckdb_functions()`, and the types DuckDB describes for a
