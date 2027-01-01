@@ -734,6 +734,7 @@ pub(super) fn name_check(
     dialect: SqlDialect,
 ) {
     let reads = columns_read(expr, dialect, &|root| table.has_column(root));
+    let proof = proves(expr, &table.columns, dialect).then(|| Box::new(expr.clone()));
     let Some(named) = table.named_checks.as_deref_mut() else {
         return;
     };
@@ -751,7 +752,7 @@ pub(super) fn name_check(
     named.unsure |= name.len() > 63;
     named.add(NamedCheck {
         name: Arc::from(name),
-        proof: proves(expr, &reads, dialect).then(|| Box::new(expr.clone())),
+        proof,
         reads,
     });
 }

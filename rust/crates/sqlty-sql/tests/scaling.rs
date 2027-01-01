@@ -132,7 +132,11 @@ fn steps_between_views(n: usize) -> Measured {
         format!("CREATE TABLE t (id int); {steps}")
     };
     (steps.iter())
-        .map(|(name, step)| (*name, loaded(&script(step))[0].1))
+        .flat_map(|(name, step)| {
+            loaded(&script(step))
+                .into_iter()
+                .map(|(_, time)| (*name, time))
+        })
         .collect()
 }
 
