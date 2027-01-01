@@ -22,7 +22,8 @@ use super::names::{fold, key_of, parts, type_key};
 use super::policies;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, NamedChecks, Op, OpKind,
-    RawForeignKey, RawFunction, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED, MAX_WRITTEN,
+    RawForeignKey, RawFunction, RawOverloads, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED,
+    MAX_WRITTEN,
 };
 use super::view_writes::{self, Shape, ViewKind};
 use crate::column::{Column, Nulls, MAX_COLUMNS};
@@ -104,22 +105,12 @@ impl Loader {
             OpKind::Table(create, likes) => !self.create_table(create, likes, &path),
             OpKind::View(view, table) => !self.create_view(view, *table, &path, force),
             OpKind::Domain(name, base, values, not_null) => {
-                self.cache = None;
-                let key = self.new_key(name, &path);
-                self.type_aliases.remove(&key);
-                self.enum_labels.remove(&key);
-                self.types.insert(
-                    key,
-                    TypeDef::Domain(base.clone(), values.clone(), *not_null),
-                );
+                let def = TypeDef::Domain(base.clone(), values.clone(), *not_null);
+                self.define_type(&self.new_key(name, &path), def);
                 false
             }
             OpKind::Type(name, def) => {
-                self.cache = None;
-                let key = self.new_key(name, &path);
-                self.type_aliases.remove(&key);
-                self.enum_labels.remove(&key);
-                self.types.insert(key, def.clone());
+                self.define_type(&self.new_key(name, &path), def.clone());
                 false
             }
             OpKind::AlterTable(alter) => !self.alter_table(alter, &path),
@@ -288,12 +279,18 @@ impl Loader {
                 .any(|(_, rel)| rel.table().is_some_and(holds))
                 .then_some(prefix)
         });
+        let mut changed = Vec::new();
         for (key, rel) in &mut self.relations {
-            if let Rel::Table(table) = rel {
-                if owner.as_ref().is_none_or(|prefix| key.starts_with(prefix)) {
+            let within = owner.as_ref().is_none_or(|prefix| key.starts_with(prefix));
+            if let (Rel::Table(table), true) = (rel, within) {
+                if holds(table) {
                     change(Arc::make_mut(table));
+                    changed.push(key.clone());
                 }
             }
+        }
+        for key in changed {
+            self.refresh_relation(key);
         }
     }
 
@@ -827,9 +824,20 @@ impl Loader {
         self.allowance = schema.len() / 2;
     }
 
-    pub(super) fn set_search_path(&mut self, path: Vec<String>) {
-        self.search_path = path;
-        self.cache = None;
+    fn define_type(&mut self, key: &str, def: TypeDef) {
+        let renamed = self.type_aliases.remove(key);
+        self.enum_labels.remove(key);
+        self.types.insert(key.to_string(), def);
+        if renamed.is_some() {
+            self.cache = None;
+        }
+        self.refresh_type(key);
+    }
+
+    fn drop_type(&mut self, key: &str) {
+        self.enum_labels.remove(key);
+        self.types.remove(key);
+        self.refresh_type(key);
     }
 
     pub(super) fn exhausted(&self) -> bool {
@@ -837,15 +845,6 @@ impl Loader {
     }
 
     pub(super) fn drop_objects(&mut self, stmt: &Statement, path: &[String]) {
-        if !matches!(
-            stmt,
-            Statement::Drop {
-                object_type: ObjectType::Table | ObjectType::View | ObjectType::MaterializedView,
-                ..
-            } | Statement::DropFunction(_)
-        ) {
-            self.cache = None;
-        }
         if let Statement::Drop {
             object_type, names, ..
         } = stmt
@@ -870,11 +869,11 @@ impl Loader {
                     }
                     ObjectType::Type => {
                         if let Some(key) = self.lookup(&self.types, &name_parts, path) {
-                            self.enum_labels.remove(&key);
-                            self.types.remove(&key);
+                            self.drop_type(&key);
                         }
                     }
                     ObjectType::Schema => {
+                        self.cache = None;
                         let schema = name_parts.last().map_or("", String::as_str);
                         let prefix = format!("{schema}.");
                         self.relations.retain(|key, _| !key.starts_with(&prefix));
@@ -892,13 +891,15 @@ impl Loader {
         }
         if let Statement::DropExtension(drop) = stmt {
             for name in &drop.names {
-                self.extensions.remove(&fold(name, self.dialect));
+                let known = self.extensions.remove(&fold(name, self.dialect));
+                if known.is_some() {
+                    self.cache = None;
+                }
             }
         }
         if let Statement::DropDomain(drop) = stmt {
             if let Some(key) = self.lookup(&self.types, &parts(&drop.name, self.dialect), path) {
-                self.enum_labels.remove(&key);
-                self.types.remove(&key);
+                self.drop_type(&key);
             }
         }
         if let Statement::DropFunction(drop) = stmt {
@@ -916,10 +917,10 @@ impl Loader {
                 });
                 let wanted = wanted.map(|args| signature(&args, self.dialect));
                 let overloads = self.functions.entry(key.clone()).or_default();
-                overloads.retain(|f| match &wanted {
-                    Some(wanted) => f.signature != *wanted,
-                    None => false,
-                });
+                match &wanted {
+                    Some(wanted) => overloads.remove(wanted),
+                    None => *overloads = RawOverloads::default(),
+                }
                 if overloads.is_empty() {
                     self.functions.remove(&key);
                 }
@@ -975,7 +976,6 @@ impl Loader {
         };
         let args: Vec<_> = inputs.iter().map(|a| a.data_type.clone()).collect();
         let function = RawFunction {
-            signature: signature(&args, self.dialect),
             args,
             required: inputs
                 .iter()
@@ -1016,9 +1016,10 @@ impl Loader {
         let returns = match finished {
             Some(name) => self
                 .lookup(&self.functions, &parts(name, self.dialect), path)
-                .and_then(|key| match self.functions.get(&key)?.as_slice() {
-                    [only] => Some(only.returns.clone()),
-                    _ => None,
+                .and_then(|key| {
+                    let mut overloads = self.functions.get(&key)?.iter();
+                    let only = overloads.next().filter(|_| overloads.next().is_none());
+                    Some(only?.returns.clone())
                 }),
             None => state.cloned().map(RawReturn::Scalar),
         };
@@ -1027,7 +1028,6 @@ impl Loader {
             .chain(whole.clone())
             .collect();
         let function = RawFunction {
-            signature: signature(&args, self.dialect),
             required: given.iter().filter(|arg| !variadic(arg)).count()
                 + usize::from(whole.is_some()),
             variadic: given.iter().any(|arg| variadic(&arg)),
@@ -1050,9 +1050,10 @@ impl Loader {
                     .insert(key.clone());
             }
         }
+        self.readers.function(&key, &function, dialect);
+        let signature = signature(&function.args, dialect);
         let overloads = self.functions.entry(key.clone()).or_default();
-        overloads.retain(|f| f.signature != function.signature);
-        overloads.push(function);
+        overloads.add(signature, function);
         self.refresh_function(key);
     }
 }

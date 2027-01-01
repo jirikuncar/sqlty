@@ -1,4 +1,6 @@
-use sqlparser::ast::{ColumnOption, Expr, GeneratedAs, GeneratedExpressionMode, Statement};
+use sqlparser::ast::{
+    BinaryOperator, ColumnOption, DataType, Expr, GeneratedAs, GeneratedExpressionMode, Statement,
+};
 use sqlparser::dialect::{
     dialect_from_str, BindPlaceholderStyle, ClickHouseDialect, Dialect, GenericDialect,
     MySqlDialect, PostgreSqlDialect, Precedence, SQLiteDialect,
@@ -187,7 +189,7 @@ impl SqlDialect {
         match self {
             Self::Postgres(_) => Box::new(Postgres(PostgreSqlDialect {})),
             Self::MySql(_) => Box::new(MySql(MySqlDialect {})),
-            Self::Sqlite => Box::new(SQLiteDialect {}),
+            Self::Sqlite => Box::new(Sqlite(SQLiteDialect {})),
             Self::ClickHouse => Box::new(ClickHouseDialect {}),
             Self::Other(name) => dialect_from_str(name).unwrap_or_else(|| Box::new(GenericDialect)),
         }
@@ -198,10 +200,19 @@ impl SqlDialect {
 struct MySql(MySqlDialect);
 
 macro_rules! forward {
-    ($wrapper:ident { $($custom:tt)* } $($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
+    ($wrapper:ident [$($word:path => $op:path,)*] { $($custom:tt)* } $($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {
         impl Dialect for $wrapper {
             fn dialect(&self) -> std::any::TypeId {
                 self.0.dialect()
+            }
+
+            fn parse_infix(
+                &self,
+                parser: &mut Parser,
+                expr: &Expr,
+                precedence: u8,
+            ) -> Option<Result<Expr, ParserError>> {
+                parse_words(parser, expr, precedence, &[$(($word, $op)),*])
             }
 
             $($custom)*
@@ -213,6 +224,49 @@ macro_rules! forward {
     };
 }
 
+fn parse_word(parser: &mut Parser, words: &[(Keyword, BinaryOperator)]) -> Option<BinaryOperator> {
+    let (_, op) = (words.iter()).find(|(word, _)| parser.parse_keyword(*word))?;
+    Some(op.clone())
+}
+
+fn parse_words(
+    parser: &mut Parser,
+    expr: &Expr,
+    precedence: u8,
+    words: &[(Keyword, BinaryOperator)],
+) -> Option<Result<Expr, ParserError>> {
+    let first = parse_word(parser, words)?;
+    Some(parse_level(
+        parser,
+        (expr.clone(), first),
+        precedence,
+        words,
+    ))
+}
+
+fn parse_level(
+    parser: &mut Parser,
+    (mut left, first): (Expr, BinaryOperator),
+    precedence: u8,
+    words: &[(Keyword, BinaryOperator)],
+) -> Result<Expr, ParserError> {
+    let mut word = Some(first);
+    loop {
+        left = match word {
+            Some(op) => Expr::BinaryOp {
+                left: Box::new(left),
+                op,
+                right: Box::new(parser.parse_subexpr(precedence)?),
+            },
+            None => parser.parse_infix(left, precedence)?,
+        };
+        if parser.get_next_precedence()? != precedence {
+            return Ok(left);
+        }
+        word = parse_word(parser, words);
+    }
+}
+
 const MY_UNARY_MINUS: u8 = 46;
 const MY_CARET: u8 = 45;
 const MY_MUL: u8 = 40;
@@ -220,7 +274,7 @@ const MY_SHIFT: u8 = 25;
 const MY_XOR: u8 = 7;
 
 forward! {
-    MySql {
+    MySql [Keyword::DIV => BinaryOperator::MyIntegerDivide,] {
             fn get_next_precedence(&self, parser: &Parser) -> Option<Result<u8, ParserError>> {
                 let precedence = match &parser.peek_token_ref().token {
                     Token::Caret => MY_CARET,
@@ -256,7 +310,6 @@ forward! {
     supports_bitwise_shift_operators() -> bool;
     supports_singular_value_keyword() -> bool;
     supports_multiline_comment_hints() -> bool;
-    parse_infix(parser: &mut Parser, expr: &Expr, precedence: u8) -> Option<Result<Expr, ParserError>>;
     parse_statement(parser: &mut Parser) -> Option<Result<Statement, ParserError>>;
     require_interval_qualifier() -> bool;
     supports_limit_comma() -> bool;
@@ -284,6 +337,52 @@ forward! {
     supports_key_column_option() -> bool;
     supports_group_by_with_modifier() -> bool;
     supports_left_associative_joins_without_parens() -> bool;
+}
+
+#[derive(Debug)]
+struct Sqlite(SQLiteDialect);
+
+forward! {
+    Sqlite [
+        Keyword::REGEXP => BinaryOperator::Regexp,
+        Keyword::MATCH => BinaryOperator::Match,
+        Keyword::GLOB => BinaryOperator::Glob,
+    ] {}
+    is_delimited_identifier_start(ch: char) -> bool;
+    identifier_quote_style(identifier: &str) -> Option<char>;
+    ordered_bind_placeholder_style() -> Option<BindPlaceholderStyle>;
+    is_identifier_start(ch: char) -> bool;
+    supports_filter_during_aggregation() -> bool;
+    supports_start_transaction_modifier() -> bool;
+    is_identifier_part(ch: char) -> bool;
+    parse_statement(parser: &mut Parser) -> Option<Result<Statement, ParserError>>;
+    parse_data_type(parser: &mut Parser) -> Option<Result<DataType, ParserError>>;
+    get_next_precedence(parser: &Parser) -> Option<Result<u8, ParserError>>;
+    prec_value(prec: Precedence) -> u8;
+    supports_in_empty_list() -> bool;
+    supports_limit_comma() -> bool;
+    supports_asc_desc_in_column_definition() -> bool;
+    supports_dollar_placeholder() -> bool;
+    supports_notnull_operator() -> bool;
+    supports_is_operator() -> bool;
+    supports_comma_separated_trim() -> bool;
+    supports_numeric_literal_underscores() -> bool;
+    supports_double_eq_assignment() -> bool;
+    supports_string_literal_column_names() -> bool;
+    supports_cast_empty_data_type_to_unspecified() -> bool;
+    supports_national_string_literal() -> bool;
+    supports_parens_around_table_factor() -> bool;
+    supports_unterminated_block_comments() -> bool;
+    is_column_alias(kw: &Keyword, parser: &mut Parser) -> bool;
+    supports_over_keyword_as_column_alias() -> bool;
+    supports_indexed_by() -> bool;
+    is_table_alias(kw: &Keyword, parser: &mut Parser) -> bool;
+    supports_comma_join_constraint() -> bool;
+    supports_aggregate_order_by_with_empty_args() -> bool;
+    supports_bitwise_shift_operators() -> bool;
+    supports_in_table_expression() -> bool;
+    is_table_factor(kw: &Keyword, parser: &mut Parser) -> bool;
+    between_low_bound_precedence() -> u8;
 }
 
 #[derive(Debug)]
@@ -393,7 +492,7 @@ const POSTGRES_RESERVED: [Keyword; 100] = [
 ];
 
 forward! {
-    Postgres {
+    Postgres [] {
         fn parse_column_option(
             &self,
             parser: &mut Parser,

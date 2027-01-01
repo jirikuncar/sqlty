@@ -113,6 +113,33 @@ fn actions(n: usize, action: impl Fn(usize) -> String) -> String {
     format!("ALTER TABLE t {}", actions.join(", "))
 }
 
+fn steps_between_views(n: usize) -> Measured {
+    let steps = [
+        ("types", "CREATE TYPE pair# AS (l int, r text);"),
+        ("domains", "CREATE DOMAIN d# AS text; DROP DOMAIN d#;"),
+        ("paths", "CREATE SCHEMA s#; SET search_path TO s#, public;"),
+        ("indexes", "CREATE INDEX i# ON t (id); DROP INDEX i#;"),
+        (
+            "renames",
+            "CREATE TABLE a# (id int); ALTER TABLE a# RENAME TO b#;",
+        ),
+        ("sequences", "DROP SEQUENCE IF EXISTS q#;"),
+        ("extensions", "DROP EXTENSION IF EXISTS q#;"),
+    ];
+    let script = |step: &str| {
+        let each = format!("{step} CREATE VIEW public.v# AS SELECT id FROM t;");
+        let steps: String = (0..n).map(|i| each.replace('#', &i.to_string())).collect();
+        format!("CREATE TABLE t (id int); {steps}")
+    };
+    (steps.iter())
+        .flat_map(|(name, step)| {
+            loaded(&script(step))
+                .into_iter()
+                .map(|(_, time)| (*name, time))
+        })
+        .collect()
+}
+
 fn migrated(n: usize) -> Measured {
     let columns: Vec<String> = (0..n)
         .map(|i| format!("c{i} TIMESTAMP(3) CHECK (true)"))
@@ -542,10 +569,30 @@ fn names_from_the_text(n: usize) -> Measured {
 fn literal_chains(n: usize) -> Measured {
     let sum = chain("id", " + '1'", n);
     let product = chain("id", " * '1'", n);
+    let invalid = chain("id", " + 'x'", n);
     let zones = chain("at", " AT TIME ZONE '+00:00'", n);
-    let mut measured = checked_in("postgres", &format!("SELECT {sum}, {product} FROM t"));
+    let mut measured = checked_in(
+        "postgres",
+        &format!("SELECT {sum}, {product}, {invalid} FROM t"),
+    );
     measured.extend(checked_in("mysql", &format!("SELECT {zones} FROM t")));
     measured
+}
+
+fn word_operators(n: usize) -> Measured {
+    let matched = chain("name", " GLOB 'a' LIKE 'b' REGEXP 'c'", n);
+    let divided = chain("id", " DIV 2 * 3", 3 * n);
+    let mut measured = checked_in("sqlite", &format!("SELECT {matched} FROM t"));
+    measured.extend(checked_in("mysql", &format!("SELECT {divided} FROM t")));
+    measured
+}
+
+fn cases_over_checks(n: usize) -> Measured {
+    let each = |part: fn(usize) -> String, by: &str| (0..n).map(part).collect::<Vec<_>>().join(by);
+    let columns = each(|i| format!("c{i} TEXT CHECK (c{i} IN ('a', 'b'))"), ", ");
+    let (schema, _) = load_schema_with_skipped(&format!("CREATE TABLE w ({columns})"), "postgres");
+    let whens = each(|i| format!("WHEN c{i} = 'a' THEN 0"), " ");
+    checked(&format!("SELECT CASE {whens} END FROM w"), &schema)
 }
 
 fn sqlite_rewrites(n: usize) -> Measured {
@@ -563,15 +610,37 @@ fn repeated_locks(n: usize) -> Measured {
     )
 }
 
-fn overloads(n: usize) -> Measured {
-    let functions: String = (0..n)
-        .map(|i| format!("CREATE FUNCTION f(a t{i}) RETURNS INT LANGUAGE sql AS 'SELECT 1';"))
+fn bare_names_over_joins(n: usize) -> Measured {
+    let tables: String = (0..n)
+        .map(|i| format!("CREATE TABLE j{i} (k{i} INT, v{i} TEXT);"))
         .collect();
-    loaded(&functions)
+    let (schema, _) = load_schema_with_skipped(&tables, "postgres");
+    let names: Vec<String> = (0..n).map(|i| format!("k{i}")).collect();
+    let joins: String = (1..n).map(|i| format!(" JOIN j{i} ON true")).collect();
+    checked(
+        &format!("SELECT {} FROM j0{joins}", names.join(", ")),
+        &schema,
+    )
+}
+
+fn overloaded(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("CREATE FUNCTION f(a t{i}) RETURNS INT LANGUAGE sql AS 'SELECT 1';"))
+        .collect()
+}
+
+fn overloads(n: usize) -> Measured {
+    loaded(&overloaded(n))
+}
+
+fn calls_of_overloads(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(&overloaded(n), "postgres");
+    let calls: Vec<String> = (0..n).map(|i| format!("f({i})")).collect();
+    checked(&format!("SELECT {}", calls.join(", ")), &schema)
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 34] = [
+const CASES: [Case; 39] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -605,7 +674,12 @@ const CASES: [Case; 34] = [
     Case { name: "literal chains", small: 32, large: 512, measure: literal_chains },
     Case { name: "sqlite rewrites", small: 512, large: 8192, measure: sqlite_rewrites },
     Case { name: "repeated locks", small: 256, large: 4096, measure: repeated_locks },
-    Case { name: "overloads", small: 64, large: 1024, measure: overloads },
+    Case { name: "word operators", small: 20, large: 320, measure: word_operators },
+    Case { name: "bare names over joins", small: 64, large: 1024, measure: bare_names_over_joins },
+    Case { name: "overloads", small: 1000, large: 16_000, measure: overloads },
+    Case { name: "calls of overloads", small: 128, large: 2048, measure: calls_of_overloads },
+    Case { name: "steps between views", small: 64, large: 1024, measure: steps_between_views },
+    Case { name: "cases over checks", small: 64, large: 1024, measure: cases_over_checks },
 ];
 
 fn over_bound(case: &Case) -> Vec<String> {

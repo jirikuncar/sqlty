@@ -1,4 +1,4 @@
-//! The dialect tables kept by hand: `rules/dialects.toml` and the MySQL parser's overrides.
+//! The dialect tables kept by hand: `rules/dialects.toml` and the overrides of the parser's dialects.
 
 #![expect(
     clippy::disallowed_methods,
@@ -30,7 +30,7 @@ fn extending_dialects_are_flavors_or_sqlparser_dialects() {
 }
 
 #[test]
-fn mysql_forwards_every_override() {
+fn dialects_forward_every_override() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let metadata = std::process::Command::new(cargo)
         .args(["metadata", "--format-version", "1", "--manifest-path"])
@@ -44,15 +44,12 @@ fn mysql_forwards_every_override() {
             .captures(&metadata)
             .unwrap()[1]
             .replace("\\\\", "\\");
-    let source = std::fs::read_to_string(
-        std::path::Path::new(&manifest).with_file_name("src/dialect/mysql.rs"),
-    )
-    .unwrap();
     let ours = std::fs::read_to_string(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/analyzer/dialect.rs"
     ))
     .unwrap();
+    let sources = std::path::Path::new(&manifest).with_file_name("src/dialect");
     let block = |text: &str, start: &str| {
         let start = text.find(start).unwrap();
         text[start..start + text[start..].find("\n}\n").unwrap()].to_string()
@@ -62,14 +59,19 @@ fn mysql_forwards_every_override() {
             .unwrap()
             .captures_iter(block)
             .map(|c| c[1].to_string())
-            .filter(|name| name != "get_next_precedence")
             .collect()
     };
-    let overridden = names(
-        &block(&source, "impl Dialect for MySqlDialect {"),
-        r"(?m)^    fn (\w+)",
-    );
-    let forwarded = names(&block(&ours, "\nforward! {"), r"(?m)^    (\w+)\(");
-    assert!(!forwarded.is_empty());
-    assert_eq!(overridden, forwarded);
+    for (file, dialect, wrapper, own) in [
+        ("mysql.rs", "MySqlDialect", "MySql", "get_next_precedence"),
+        ("sqlite.rs", "SQLiteDialect", "Sqlite", ""),
+    ] {
+        let source = std::fs::read_to_string(sources.join(file)).unwrap();
+        let source = block(&source, &format!("impl Dialect for {dialect} {{"));
+        let mut overridden = names(&source, r"(?m)^    fn (\w+)");
+        overridden.retain(|name| ![own, "parse_infix"].contains(&name.as_str()));
+        let ours = block(&ours, &format!("\nforward! {{\n    {wrapper} ["));
+        let forwarded = names(&ours, r"(?m)^    (\w+)\(");
+        assert!(!forwarded.is_empty());
+        assert_eq!(overridden, forwarded, "{wrapper}");
+    }
 }

@@ -122,7 +122,8 @@ impl<'a> Analyzer<'a> {
     fn user_function(&self, name: &ObjectName, args: &FunctionArguments) -> Typed {
         match self
             .schema
-            .function(&table_key(name, self.dialect), arg_list(args).len())
+            .overloads(&table_key(name, self.dialect), arg_list(args).len())
+            .returns
         {
             Some(
                 FunctionReturn::Scalar(typed)

@@ -1,8 +1,8 @@
 use std::borrow::Cow;
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell, RefCell};
 use std::ops::ControlFlow;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{BinaryOperator, Expr, InTarget, LimitClause, Query, Value, Visit, Visitor};
 
 use super::context::Analyzer;
@@ -42,6 +42,38 @@ pub(super) fn is_comparison(op: &BinaryOperator) -> bool {
 
 pub(super) fn reads_unknown(expr: &Expr) -> bool {
     !unknown_under(expr).is_empty()
+}
+
+#[derive(Default)]
+pub(super) struct UnknownReads {
+    clock: Cell<usize>,
+    seen: RefCell<FxHashMap<*const Expr, (usize, bool)>>,
+}
+
+impl UnknownReads {
+    pub(super) fn start(&self) -> usize {
+        self.clock.set(self.clock.get() + 1);
+        self.clock.get()
+    }
+
+    #[recursive::recursive]
+    pub(super) fn within(&self, expr: &Expr, since: usize) -> bool {
+        let key = std::ptr::from_ref(expr);
+        let seen = self.seen.borrow().get(&key).copied();
+        if let Some((_, reads)) = seen.filter(|(at, _)| *at >= since) {
+            return reads;
+        }
+        let reads = match expr {
+            Expr::Nested(inner) => self.within(inner, since),
+            Expr::BinaryOp { left, right, .. } => {
+                self.within(left, since) || self.within(right, since)
+            }
+            _ => reads_unknown(expr),
+        };
+        let now = self.clock.get();
+        self.seen.borrow_mut().insert(key, (now, reads));
+        reads
+    }
 }
 
 fn unknown_under(root: &Expr) -> FxHashSet<*const Expr> {

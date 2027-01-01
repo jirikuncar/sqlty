@@ -53,7 +53,8 @@ impl Analyzer<'_> {
         let count = arg_list(&func.args).len();
         match self
             .schema
-            .function(&table_key(&func.name, self.dialect), count)
+            .overloads(&table_key(&func.name, self.dialect), count)
+            .returns
         {
             Some(FunctionReturn::Scalar(_) | FunctionReturn::Row(..)) => false,
             Some(_) => true,

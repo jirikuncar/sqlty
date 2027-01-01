@@ -11,6 +11,7 @@ mod losses;
 mod names;
 mod policies;
 mod read;
+mod readers;
 mod resolve;
 mod state;
 #[cfg(test)]
@@ -74,8 +75,8 @@ pub struct SchemaColumn {
     pub(crate) foreign_key: bool,
     /// The labels of the enum the column has, `None` for other types.
     pub allowed_values: Option<Arc<[String]>>,
-    pub(crate) values: Option<crate::values::ValueSet>,
-    pub(crate) checked: Option<crate::values::ValueSet>,
+    pub(crate) values: Option<Box<crate::values::ValueSet>>,
+    pub(crate) checked: Option<Box<crate::values::ValueSet>>,
     /// MySQL's `INVISIBLE`: read only by name, left out of `SELECT *` and of an `INSERT`
     /// without a column list.
     pub invisible: bool,
@@ -120,6 +121,48 @@ pub(crate) enum Aggregates {
     Never,
     Maybe,
     Always,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Overloads<'a> {
+    pub returns: Option<&'a FunctionReturn>,
+    pub args: Option<&'a [Typed]>,
+    pub strict: Option<bool>,
+    pub aggregates: Aggregates,
+}
+
+impl<'a> Overloads<'a> {
+    const NONE: Self = Overloads {
+        returns: None,
+        args: None,
+        strict: None,
+        aggregates: Aggregates::Never,
+    };
+
+    fn of(function: &'a Function) -> Self {
+        Overloads {
+            returns: Some(&function.returns),
+            args: Some(&function.args),
+            strict: Some(function.strict),
+            aggregates: match function.aggregate {
+                true => Aggregates::Always,
+                false => Aggregates::Never,
+            },
+        }
+    }
+
+    fn or(self, function: &'a Function) -> Self {
+        let other = Self::of(function);
+        Overloads {
+            returns: (self.returns).filter(|returns| same_return(returns, &function.returns)),
+            args: self.args.filter(|_| self.args == other.args),
+            strict: self.strict.map(|strict| strict && function.strict),
+            aggregates: match self.aggregates == other.aggregates {
+                true => self.aggregates,
+                false => Aggregates::Maybe,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -931,14 +974,14 @@ impl Catalog {
             .map(Vec::as_slice)
     }
 
-    pub(crate) fn function(&self, name: &str, args: usize) -> Option<&FunctionReturn> {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
-        let mut fits = self.functions[key]
-            .iter()
-            .filter(|f| f.required <= args && args <= f.max);
-        let first = fits.next()?;
-        fits.all(|f| same_return(&f.returns, &first.returns))
-            .then_some(&first.returns)
+    fn overloads(&self, name: &str, args: usize) -> Overloads<'_> {
+        let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
+        let overloads = key.and_then(|key| self.functions.get(key));
+        let mut fits =
+            (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
+        fits.next().map_or(Overloads::NONE, |first| {
+            fits.fold(Overloads::of(first), Overloads::or)
+        })
     }
 
     pub(crate) fn returns_rows(&self, key: &str) -> bool {
@@ -947,38 +990,6 @@ impl Catalog {
                 .iter()
                 .any(|f| !matches!(f.returns, FunctionReturn::Scalar(_)))
         })
-    }
-
-    pub(crate) fn function_args(&self, name: &str, args: usize) -> Option<&[Typed]> {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
-        let mut fits = self.functions[key]
-            .iter()
-            .filter(|f| f.required <= args && args <= f.max);
-        let first = fits.next()?;
-        fits.all(|f| f.args == first.args)
-            .then_some(first.args.as_slice())
-    }
-
-    pub(crate) fn function_strict(&self, name: &str, args: usize) -> Option<bool> {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
-        let mut fits = self.functions[key]
-            .iter()
-            .filter(|f| f.required <= args && args <= f.max)
-            .peekable();
-        fits.peek()?;
-        Some(fits.all(|f| f.strict))
-    }
-
-    pub(crate) fn aggregates(&self, name: &str, args: usize) -> Aggregates {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
-        let overloads = key.and_then(|key| self.functions.get(key));
-        let fits =
-            || (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
-        match (fits().any(|f| f.aggregate), fits().all(|f| f.aggregate)) {
-            (false, _) => Aggregates::Never,
-            (true, false) => Aggregates::Maybe,
-            (true, true) => Aggregates::Always,
-        }
     }
 
     pub(crate) fn defines_function(&self, name: &str) -> bool {

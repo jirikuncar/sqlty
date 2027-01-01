@@ -124,7 +124,7 @@ impl Analyzer<'_> {
         let key = table_key(table, self.dialect);
         let values = column
             .and_then(|column| self.schema.column(&key, column).flatten())
-            .and_then(|column| column.values.as_deref());
+            .and_then(|column| column.values.as_deref().map(|set| &**set));
         self.name_members(values.unwrap_or_default(), [value]);
     }
 

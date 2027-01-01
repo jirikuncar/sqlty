@@ -294,7 +294,7 @@ impl SchemaColumn {
             python => Typed::declared(
                 python.as_deref(),
                 Some(&self.sql_type),
-                self.values.clone(),
+                self.values.as_deref().cloned(),
                 dialect,
             ),
         }
@@ -303,7 +303,7 @@ impl SchemaColumn {
     pub(super) fn param_typed(&self, dialect: SqlDialect) -> Typed {
         let mut typed = self.typed(dialect);
         if typed.values.is_none() {
-            typed.values = self.checked.clone();
+            typed.values = self.checked.as_deref().cloned();
         }
         typed
     }

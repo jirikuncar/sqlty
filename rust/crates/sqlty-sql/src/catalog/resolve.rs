@@ -12,7 +12,7 @@ use crate::values::{self, Reliance, Value, ValueSet};
 use super::columns::{narrowed, Checks, RawColumn};
 use super::names::lookup_type;
 use super::state::{
-    primary_key, u32_range, Loader, RawFunction, RawReturn, RawTable, Rel, TypeDef,
+    primary_key, u32_range, Loader, RawOverloads, RawReturn, RawTable, Rel, TypeDef,
 };
 use super::view_writes::ViewWrites;
 use super::{
@@ -123,16 +123,7 @@ impl Loader {
             .types
             .iter()
             .filter_map(|(key, def)| match def {
-                TypeDef::Composite(fields) => Some((
-                    key.clone(),
-                    fields
-                        .iter()
-                        .map(|(name, ty)| {
-                            let not_null = resolver.not_null(ty);
-                            resolver.column(name, name, ty, not_null, false, Checks::default())
-                        })
-                        .collect(),
-                )),
+                TypeDef::Composite(fields) => Some((key.clone(), resolver.fields(fields))),
                 _ => None,
             })
             .collect();
@@ -407,7 +398,7 @@ impl Loader {
 }
 
 impl Catalog {
-    fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
+    pub(super) fn resolver(&self, dialect: SqlDialect) -> Resolver<'_> {
         Resolver {
             types: &self.types,
             path: &self.search_path,
@@ -446,7 +437,7 @@ impl<'a> Resolver<'a> {
         lookup_type(types, self.path, dt, self.dialect).and_then(|key| types.get(key))
     }
 
-    fn row(&self, fields: &[(String, DataType)]) -> Option<String> {
+    pub(super) fn row(&self, fields: &[(String, DataType)]) -> Option<String> {
         let fields: Option<Vec<String>> = fields
             .iter()
             .map(|(_, ty)| {
@@ -467,6 +458,15 @@ impl<'a> Resolver<'a> {
         fields
             .filter(|fields| !fields.is_empty())
             .map(|fields| format!("tuple[{}]", fields.join(", ")))
+    }
+
+    pub(super) fn fields(&self, fields: &[(String, DataType)]) -> Vec<SchemaColumn> {
+        (fields.iter())
+            .map(|(name, ty)| {
+                let not_null = self.not_null(ty);
+                self.column(name, name, ty, not_null, false, Checks::default())
+            })
+            .collect()
     }
 
     pub(super) fn not_null(&self, dt: &DataType) -> bool {
@@ -581,12 +581,12 @@ impl<'a> Resolver<'a> {
         let checked = checked
             .padded(&resolved.sql_type)
             .filter(|_| values.is_none() && !overridden)
-            .map(|padded| ValueSet::new(padded, relies));
+            .map(|padded| Box::new(ValueSet::new(padded, relies)));
         SchemaColumn {
             name: name.to_string(),
             ident: ident.to_string(),
             sql_type: resolved.sql_type,
-            values,
+            values: values.map(Box::new),
             checked,
             python_type,
             not_null,
@@ -729,7 +729,7 @@ fn reads_generated(expr: &Expr, columns: &[RawColumn]) -> bool {
     .is_break()
 }
 
-fn element(dt: &DataType) -> &DataType {
+pub(super) fn element(dt: &DataType) -> &DataType {
     match dt {
         DataType::Array(
             ArrayElemTypeDef::AngleBracket(inner)
@@ -809,7 +809,7 @@ pub(super) fn literal_of(labels: &[String]) -> String {
 }
 
 fn function(
-    overloads: &[RawFunction],
+    overloads: &RawOverloads,
     resolver: &Resolver<'_>,
     relations: &FxHashMap<Arc<str>, Relation>,
 ) -> Vec<Function> {
@@ -820,15 +820,7 @@ fn function(
         .iter()
         .map(|f| {
             let returns = match &f.returns {
-                RawReturn::Rows(columns) => FunctionReturn::Rows(
-                    columns
-                        .iter()
-                        .map(|(name, ty)| {
-                            let not_null = resolver.not_null(ty);
-                            resolver.column(name, name, ty, not_null, false, Checks::default())
-                        })
-                        .collect(),
-                ),
+                RawReturn::Rows(columns) => FunctionReturn::Rows(resolver.fields(columns)),
                 RawReturn::Scalar(ty) | RawReturn::SetOf(ty) => {
                     let set_of = matches!(f.returns, RawReturn::SetOf(_));
                     let rows = lookup_type(relations, path, ty, dialect).and_then(|key| {
@@ -908,7 +900,7 @@ fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
         primary_key: false,
         foreign_key: false,
         allowed_values: None,
-        values: column.values.clone(),
+        values: column.values.clone().map(Box::new),
         checked: None,
         invisible: false,
     }

@@ -5,7 +5,7 @@ use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::is_untyped;
 use super::inference::{prefix_symbol, symbol, BinaryRule, RuleType};
-use super::operand_types::{reads_unknown, untyped_string};
+use super::operand_types::untyped_string;
 use super::sources::Scope;
 use super::type_algebra::{is_arithmetic, mysql_date_add, rule_operand, ruled, strip};
 use super::typed::Typed;
@@ -30,6 +30,7 @@ impl Analyzer<'_> {
         typed: OperandTyping<'_>,
     ) -> Inferred<Typed> {
         use BinaryOperator::*;
+        let started = self.unknown_reads.start();
         let interval = matches!(left, Expr::Interval(_)) || matches!(right, Expr::Interval(_));
         if matches!(self.dialect, SqlDialect::MySql(_)) && matches!(op, Plus | Minus) && interval {
             let (l, r) = (typed(left)?, typed(right)?);
@@ -44,7 +45,8 @@ impl Analyzer<'_> {
                 .any(|side| untyped_string(side).is_some());
         if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
             self.check_operands((left, l), op, (right, r), || {
-                !reads_unknown(left) && !reads_unknown(right)
+                !self.unknown_reads.within(left, started)
+                    && !self.unknown_reads.within(right, started)
             });
         }
         let Some(rule) = rule else {

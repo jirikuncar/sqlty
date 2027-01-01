@@ -16,8 +16,9 @@ use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
 use super::merged::Merges;
 use super::misplaced_calls::Clause;
+use super::operand_types::UnknownReads;
 use super::sent::Accepted;
-use super::sources::Scope;
+use super::sources::{Scope, Source};
 use super::text_names::SourceText;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
@@ -37,6 +38,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
+    pub(super) unknown_reads: Rc<UnknownReads>,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
@@ -78,6 +80,7 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
+            unknown_reads: Rc::default(),
             numbers: empty.numbers,
             enclosing: None,
             barring: None,
@@ -91,36 +94,26 @@ impl<'a> Analyzer<'a> {
         self.virtuals.get(table).or_else(|| self.schema.view(table))
     }
 
-    pub(super) fn virtual_column(&self, table: &str, column: &str) -> Option<Option<&Column>> {
-        let columns = self.virtual_columns(table)?;
-        let index = self.name_index(table, columns);
+    pub(super) fn view_column<'c>(
+        &self,
+        view: &str,
+        columns: &'c [Column],
+        column: &str,
+    ) -> Option<&'c Column> {
         let same = |name: &str| self.same_column(name, column);
-        Some(match index {
+        match self.view_index(view, columns) {
             Some(index) => index.find(columns, column, same),
             None => columns.iter().find(|col| same(&col.name)),
-        })
-    }
-
-    pub(super) fn has_unknown_star(&self, table: &str) -> bool {
-        let Some(columns) = self.virtual_columns(table) else {
-            return false;
-        };
-        match self.name_index(table, columns) {
-            Some(index) => index.0.get("*").is_some_and(|stars| {
-                stars
-                    .iter()
-                    .any(|&at| columns[at as usize].is_unknown_star())
-            }),
-            None => columns.iter().any(Column::is_unknown_star),
         }
     }
 
-    fn name_index(&self, table: &str, columns: &[Column]) -> Option<Rc<NameIndex>> {
-        match self.virtuals.names.get(table) {
-            Some(index) => Some(Rc::clone(index)),
-            None if self.virtuals.contains_key(table) => None,
-            None => self.view_index(table, columns),
+    pub(super) fn has_unknown_star(&self, source: &Source) -> bool {
+        if let Some(rows) = &source.rows {
+            return unknown_star(&rows.columns, rows.names.as_deref());
         }
+        let view = source.table.named().unwrap_or_default();
+        let columns = self.schema.view(view).unwrap_or_default();
+        unknown_star(columns, self.view_index(view, columns).as_deref())
     }
 
     fn view_index(&self, view: &str, columns: &[Column]) -> Option<Rc<NameIndex>> {
@@ -276,6 +269,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+    pub(super) fn columns(&self) -> &[Column] {
+        &self.columns
+    }
+
     pub(super) fn find(&self, column: &str, same: impl Fn(&str) -> bool) -> Option<&Column> {
         match &self.names {
             Some(index) => index.find(&self.columns, column, same),
@@ -293,6 +290,14 @@ impl PartialEq for Rows {
 impl Eq for Rows {}
 
 const INDEXED_WIDTH: usize = 64;
+
+fn unknown_star(columns: &[Column], index: Option<&NameIndex>) -> bool {
+    match index {
+        Some(index) => (index.0.get("*").into_iter().flatten())
+            .any(|&at| columns[at as usize].is_unknown_star()),
+        None => columns.iter().any(Column::is_unknown_star),
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct NameIndex(HashMap<String, Vec<u32>>);
