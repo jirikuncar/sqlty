@@ -8,10 +8,9 @@ use crate::diagnostics::{Rule, NO_HOST_TYPE};
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
-use super::ast::tests_null;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{arg_list, extract_type, positional_args};
+use super::functions::{arg_list, positional_args, RuleArguments};
 use super::inference::{extension_name, function_rules, FunctionRule, FunctionType, Returns};
 use super::literals::{boolean_typed, number_typed};
 use super::memo::{first_column, Reporting};
@@ -211,48 +210,10 @@ impl<'a> Analyzer<'a> {
                     })
                 }
             },
-            Expr::AtTimeZone { timestamp, .. }
-                if matches!(self.dialect, SqlDialect::Postgres(_)) =>
-            {
-                let typed = self.expr(timestamp, scope)?;
-                let untyped = matches!(
-                    timestamp.as_ref(),
-                    Expr::Value(value)
-                        if matches!(value.value, Value::SingleQuotedString(_) | Value::Null)
-                );
-                Ok(match operand_type(&typed) {
-                    _ if untyped => from_sql_type("TIMESTAMP", self.dialect),
-                    Some("TIMESTAMP") => from_sql_type("TIMESTAMPTZ", self.dialect),
-                    Some("TIMESTAMPTZ" | "DATE") => from_sql_type("TIMESTAMP", self.dialect),
-                    Some("TIME" | "TIMETZ") => from_sql_type("TIMETZ", self.dialect),
-                    _ => Typed::UNKNOWN,
-                })
-            }
-            Expr::Ceil { expr: inner, .. } | Expr::Floor { expr: inner, .. } => {
-                let typed = self.expr(inner, scope)?;
-                let returns = match self.dialect {
-                    SqlDialect::MySql(_) => Returns::Integral,
-                    SqlDialect::Sqlite if python_kind(&typed) == Some("int") => Returns::Arg(0),
-                    _ => Returns::Real,
-                };
-                self.function_type_of(returns, &[inner], &[Some(typed), None], scope)
-            }
             Expr::Extract { .. } if self.dialect == SqlDialect::Sqlite => {
                 let message = "SQLite has no EXTRACT; use strftime".to_string();
                 self.diag.record(Rule::RejectedQuery, message);
                 Ok(Typed::UNKNOWN)
-            }
-            Expr::Extract { field, .. } => Ok(extract_type(self.dialect, field)
-                .map_or(Typed::UNKNOWN, |sql| from_sql_type(sql, self.dialect))),
-            Expr::Prefixed { prefix, .. } if matches!(self.dialect, SqlDialect::MySql(_)) => {
-                Ok(from_sql_type(
-                    if prefix.value.eq_ignore_ascii_case("_binary") {
-                        "VARBINARY"
-                    } else {
-                        "TEXT"
-                    },
-                    self.dialect,
-                ))
             }
             Expr::Identifier(ident)
                 if matches!(self.dialect, SqlDialect::MySql(_))
@@ -261,45 +222,14 @@ impl<'a> Analyzer<'a> {
             {
                 Ok(from_sql_type("TEXT", self.dialect))
             }
-            Expr::MatchAgainst { .. } => Ok(from_sql_type("DOUBLE", self.dialect)),
             Expr::Identifier(ident) => {
                 Ok(self.column_expr(expr, std::slice::from_ref(ident), scope))
             }
             Expr::CompoundIdentifier(parts) => Ok(self.column_expr(expr, parts, scope)),
             Expr::Value(value) => self.value_typed(&value.value),
-            Expr::Exists { .. }
-            | Expr::In { .. }
-            | Expr::MemberOf(_)
-            | Expr::Between { .. }
-            | Expr::Like { .. }
-            | Expr::ILike { .. }
-            | Expr::SimilarTo { .. }
-            | Expr::RLike { .. }
-            | Expr::AnyOp { .. }
-            | Expr::AllOp { .. }
-            | Expr::IsJson { .. }
-            | Expr::IsNormalized { .. }
-            | Expr::UnaryOp {
-                op: UnaryOperator::Not,
-                ..
-            } => Ok(from_sql_type("BOOLEAN", self.dialect)),
-            _ if tests_null(expr) => Ok(from_sql_type("BOOLEAN", self.dialect)),
-            Expr::Interval(_) => Ok(from_sql_type("INTERVAL", self.dialect)),
-            Expr::Tuple(_) if matches!(self.dialect, SqlDialect::Postgres(_)) => {
-                Ok(from_sql_type("RECORD", self.dialect))
-            }
             Expr::BinaryOp { left, op, right } => self.binary_op(left, op, right, scope),
             Expr::UnaryOp { op, expr: inner } => self.prefix_op(op, inner, scope),
-            Expr::Trim { .. } if self.dialect == SqlDialect::Sqlite => {
-                Ok(from_sql_type("TEXT", self.dialect))
-            }
-            Expr::Trim { expr: inner, .. }
-            | Expr::Substring { expr: inner, .. }
-            | Expr::Overlay { expr: inner, .. } => {
-                self.function_type(Returns::Text(0), &[inner.as_ref()], scope)
-            }
             Expr::Collate { expr: inner, .. } => self.expr(inner, scope),
-            Expr::Position { .. } => Ok(from_sql_type("INT", self.dialect)),
             Expr::Subquery(query) => {
                 Ok(
                     first_column(&self.subquery_columns(query, scope, Reporting::Record))?
@@ -332,7 +262,10 @@ impl<'a> Analyzer<'a> {
                 self.case_typed(&searched, else_result.as_deref(), scope)
             }
             Expr::Function(func) => self.call_typed(func, scope),
-            _ => Ok(Typed::UNKNOWN),
+            _ => match self.syntax(expr) {
+                Some(syntax) => self.syntax_typed(&syntax, scope),
+                None => Ok(Typed::UNKNOWN),
+            },
         }
     }
 
@@ -583,36 +516,42 @@ impl<'a> Analyzer<'a> {
         }
         let arg = args.first().copied();
         if let Some((rule, typed)) = self.function_rule(&name, &args, scope)? {
-            #[expect(clippy::expect_used, reason = "a rule reads the arguments it types")]
-            let at = |position: usize| {
-                let read: &Option<Typed> = &typed[position];
-                read.clone()
-                    .expect("a rule reads the argument it is typed by")
-            };
-            let argument = || at(0);
-            return Ok(match rule.result {
-                FunctionType::Sql(sql) => from_sql_type(sql, self.dialect),
-                FunctionType::Any => Typed::python_only("typing.Any"),
-                FunctionType::Unknown => Typed::UNKNOWN,
-                FunctionType::Argument(position) => settled(at(position), self.dialect),
-                FunctionType::ArgumentAs(sql) => {
-                    let typed = argument();
-                    Typed::with_values(
-                        typed.python().map(String::from),
-                        Some(sql.to_string()),
-                        typed.values,
-                    )
-                }
+            return match rule.result {
                 FunctionType::Ordered | FunctionType::OrderedMean => {
-                    self.ordered_typed(rule.result, func, arg, scope)?
+                    self.ordered_typed(rule.result, func, arg, scope)
                 }
-                FunctionType::Code => self.sum(argument(), arg, scope)?,
-                FunctionType::Returns(returns) => {
-                    self.function_type_of(returns, &args, &typed, scope)?
-                }
-            });
+                _ => self.ruled_typed(rule, &typed, &args, scope),
+            };
         }
         Ok(self.user_call_typed(func))
+    }
+
+    pub(super) fn ruled_typed(
+        &self,
+        rule: &FunctionRule,
+        typed: &RuleArguments,
+        args: &[&Expr],
+        scope: &Scope,
+    ) -> Inferred<Typed> {
+        let at = |position: usize| typed.get(position).cloned().flatten().unwrap_or_default();
+        Ok(match rule.result {
+            FunctionType::Sql(sql) => from_sql_type(sql, self.dialect),
+            FunctionType::Any => Typed::python_only("typing.Any"),
+            FunctionType::Argument(position) => settled(at(position), self.dialect),
+            FunctionType::ArgumentAs(sql) => {
+                let typed = at(0);
+                Typed::with_values(
+                    typed.python().map(String::from),
+                    Some(sql.to_string()),
+                    typed.values,
+                )
+            }
+            FunctionType::Code => self.sum(at(0), args.first().copied(), scope)?,
+            FunctionType::Returns(returns) => self.function_type_of(returns, args, typed, scope)?,
+            FunctionType::Unknown | FunctionType::Ordered | FunctionType::OrderedMean => {
+                Typed::UNKNOWN
+            }
+        })
     }
 
     fn ordered_typed(

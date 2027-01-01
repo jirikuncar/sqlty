@@ -2822,46 +2822,6 @@ docs.duckdb = "overview.html"
 reasoning = "DuckDB describes timetz_byte_comparable(CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as UBIGINT."
 
 [[rule]]
-id = "duckdb.catalog.timezone"
-signatures = ["TIMEZONE(INTERVAL, TIMETZ, _...) -> TIMETZ"]
-dialects = ["duckdb"]
-nullability = "strict"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=0"
-docs.duckdb = "overview.html"
-reasoning = "DuckDB describes timezone(CAST('1 day' AS INTERVAL), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as TIMETZ."
-
-[[rule]]
-id = "duckdb.catalog.timezone-2"
-signatures = ["TIMEZONE(@text, TIMETZ, _...) -> TIMETZ"]
-dialects = ["duckdb"]
-nullability = "nullable"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=0"
-docs.duckdb = "overview.html"
-reasoning = "DuckDB describes timezone(CAST('a' AS VARCHAR), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) as TIMETZ."
-
-[[rule]]
-id = "duckdb.catalog.timezone-3"
-signatures = ["TIMEZONE(@text, TIMESTAMP, _...) -> TIMESTAMPTZ"]
-dialects = ["duckdb"]
-nullability = "nullable"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=0"
-docs.duckdb = "overview.html"
-reasoning = "DuckDB describes timezone(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) as TIMESTAMPTZ."
-
-[[rule]]
-id = "duckdb.catalog.timezone-4"
-signatures = ["TIMEZONE(@text, TIMESTAMPTZ, _...) -> TIMESTAMP"]
-dialects = ["duckdb"]
-nullability = "nullable"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timezone"
-versions.duckdb = ">=0"
-docs.duckdb = "overview.html"
-reasoning = "DuckDB describes timezone(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as TIMESTAMP."
-
-[[rule]]
 id = "duckdb.catalog.timezone-hour"
 signatures = ["TIMEZONE_HOUR(DATE | INTERVAL, _...) -> BIGINT"]
 dialects = ["duckdb"]

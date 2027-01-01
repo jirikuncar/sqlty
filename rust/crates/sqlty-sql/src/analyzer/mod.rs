@@ -83,6 +83,7 @@ mod star_expand;
 mod subjects;
 mod subquery_width;
 mod suggest;
+mod syntax;
 mod table_functions;
 mod tables;
 mod tenancy;

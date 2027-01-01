@@ -573,14 +573,6 @@ SELECT time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-01-02 10:00:00+00' AS T
 -- rules: r: duckdb.catalog.time-bucket-4 / duckdb.catalog.time-bucket-4
 SELECT timetz_byte_comparable(CAST('10:00:00+00' AS TIME WITH TIME ZONE)) AS r
 -- rules: r: duckdb.catalog.timetz-byte-comparable / duckdb.catalog.timetz-byte-comparable
-SELECT timezone(CAST('1 day' AS INTERVAL), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) AS r
--- rules: r: duckdb.catalog.timezone / duckdb.catalog.timezone
-SELECT timezone(CAST('a' AS VARCHAR), CAST('10:00:00+00' AS TIME WITH TIME ZONE)) AS r
--- rules: r: duckdb.catalog.timezone-2 / duckdb.catalog.timezone-2
-SELECT timezone(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00' AS TIMESTAMP)) AS r
--- rules: r: duckdb.catalog.timezone-3 / duckdb.catalog.timezone-3
-SELECT timezone(CAST('a' AS VARCHAR), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) AS r
--- rules: r: duckdb.catalog.timezone-4 / duckdb.catalog.timezone-4
 SELECT timezone_hour(CAST('2024-01-02' AS DATE)) AS r
 -- rules: r: duckdb.catalog.timezone-hour / duckdb.catalog.timezone-hour
 SELECT timezone_hour(CAST('10:00:00' AS TIME)) AS r

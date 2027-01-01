@@ -159,8 +159,7 @@ rule without typing operands where all rules of a node push the same types, and
 
 - A signature can hide a type error the code caught: stage 2 compares every node with the server
   in `tests/test_pg_describe.py`, over `text` and `bytea`.
-- The `generic` dialect takes the rules of other dialects for functions; a node with a twin would
-  change `ceil` and `AT TIME ZONE` there. Stage 2 lists those changes or keeps them out.
-- A twin's rules can be wrong where the node's code is right: `timezone(zone, date)` is untyped
-  today. Stage 2 fixes the function's rule first.
+- The `generic` dialect reads PostgreSQL's rules first, for syntax too. Stage 2 changes it in
+  four places: `SUBSTRING(s FROM pattern)` may be NULL, `AT TIME ZONE` is typed, a row is a
+  `record`, and `_binary'x'` is `bytes`.
 - Generated rules (727 of 1,515) come from scripts, which stage 3 changes too.

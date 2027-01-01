@@ -8,7 +8,7 @@ use sqlparser::ast::{
     TableWithJoins, Value,
 };
 
-use super::ast::{conjuncts, has_placeholder, strip, tests_null};
+use super::ast::{conjuncts, has_placeholder, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
@@ -570,14 +570,9 @@ impl<'a> Analyzer<'a> {
                 Value::Placeholder(_) => Nulls::parameter(Nullability::Unknown),
                 _ => Nulls::NON_NULL,
             },
-            Expr::TypedString(_) | Expr::Interval(_) | Expr::Tuple(_) | Expr::Exists { .. } => {
-                Nulls::NON_NULL
-            }
-            _ if tests_null(expr) => Nulls::NON_NULL,
+            Expr::TypedString(_) => Nulls::NON_NULL,
             Expr::Array(array) => self.non_null_over(|| any_nullable(array.elem.iter().map(of))),
-            Expr::UnaryOp { expr: inner, .. }
-            | Expr::IsJson { expr: inner, .. }
-            | Expr::IsNormalized { expr: inner, .. } => of(inner),
+            Expr::UnaryOp { expr: inner, .. } => of(inner),
             Expr::BinaryOp { left, op, right } => match self.json_extract(expr, scope) {
                 Some(value) if !value.missing => of(left),
                 _ => self.binary_nullability((expr, left, op, right), scope, facts),
@@ -599,11 +594,6 @@ impl<'a> Analyzer<'a> {
                 let of = |inner: &Expr| self.operand_nullability(inner, scope, facts);
                 any_nullable(std::iter::once(of(inner)).chain(list.iter().map(of)))
             }
-            Expr::MemberOf(member) => any_nullable([of(&member.value), of(&member.array)]),
-            Expr::AtTimeZone {
-                timestamp,
-                time_zone,
-            } => any_nullable([of(timestamp), of(time_zone)]),
             Expr::In {
                 expr: inner,
                 target: InTarget::Subquery(subquery),
@@ -623,66 +613,9 @@ impl<'a> Analyzer<'a> {
                 of(inner),
                 self.element_nullability(array_expr, scope, facts),
             ]),
-            Expr::Like {
-                expr: inner,
-                pattern,
-                ..
-            }
-            | Expr::ILike {
-                expr: inner,
-                pattern,
-                ..
-            }
-            | Expr::SimilarTo {
-                expr: inner,
-                pattern,
-                ..
-            }
-            | Expr::RLike {
-                expr: inner,
-                pattern,
-                ..
-            } => any_nullable([of(inner), of(pattern)]),
             Expr::AnyOp { left, right, .. } | Expr::AllOp { left, right, .. } => {
                 any_nullable([of(left), self.element_nullability(right, scope, facts)])
             }
-            Expr::Prefixed { value: inner, .. }
-            | Expr::Extract { expr: inner, .. }
-            | Expr::Ceil { expr: inner, .. }
-            | Expr::Floor { expr: inner, .. } => of(inner),
-            Expr::Position { expr: inner, r#in } => any_nullable([of(inner), of(r#in)]),
-            Expr::Overlay {
-                expr: inner,
-                overlay_what,
-                overlay_from,
-                overlay_for,
-            } => any_nullable(
-                [of(inner), of(overlay_what), of(overlay_from)]
-                    .into_iter()
-                    .chain(overlay_for.as_deref().map(of)),
-            ),
-            Expr::Substring {
-                expr: inner,
-                substring_from,
-                substring_for,
-                ..
-            } => self.substring_nullability(
-                inner,
-                substring_from.as_deref(),
-                substring_for.as_deref(),
-                scope,
-                facts,
-            ),
-            Expr::Trim {
-                expr: inner,
-                trim_what,
-                trim_characters,
-                ..
-            } => any_nullable(
-                std::iter::once(of(inner))
-                    .chain(trim_what.as_deref().map(of))
-                    .chain(trim_characters.iter().flatten().map(of)),
-            ),
             Expr::Subquery(query) => {
                 if self.always_returns_a_row(query) || self.finds_its_reference(query, scope, facts)
                 {
@@ -707,7 +640,9 @@ impl<'a> Analyzer<'a> {
                 self.access_nullability(root, access_chain, scope, facts)
             }
             Expr::Function(func) => self.function_nullability(func, scope, facts),
-            _ => Nulls::UNKNOWN,
+            _ => { self.syntax(expr) }
+                .and_then(|syntax| self.syntax_nullability(&syntax, scope, facts))
+                .unwrap_or(Nulls::UNKNOWN),
         }
     }
 
@@ -1078,33 +1013,6 @@ impl<'a> Analyzer<'a> {
                 _ => self.learn_cases(node, truth, scope),
             })
             .clone()
-    }
-
-    fn substring_nullability(
-        &self,
-        inner: &Expr,
-        from: Option<&Expr>,
-        length: Option<&Expr>,
-        scope: &Scope,
-        facts: &Facts,
-    ) -> Nulls {
-        let of = |inner: &Expr| self.nullability(inner, scope, facts);
-        let by_pattern = matches!(self.dialect, SqlDialect::Postgres(_))
-            && from.is_some_and(|from| {
-                !matches!(self.expr(from, scope), Ok(typed) if python_kind(&typed) == Some("int"))
-            });
-        let value = of(inner);
-        let missed = if by_pattern {
-            value.may_miss()
-        } else {
-            Nulls::NON_NULL
-        };
-        any_nullable(
-            [value, missed]
-                .into_iter()
-                .chain(from.map(of))
-                .chain(length.map(of)),
-        )
     }
 
     fn access_nullability(

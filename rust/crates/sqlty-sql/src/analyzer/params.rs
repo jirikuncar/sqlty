@@ -23,7 +23,7 @@ use super::ast::case_results;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
-use super::functions::{arg_list, positional_args, rule_operand};
+use super::functions::{arg_list, positional_args, rule_argument};
 use super::inference::{
     function_rules, operand, symbol, FunctionNullability, FunctionRule, Operand, Parameter,
 };
@@ -1071,11 +1071,6 @@ impl<'a> Analyzer<'a> {
                 self.hint_operand(left, op, right, true, operands, out);
                 self.hint_operand(right, op, left, false, operands, out);
             }
-            Expr::AtTimeZone { time_zone, .. } => {
-                if let Some(index) = self.param_index(time_zone) {
-                    out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
-                }
-            }
             Expr::Case {
                 operand,
                 conditions,
@@ -1156,8 +1151,9 @@ impl<'a> Analyzer<'a> {
             }
             | Expr::ILike {
                 expr, pattern, any, ..
-            } => self.hint_like(expr, pattern, *any, out),
-            Expr::SimilarTo { expr, pattern, .. } => self.hint_like(expr, pattern, false, out),
+            } if *any || any_argument(pattern).is_some() => {
+                self.hint_like(expr, pattern, *any, out);
+            }
             Expr::Cast { expr: inner, .. } => {
                 if let (Some(index), Ok(typed)) = (self.param_index(inner), self.expr(expr, scope))
                 {
@@ -1167,22 +1163,12 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Expr::Function(function) => self.function_params(function, scope, out),
-            Expr::Substring {
-                expr: text,
-                substring_from,
-                substring_for,
-                ..
-            } => {
-                if let Some(index) = self.param_index(text) {
-                    out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
-                }
-                for bound in [substring_from, substring_for].into_iter().flatten() {
-                    if let Some(index) = self.param_index(bound) {
-                        out.add(index, self.param_typed("INT"), Nullability::Unknown);
-                    }
+            _ => {
+                if let Some(syntax) = self.syntax(expr) {
+                    let args: Vec<Option<&Expr>> = syntax.args.into_iter().map(Some).collect();
+                    self.argument_params(syntax.rules, &args, scope, out);
                 }
             }
-            _ => {}
         }
     }
 
@@ -1242,8 +1228,8 @@ impl<'a> Analyzer<'a> {
         let typed = [OnceCell::new(), OnceCell::new()];
         let operand = |at: usize| {
             *typed.get(at)?.get_or_init(|| {
-                let typed = self.expr((*args.get(at)?)?, scope).ok()?;
-                rule_operand(&typed).and_then(|sql| operand(Some(sql)))
+                let arg = (*args.get(at)?)?;
+                rule_argument(Some(arg), &self.expr(arg, scope).ok()?)
             })
         };
         let common = OnceCell::new();
@@ -1251,7 +1237,7 @@ impl<'a> Analyzer<'a> {
             let Some(index) = arg.and_then(|arg| self.param_index(arg)) else {
                 continue;
             };
-            let Some(rule) = self.parameter_rule(rules, position, &operand) else {
+            let Some(rule) = self.parameter_rule(rules, (position, args.len()), &operand) else {
                 continue;
             };
             match rule.parameter(position) {
@@ -1274,7 +1260,7 @@ impl<'a> Analyzer<'a> {
     fn parameter_rule(
         &self,
         rules: &'static [FunctionRule],
-        position: usize,
+        (position, arguments): (usize, usize),
         operand: &dyn Fn(usize) -> Option<Operand>,
     ) -> Option<&'static FunctionRule> {
         let server = self.schema.server();
@@ -1285,7 +1271,7 @@ impl<'a> Analyzer<'a> {
         };
         let first = giving().next()?;
         let agreed = giving().all(|rule| rule.parameter(position) == first.parameter(position))
-            && giving().any(|rule| rule.ignores_others(position));
+            && (arguments > 1 || giving().any(|rule| rule.ignores_others(position)));
         match agreed {
             true => Some(first),
             false => giving().find(|rule| rule.admits_others(position, operand)),

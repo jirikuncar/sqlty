@@ -2,7 +2,10 @@
 
 [[rule]]
 id = "sqlite.math.argument-type"
-signatures = ["CEIL | CEILING | FLOOR | TRUNC(_...) -> @argument-type(0)"]
+signatures = [
+    "CEIL | CEILING | FLOOR(@integer | BOOLEAN, _...) -> @argument-type(0)",
+    "TRUNC(_...) -> @argument-type(0)",
+]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Mathematical SQL Functions"
@@ -39,3 +42,13 @@ reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (abs(X) 
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html#abs"
 reasoning = "The absolute value of a string or blob is a real, 0.0 when it is not a number."
+
+[[rule]]
+id = "sqlite.math.rounded"
+signatures = ["CEIL | CEILING | FLOOR(_...) -> @real"]
+dialects = ["sqlite"]
+nullability = "strict"
+reference.sqlite = "SQLite documentation, Built-In Mathematical SQL Functions"
+versions.sqlite = ">=3.35"
+docs.sqlite = "lang_mathfunc.html#ceil"
+reasoning = "A number that is no integer gives a floating-point one."

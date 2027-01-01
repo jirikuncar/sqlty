@@ -1,14 +1,14 @@
 use std::rc::Rc;
 
 use sqlparser::ast::{
-    BinaryOperator, DateTimeField, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator,
-    FunctionArguments,
+    BinaryOperator, Expr, FunctionArg, FunctionArgExpr, FunctionArgOperator, FunctionArguments,
+    Value,
 };
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{aggregate, function_rules, operand, FunctionRule, Returns};
+use super::inference::{aggregate, function_rules, operand, FunctionRule, Operand, Returns};
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
     common_of, compared, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type,
@@ -225,14 +225,6 @@ impl<'a> Analyzer<'a> {
                     None => Ok(Typed::UNKNOWN),
                 }
             }
-            Returns::AtZone(i) => Ok(
-                match operand_type(&arg(i.min(args.len().saturating_sub(1)))?) {
-                    Some("TIMESTAMP") => from_sql_type("TIMESTAMPTZ", self.dialect),
-                    Some("TIMESTAMPTZ") => from_sql_type("TIMESTAMP", self.dialect),
-                    Some("TIME" | "TIMETZ") => from_sql_type("TIMETZ", self.dialect),
-                    _ => Typed::UNKNOWN,
-                },
-            ),
             Returns::Trunc(i) => {
                 let typed = arg(i)?;
                 match operand_type(&typed) {
@@ -284,6 +276,15 @@ impl<'a> Analyzer<'a> {
         if rules.is_empty() || self.unreleased(name) || self.missing(name) {
             return Ok(None);
         }
+        self.applied_rule(rules, args, scope)
+    }
+
+    pub(super) fn applied_rule(
+        &self,
+        rules: &'static [FunctionRule],
+        args: &[&Expr],
+        scope: &Scope,
+    ) -> Inferred<Option<(&'static FunctionRule, RuleArguments)>> {
         let typed = |position: usize| -> Inferred<Option<Typed>> {
             if !rules.iter().any(|rule| rule.reads(position)) {
                 return Ok(None);
@@ -294,7 +295,10 @@ impl<'a> Analyzer<'a> {
             }))
         };
         let typed = [typed(0)?, typed(1)?];
-        let [first, second] = [0, 1].map(|i| operand(typed[i].as_ref().and_then(rule_operand)));
+        let [first, second] = [0, 1].map(|at| {
+            let typed = { &typed }.get(at)?.as_ref()?;
+            rule_argument(args.get(at).copied(), typed)
+        });
         let mut all = Vec::new();
         if rules.iter().any(FunctionRule::reads_all) {
             for arg in args {
@@ -359,6 +363,27 @@ fn str_to_date_type(format: &str) -> &'static str {
     }
 }
 
+pub(super) fn rule_argument(arg: Option<&Expr>, typed: &Typed) -> Option<Operand> {
+    let Some(arg) = arg else {
+        return Some(Operand::ABSENT);
+    };
+    let named = operand(rule_operand(typed));
+    match is_untyped(arg) {
+        true => Some(Operand::untyped(named)),
+        false => named,
+    }
+}
+
+fn is_untyped(expr: &Expr) -> bool {
+    match expr {
+        Expr::Nested(inner) => is_untyped(inner),
+        Expr::Value(value) => {
+            matches!(value.value, Value::SingleQuotedString(_) | Value::Null)
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn rule_operand(typed: &Typed) -> Option<&str> {
     typed
         .sql()
@@ -366,36 +391,7 @@ pub(super) fn rule_operand(typed: &Typed) -> Option<&str> {
         .or_else(|| is_text(typed).then_some("TEXT"))
 }
 
-pub(super) fn extract_type(dialect: SqlDialect, field: &DateTimeField) -> Option<&'static str> {
-    let name = field
-        .to_string()
-        .trim_matches(['\'', '"'])
-        .to_ascii_uppercase();
-    match dialect {
-        SqlDialect::COCKROACHDB => Some("DOUBLE"),
-        SqlDialect::Postgres(_) | SqlDialect::Other("generic") => Some("DECIMAL"),
-        SqlDialect::MySql(_) => Some("BIGINT"),
-        SqlDialect::Other("duckdb") => Some(date_part_type(&name)),
-        SqlDialect::ClickHouse => clickhouse_extract_type(&name),
-        _ => None,
-    }
-}
-
-fn clickhouse_extract_type(field: &str) -> Option<&'static str> {
-    Some(match field {
-        "QUARTER" | "MONTH" | "MONTHS" | "WEEK" | "WEEKS" | "DAY" | "DAYS" | "DOW" | "ISODOW"
-        | "HOUR" | "HOURS" | "MINUTE" | "MINUTES" | "SECOND" | "SECONDS" => "UTINYINT",
-        "YEAR" | "YEARS" | "DOY" | "ISOYEAR" | "DECADE" | "MILLISECOND" | "MILLISECONDS" => {
-            "USMALLINT"
-        }
-        "MICROSECOND" | "MICROSECONDS" | "NANOSECOND" | "NANOSECONDS" | "EPOCH" => "UINT",
-        "TIMEZONE_HOUR" => "INT",
-        "CENTURY" | "MILLENNIUM" | "TIMEZONE_MINUTE" => "BIGINT",
-        _ => return None,
-    })
-}
-
-pub(super) fn date_part_type(part: &str) -> &'static str {
+fn date_part_type(part: &str) -> &'static str {
     if part.eq_ignore_ascii_case("epoch") || part.eq_ignore_ascii_case("julian") {
         "DOUBLE"
     } else {

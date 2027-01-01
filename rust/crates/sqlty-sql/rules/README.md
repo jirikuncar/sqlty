@@ -170,7 +170,6 @@ argument `k`, counting from 0:
 | `@date-add` | MySQL `DATE_ADD(d, INTERVAL n unit)`, typed as `d + INTERVAL n unit` |
 | `@timestamp-add` | MySQL `TIMESTAMPADD`: a `DATE` for day units and coarser, else `DATETIME` |
 | `@integral` | MySQL `CEIL`, `FLOOR`: an integer for an exact number, `DOUBLE` for an approximate one |
-| `@at-zone(k)` | `timezone(zone, ts)`, typed as `ts AT TIME ZONE zone` |
 | `@series` | `generate_series`: the common type of the bounds, small integers widened to `INT`, dates to `TIMESTAMPTZ` |
 | `@text(k)` | `TEXT`, or argument `k`'s type when it is a binary or bit string |
 | `@random` | `DOUBLE`; `random(min, max)` gives the type of the bounds |
@@ -179,6 +178,30 @@ argument `k`, counting from 0:
 A computed result is a variant of `Returns` (`analyzer/inference.rs`), listed in
 `FUNCTION_RESULTS` (`compile.rs`). Add one there when no SQL type fits: the rule still
 carries the reference and reasoning.
+
+### Syntax rules
+
+SQL with a grammar of its own is typed as a function over its operands. A form that stands for
+a function takes that function's rules, so both spellings agree: `x AT TIME ZONE zone` is
+`TIMEZONE(zone, x)`, and `CEIL`, `FLOOR`, `OVERLAY(s, new, from, for)`, `POSITION(part, s)`,
+`SUBSTRING(s, from, for)` and `TRIM(s, characters)` are what their syntax reads. Any other form
+has a name in `NODES` (`compile.rs`), after sqlparser's `Expr` variant:
+
+```toml
+signatures = ["Like | ILike | SimilarTo(_: TEXT, _: TEXT) -> BOOLEAN"]
+```
+
+It needs no `...`, as its operands are fixed. `Is` is every `IS` test. `Extract` and `Prefixed`
+may name the word they read, `Extract:EPOCH(_...) -> DOUBLE`; those rules come first. Without a
+rule a form is untyped, and NULL when an operand is. `code` leaves nullability to
+`analyzer/nullability.rs` (`IN` over a subquery).
+
+Two states of an argument of a function or of syntax are no SQL type:
+
+| Operand | Admits |
+|---------|--------|
+| `@untyped` | A string literal or `NULL`, which takes its type from the call: `timezone('UTC', '2024-01-01')` |
+| `@absent` | An argument the call does not have |
 
 ## How a rule is chosen
 

@@ -657,3 +657,54 @@ fn an_operator_may_give_an_array() {
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
     assert!(code.contains(r#"result: RuleType::Sql("ARRAY<ARRAY<TEXT>>")"#));
 }
+
+#[test]
+fn syntax_is_ruled_by_its_name_and_word() {
+    let path = "rules/common/a.inference.toml";
+    let signed = |signature: &str| FUNCTION.replace("SUM(@integer, _...)", signature);
+    let code = compile_one(path, &signed("Like(@integer, _: TEXT)")).unwrap();
+    assert!(code.contains(r#"("Like", 0, 1)"#), "{code}");
+    assert!(code.contains(r#"parameters: &[None, Some(Parameter::Type("TEXT"))]"#));
+    let code = compile_one(path, &signed("Extract:EPOCH(_)")).unwrap();
+    assert!(code.contains(r#"("Extract:EPOCH", 0, 1)"#), "{code}");
+    for (signature, expected) in [
+        ("Extract:epoch(_)", "is neither an upper-case function"),
+        ("LOWER(_)", "a function signature ends with `...`"),
+        ("Like()", "a function signature ends with `...`"),
+    ] {
+        let message = error(path, &signed(signature));
+        assert!(message.contains(expected), "{message}");
+    }
+}
+
+#[test]
+fn an_argument_can_be_untyped_or_absent() {
+    let path = "rules/common/a.inference.toml";
+    let signed = |signature: &str| FUNCTION.replace("SUM(@integer, _...) -> BIGINT", signature);
+    let untyped = signed("SUM(@integer, @untyped, _...) -> BIGINT");
+    let code = compile_one(path, &untyped).unwrap();
+    assert_eq!(predicates(&code, "second"), ["@untyped"]);
+    for (other, overlaps) in [
+        ("TEXT", true),
+        ("@known", true),
+        ("DATE", false),
+        ("@absent", false),
+    ] {
+        let other =
+            signed(&format!("SUM(_, {other}, _...) -> DOUBLE")).replace("test.", "test.other-");
+        let compiled = compile_one(path, &format!("{untyped}{other}"));
+        let found = compiled.is_err_and(|message| message.contains("overlaps"));
+        assert_eq!(found, overlaps, "{other}");
+    }
+    let known = signed("SUM(@known, _...) -> DOUBLE").replace("test.", "test.known-");
+    compile_one(
+        path,
+        &format!("{known}{}", signed("SUM(@absent, _...) -> BIGINT")),
+    )
+    .unwrap();
+    let message = error(path, &VALID.replace("@json", "@absent"));
+    assert!(
+        message.contains("@absent is for the arguments of functions"),
+        "{message}"
+    );
+}

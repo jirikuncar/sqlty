@@ -631,7 +631,7 @@ SELECT SQRT(tx) AS x FROM f
 -- columns: x: None (None)
 
 SELECT TIMEZONE('UTC', dt) AS x FROM f
--- columns: x: None (None)
+-- columns: x: datetime.datetime | None (TIMESTAMP)
 
 SELECT DATE_TRUNC('day', tx) AS x FROM f
 -- columns: x: None (None)
@@ -1058,7 +1058,6 @@ q1 = '--sql\nSELECT RANGE_MERGE(i) AS x FROM f'
 q2 = '--sql\nSELECT STDDEV(iv) AS x FROM f'
 # error: [rejected-query] "no PostgreSQL `sqrt` takes (TEXT)"
 q3 = '--sql\nSELECT SQRT(tx) AS x FROM f'
-# error: [unsupported-syntax] "expression `TIMEZONE('UTC', dt)` is not typed"
 q4 = "--sql\nSELECT TIMEZONE('UTC', dt) AS x FROM f"
 # error: [rejected-query] "no PostgreSQL `date_trunc` takes (unknown, TEXT)"
 q5 = "--sql\nSELECT DATE_TRUNC('day', tx) AS x FROM f"

@@ -148,7 +148,6 @@ pub(crate) enum Returns {
     DateAdd,
     TimestampAdd,
     Integral,
-    AtZone(usize),
     Series,
     Text(usize),
     Random,
@@ -298,6 +297,18 @@ impl FunctionRule {
     }
 }
 
+pub(crate) fn agreed<T: PartialEq>(
+    rules: &'static [FunctionRule],
+    (dialect, server): (SqlDialect, Server),
+    read: impl Fn(&FunctionRule) -> T,
+) -> Option<&'static FunctionRule> {
+    let available = || rules.iter().filter(|rule| rule.available(dialect, server));
+    let first = available().next()?;
+    available()
+        .all(|rule| read(rule) == read(first))
+        .then_some(first)
+}
+
 pub(crate) fn aggregate(name: &str, dialect: SqlDialect) -> Option<Aggregate> {
     function_rules(name)
         .iter()
@@ -314,11 +325,29 @@ pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect, server: Server) -> 
             && rule.second.is_none()
             && rule.any.is_none()
             && rule.available(dialect, server)
+    }) || agreed(function_rules(name), (dialect, server), |rule| {
+        rule.nullability
     })
+    .is_some_and(|rule| rule.nullability == FunctionNullability::Strict)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Operand(u128);
+
+impl Operand {
+    pub(crate) const ABSENT: Self = Self(ABSENT);
+
+    pub(crate) fn untyped(literal: Option<Self>) -> Self {
+        Self(UNTYPED | literal.map_or(0, |Self(bits)| bits))
+    }
+
+    fn admitted(self) -> u128 {
+        match self.0 {
+            state @ (UNTYPED | ABSENT) => state,
+            types => types | KNOWN,
+        }
+    }
+}
 
 pub(crate) fn operand(sql: Option<&str>) -> Option<Operand> {
     sql.map(|sql| Operand(type_bit(type_base(sql)) | type_bit(sql)))
@@ -408,7 +437,7 @@ impl Symbol {
 }
 
 fn admits(types: Option<u128>, operand: Option<Operand>) -> bool {
-    types.is_none_or(|types| operand.is_some_and(|Operand(bit)| types & (bit | KNOWN) != 0))
+    types.is_none_or(|types| operand.is_some_and(|operand| types & operand.admitted() != 0))
 }
 
 include!(concat!(env!("OUT_DIR"), "/inference_rules.rs"));

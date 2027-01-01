@@ -255,6 +255,26 @@ fn placeholder_chains(n: usize) -> Measured {
     vec![("params", best(|| analyze_params(&sql, "postgres", schema)))]
 }
 
+fn syntax_chains(n: usize) -> Measured {
+    let zones: String = (1..=n).map(|i| format!(" AT TIME ZONE ${i}")).collect();
+    let trims = nested("trim(both $1 from ", "u.name", ")", n);
+    let parts = nested("substring(", "u.name", " from $1 for 2)", n);
+    let placed = nested("overlay(", "u.name", " placing $1 from 1)", n);
+    let found = nested("(", "u.name", " LIKE $1)", n);
+    let schema = Some(&**EDITOR_SCHEMA);
+    let mut measured = Vec::new();
+    for sql in [format!("now(){zones}"), trims, parts, placed, found] {
+        let sql = format!("SELECT {sql} FROM users u");
+        measured.push(("params", best(|| analyze_params(&sql, "postgres", schema))));
+        measured.extend(checked(&sql, &EDITOR_SCHEMA));
+    }
+    measured
+}
+
+fn nested(open: &str, inner: &str, close: &str, n: usize) -> String {
+    format!("{}{inner}{}", open.repeat(n), close.repeat(n))
+}
+
 fn proven_chains(n: usize) -> Measured {
     let text = chain("u.name", " || u.name", n);
     checked(
@@ -474,7 +494,7 @@ fn rejected_values(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 27] = [
+const CASES: [Case; 28] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -485,6 +505,7 @@ const CASES: [Case; 27] = [
     Case { name: "comparison chains", small: 32, large: 512, measure: comparison_chains },
     Case { name: "comparison chains in where", small: 32, large: 512, measure: comparison_chains_in_where },
     Case { name: "placeholder chains", small: 32, large: 512, measure: placeholder_chains },
+    Case { name: "syntax chains", small: 2, large: 32, measure: syntax_chains },
     Case { name: "proven chains", small: 32, large: 512, measure: proven_chains },
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },

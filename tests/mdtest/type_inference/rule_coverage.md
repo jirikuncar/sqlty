@@ -318,7 +318,7 @@ SELECT
     date_trunc('hour', timestamp '2001-02-16 20:38:40') AS datetime_truncated,
     pg_sleep(NULL::double precision) AS datetime_void
 -- rules: datetime_argument_type_1: postgres.datetime.argument-type-1 / postgres.datetime.argument-type-1
--- rules: datetime_at_zone: postgres.datetime.at-zone / postgres.datetime.at-zone
+-- rules: datetime_at_zone: postgres.datetime.at-local / postgres.datetime.at-local
 -- rules: datetime_boolean: postgres.datetime.boolean / postgres.datetime.boolean
 -- rules: datetime_date: postgres.datetime.date / postgres.datetime.date
 -- rules: datetime_double: postgres.datetime.double / postgres.datetime.double
@@ -1207,7 +1207,7 @@ SELECT i / 2 AS division, 1 = 1 AS eq, 1 = 1 AND b AS both_, b AND b AS bools, N
 -- rules: eq: common.comparison / common.comparison
 -- rules: both_: common.logical.and-or / common.logical.and-or
 -- rules: bools: common.logical.and-or / common.logical.and-or
--- rules: not_bool: - / -
+-- rules: not_bool: common.syntax.not / common.syntax.not
 -- rules: regex: common.pattern / common.pattern
 -- rules: half: - / -
 -- rules: nested: common.logical.and-or / common.logical.and-or

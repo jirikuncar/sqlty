@@ -50,14 +50,13 @@ impl Signature {
     }
 
     pub(super) fn is_function(&self) -> bool {
-        let upper = |name: &String| {
-            !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        };
-        self.names.iter().all(upper)
+        self.names.iter().all(|name| is_upper(name))
     }
+}
+
+pub(super) fn is_upper(name: &str) -> bool {
+    !name.is_empty() && { name.chars() }
+        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
 }
 
 impl Slot {

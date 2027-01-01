@@ -1,0 +1,31 @@
+# MySQL's own syntax.
+
+[[rule]]
+id = "mysql.syntax.extract"
+signatures = ["Extract(_...) -> BIGINT"]
+dialects = ["mysql"]
+nullability = "strict"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.7 Date and Time Functions, EXTRACT(unit FROM date)"
+versions.mysql = ">=0"
+docs.mysql = "date-and-time-functions.html#function_extract"
+reasoning = "The part of a date is an integer."
+
+[[rule]]
+id = "mysql.syntax.introducer"
+signatures = ["Prefixed(_...) -> TEXT"]
+dialects = ["mysql"]
+nullability = "strict"
+reference.mysql = "MySQL 8.4 Reference Manual, 12.3.8 Character Set Introducers"
+versions.mysql = ">=0"
+docs.mysql = "charset-introducer.html"
+reasoning = "An introducer names the character set of a string literal."
+
+[[rule]]
+id = "mysql.syntax.binary-introducer"
+signatures = ["Prefixed:_BINARY(_...) -> VARBINARY"]
+dialects = ["mysql"]
+nullability = "strict"
+reference.mysql = "MySQL 8.4 Reference Manual, 12.3.8 Character Set Introducers"
+versions.mysql = ">=0"
+docs.mysql = "charset-introducer.html"
+reasoning = "`_binary` makes the literal a binary string."

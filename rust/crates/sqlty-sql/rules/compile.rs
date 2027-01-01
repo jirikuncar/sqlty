@@ -157,6 +157,29 @@ const SQL_TYPES: [&str; 110] = [
     "ARRAY<INT>",
 ];
 
+const ARGUMENT_STATES: [&str; 2] = ["@untyped", "@absent"];
+
+const NODES: [&str; 18] = [
+    "AllOp",
+    "AnyOp",
+    "Between",
+    "Exists",
+    "Extract",
+    "ILike",
+    "In",
+    "Interval",
+    "Is",
+    "IsJson",
+    "IsNormalized",
+    "Like",
+    "MatchAgainst",
+    "MemberOf",
+    "Prefixed",
+    "RLike",
+    "SimilarTo",
+    "Tuple",
+];
+
 const CLASSES: [(&str, &[&str]); 11] = [
     (
         "@integer",
@@ -233,7 +256,7 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 33] = [
+const FUNCTION_RESULTS: [(&str, &str); 32] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
@@ -271,7 +294,6 @@ const FUNCTION_RESULTS: [(&str, &str); 33] = [
         "FunctionType::Returns(Returns::TimestampAdd)",
     ),
     ("@integral", "FunctionType::Returns(Returns::Integral)"),
-    ("@at-zone(k)", "FunctionType::Returns(Returns::AtZone({}))"),
     ("@series", "FunctionType::Returns(Returns::Series)"),
     ("@text(k)", "FunctionType::Returns(Returns::Text({}))"),
     ("@random", "FunctionType::Returns(Returns::Random)"),
@@ -389,6 +411,17 @@ struct Rule {
 }
 
 impl Rule {
+    fn agrees(&self, other: &Self) -> bool {
+        let (ours, theirs) = (&self.shape, &other.shape);
+        let same = |ours: Option<&str>, theirs: Option<&str>| {
+            ours.zip(theirs).is_none_or(|(ours, theirs)| ours == theirs)
+        };
+        self.result == other.result
+            && ours.nullability == theirs.nullability
+            && same(ours.rest.as_deref(), theirs.rest.as_deref())
+            && (0..ours.parameters.len()).all(|at| same(ours.parameter(at), theirs.parameter(at)))
+    }
+
     fn outcome(&self) -> (&str, &str, &[Option<String>], Option<&str>) {
         (
             &self.result,
@@ -581,7 +614,8 @@ fn check(def: &Rc<RuleDef>, file: &str, tier: u8) -> Result<Vec<Rule>, String> {
         .iter()
         .map(|text| {
             let signature = Signature::parse(text).map_err(named)?;
-            let function = signature.is_function();
+            let function =
+                signature.is_function() || signature.names.iter().all(|name| is_node(name));
             let shape = match function {
                 true => function_shape(def, &signature),
                 false => operator_shape(def, &signature),
@@ -688,7 +722,17 @@ impl Shape {
 }
 
 fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String> {
-    let Some((last, leading)) = signature.slots.split_last() else {
+    let open = Slot {
+        repeat: Repeat::Rest,
+        ..Slot::default()
+    };
+    let split = match signature.slots.as_slice() {
+        slots @ [.., last] if last.repeat == Repeat::Once && !signature.is_function() => {
+            Some((&open, slots))
+        }
+        slots => slots.split_last(),
+    };
+    let Some((last, leading)) = split else {
         return Err(
             "a function signature ends with `...`: the function catalog has its arity".to_string(),
         );
@@ -794,6 +838,14 @@ fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
     {
         return Err("an operand of an operator does not repeat".to_string());
     }
+    if let Some(state) = { [left, right].iter() }
+        .flat_map(|slot| &slot.types)
+        .find(|name| ARGUMENT_STATES.contains(&name.as_str()))
+    {
+        return Err(format!(
+            "{state} is for the arguments of functions and syntax"
+        ));
+    }
     let nullability = def.nullability.as_deref().unwrap_or("operands");
     if prefix && nullability != "operands" {
         return Err(
@@ -825,6 +877,11 @@ fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
         nullability: nullability.to_string(),
         ..Shape::default()
     })
+}
+
+fn is_node(name: &str) -> bool {
+    let (node, word) = name.split_once(':').unwrap_or((name, "_"));
+    NODES.contains(&node) && signature::is_upper(word)
 }
 
 fn is_operator(name: &str) -> bool {
@@ -869,6 +926,9 @@ fn operand_types(names: &[String]) -> Result<Types, String> {
             _ if let Some(known) = SQL_TYPES.iter().find(|known| *known == name) => {
                 pred.types.insert(*known);
             }
+            _ if let Some(state) = ARGUMENT_STATES.iter().find(|state| *state == name) => {
+                pred.types.insert(*state);
+            }
             _ => return Err(format!("unknown operand type {name:?}")),
         }
     }
@@ -901,9 +961,13 @@ fn intersect<'r>(a: &'r Rule, b: &'r Rule) -> Option<Region<'r>> {
         (Some(x), Some(y)) => {
             let types: BTreeSet<&'static str> = match (x.known, y.known) {
                 (true, true) => x.types.union(&y.types).copied().collect(),
-                (true, false) => y.types.clone(),
-                (false, true) => x.types.clone(),
+                (true, false) => y.typed(),
+                (false, true) => x.typed(),
                 (false, false) => x.types.intersection(&y.types).copied().collect(),
+            };
+            let types = match literal(x, y) || literal(y, x) {
+                true => types.into_iter().chain(["@untyped"]).collect(),
+                false => types,
             };
             let known = x.known && y.known;
             (known || !types.is_empty()).then_some(Some(Pred { types, known }))
@@ -915,6 +979,18 @@ fn intersect<'r>(a: &'r Rule, b: &'r Rule) -> Option<Region<'r>> {
         right: both(&a.shape.right, &b.shape.right)?,
         any: both(&a.shape.any, &b.shape.any)?,
     })
+}
+
+impl Pred {
+    fn typed(&self) -> BTreeSet<&'static str> {
+        { self.types.iter().copied() }
+            .filter(|name| !ARGUMENT_STATES.contains(name))
+            .collect()
+    }
+}
+
+fn literal(untyped: &Pred, text: &Pred) -> bool {
+    untyped.types.contains("@untyped") && (text.known || text.types.contains("TEXT"))
 }
 
 fn whole(rule: &Rule) -> Region<'_> {
@@ -958,7 +1034,7 @@ fn check_overlaps(rules: &[Rule]) -> Result<(), String> {
             if gates(earlier, later)
                 || earlier.function != later.function
                 || earlier.tier != later.tier
-                || earlier.outcome() == later.outcome()
+                || earlier.agrees(later)
             {
                 continue;
             }
@@ -1042,7 +1118,7 @@ fn within(a: &Types, b: &Types) -> bool {
     match (a, b) {
         (_, None) => true,
         (None, Some(_)) => false,
-        (Some(_), Some(b)) if b.known => true,
+        (Some(a), Some(b)) if b.known => { ARGUMENT_STATES.iter() }.all(|ty| !a.types.contains(ty)),
         (Some(a), Some(b)) => !a.known && a.types.is_subset(&b.types),
     }
 }
@@ -1072,7 +1148,9 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
     }
     let _ = writeln!(
         out,
-        "        _ => 0,\n    }}\n}}\n\nconst KNOWN: u128 = {KNOWN:#x};"
+        "        _ => 0,\n    }}\n}}\n\nconst KNOWN: u128 = {KNOWN:#x};\nconst UNTYPED: u128 = {:#x};\nconst ABSENT: u128 = {:#x};",
+        type_bit("@untyped"),
+        type_bit("@absent"),
     );
     out
 }
@@ -1226,9 +1304,10 @@ fn operand(types: &Types) -> String {
 }
 
 const KNOWN: u128 = 1 << 127;
-const _: () = assert!(SQL_TYPES.len() < 127);
+const _: () = assert!(SQL_TYPES.len() + ARGUMENT_STATES.len() < 128);
 
 fn type_bit(name: &str) -> u128 {
-    let at = SQL_TYPES.iter().position(|known| *known == name).unwrap();
+    let mut names = SQL_TYPES.iter().chain(&ARGUMENT_STATES);
+    let at = names.position(|known| *known == name).unwrap();
     1 << at
 }

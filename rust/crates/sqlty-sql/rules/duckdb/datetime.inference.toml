@@ -9,3 +9,37 @@ reference.duckdb = "DuckDB 2.0 documentation, Date Part Functions"
 versions.duckdb = ">=0"
 docs.duckdb = "overview.html"
 reasoning = "Except for `epoch` and `julian`, which return a `DOUBLE`, every part is extracted as a `BIGINT`; a part that is not a literal leaves the result untyped."
+
+[[rule]]
+id = "duckdb.datetime.extract"
+signatures = ["Extract(_...) -> BIGINT"]
+dialects = ["duckdb"]
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Date Part Functions"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "A part of a date is a `BIGINT`."
+
+[[rule]]
+id = "duckdb.datetime.extract-fraction"
+signatures = ["Extract:EPOCH | Extract:JULIAN(_...) -> DOUBLE"]
+dialects = ["duckdb"]
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Date Part Functions"
+versions.duckdb = ">=0"
+docs.duckdb = "overview.html"
+reasoning = "`epoch` and `julian` are a `DOUBLE`."
+
+[[rule]]
+id = "duckdb.datetime.at-zone"
+signatures = [
+    "TIMEZONE(_: TEXT, DATE | TIMESTAMP, _...) -> TIMESTAMPTZ",
+    "TIMEZONE(_: TEXT, TIMESTAMPTZ, _...) -> TIMESTAMP",
+    "TIMEZONE(_: TEXT, TIMETZ, _...) -> TIMETZ",
+]
+dialects = ["duckdb"]
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Timestamp with Time Zone Functions, timezone(text, timestamp), timezone(text, timestamptz)"
+versions.duckdb = ">=0"
+docs.duckdb = "timestamptz.html"
+reasoning = "Converting between time zones swaps the two timestamp types; a date is read as a timestamp."

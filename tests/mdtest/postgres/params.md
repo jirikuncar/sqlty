@@ -94,7 +94,7 @@ The `IN` of `position(substring IN string)` takes one value, not a list:
 
 ```sql
 SELECT id FROM users WHERE position('a' IN :text) > 0 AND id IN :ids
--- params: text: None (None)
+-- params: text: str (TEXT)
 -- params: ids: list[int] (ARRAY<INT>)
 ```
 
@@ -449,7 +449,7 @@ SELECT %s::text
 -- params: 1: str (TEXT)
 ```
 
-## Function arguments
+## Arguments typed by rules
 
 The rule of a function types its placeholders by position.
 
@@ -461,7 +461,7 @@ SELECT lower(%s) AS a, left(%s, %s) AS b, to_char(born, %s) AS c FROM users
 -- params: 4: str (TEXT)
 
 SELECT trim(both %s from name) AS a, btrim('\x00'::bytea, %s) AS b FROM users
--- params: 1: None (None)
+-- params: 1: str (TEXT)
 -- params: 2: bytes (BYTEA)
 
 SELECT coalesce(age, %s) AS a, nullif(%s, name) AS b, greatest(born, %s, %s) AS c FROM users
@@ -476,4 +476,35 @@ SELECT coalesce(%s, %s) AS a
 
 SELECT id FROM generate_series(%s, age) AS id, users
 -- params: 1: int (INT)
+
+SELECT ceil(%s) AS a, power(%s, 1.5) AS b, power(%s, 2) AS c
+-- params: 1: float (DOUBLE)
+-- params: 2: decimal.Decimal (DECIMAL)
+-- params: 3: float (DOUBLE)
+```
+
+## Syntax
+
+`AT TIME ZONE`, `LIKE`, `OVERLAY` and the like type their placeholders as the function each
+stands for; next to a `bytea` the other side is one.
+
+```sql
+SELECT born::timestamp AT TIME ZONE %s AS a, timezone(%s, born::timestamp) AS b FROM users
+-- params: 1: str (TEXT)
+-- params: 2: str (TEXT)
+
+SELECT overlay(name placing %s from %s for %s) AS a, position(%s in name) AS b FROM users
+-- params: 1: str (TEXT)
+-- params: 2: int (INT)
+-- params: 3: int (INT)
+-- params: 4: str (TEXT)
+
+SELECT id FROM users WHERE name LIKE %s AND '\x00'::bytea LIKE %s AND name SIMILAR TO %s
+-- params: 1: str (TEXT)
+-- params: 2: bytes (BYTEA)
+-- params: 3: str (TEXT)
+
+SELECT trim(both %s from '\x00'::bytea) AS a, %s IS JSON AS b
+-- params: 1: bytes (BYTEA)
+-- params: 2: str (TEXT)
 ```

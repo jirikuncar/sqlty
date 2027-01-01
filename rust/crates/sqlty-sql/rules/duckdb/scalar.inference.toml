@@ -19,3 +19,13 @@ reference.duckdb = "DuckDB 2.0 documentation, Utility Functions (greatest(x1, x2
 versions.duckdb = ">=0"
 docs.duckdb = "utility.html"
 reasoning = "One of the arguments, skipping NULL ones."
+
+[[rule]]
+id = "duckdb.scalar.position"
+signatures = ["POSITION(_: TEXT, _: TEXT, _...) -> BIGINT"]
+dialects = ["duckdb"]
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Text Functions, position(search_string IN string)"
+versions.duckdb = ">=0"
+docs.duckdb = "text.html"
+reasoning = "The place of a string in another is a `BIGINT`."

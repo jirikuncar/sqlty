@@ -168,6 +168,7 @@ id = "mysql.string.bigint-2"
 signatures = [
     "REGEXP_INSTR | REGEXP_LIKE | LOCATE | INSTR | ORD | FIND_IN_SET | STRCMP(_...) -> BIGINT",
     "ASCII(_: TEXT, _...) -> BIGINT",
+    "POSITION(_: TEXT, _: TEXT, _...) -> BIGINT",
 ]
 dialects = ["mysql"]
 nullability = "strict"
@@ -246,7 +247,7 @@ id = "mysql.string.string"
 signatures = [
     "UPPER | LOWER | REVERSE(_: TEXT, _...) -> @text(0)",
     "UCASE | LCASE | MID(_...) -> @text(0)",
-    "TRIM | LTRIM | RTRIM(_: TEXT, _: TEXT, _...) -> @text(0)",
+    "LTRIM | RTRIM(_: TEXT, _: TEXT, _...) -> @text(0)",
     "LEFT | RIGHT(_: TEXT, _: INT, _...) -> @text(0)",
     "LPAD | RPAD(_: TEXT, _: INT, _: TEXT, _...) -> @text(0)",
     "REPLACE(_: TEXT, _: TEXT, _: TEXT, _...) -> @text(0)",

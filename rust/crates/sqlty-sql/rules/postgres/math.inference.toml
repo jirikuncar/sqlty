@@ -22,7 +22,12 @@ reasoning = "Without arguments the result is `double precision`; with bounds it 
 
 [[rule]]
 id = "postgres.math.real"
-signatures = ["CEIL | CEILING | FLOOR | SQRT | EXP | LN | LOG10 | POWER | SIGN(_...) -> @real"]
+signatures = [
+    "CEIL | CEILING | FLOOR | SQRT | EXP | LN | LOG10 | SIGN(_: DOUBLE, _...) -> @real",
+    "POWER(DECIMAL | NUMERIC, _: DECIMAL, _...) -> @real",
+    "POWER(_: DECIMAL, DECIMAL | NUMERIC, _...) -> @real",
+    "POWER(_: DOUBLE, _: DOUBLE, _...) -> @real",
+]
 dialects = ["postgres"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
