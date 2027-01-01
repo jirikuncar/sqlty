@@ -47,7 +47,8 @@ JOIN products p ON p.id = o.customer_id""")
 
 A primary or unique key column holds keys of its table. A foreign key column
 holds keys of the column it references, followed to the end of the chain, so a
-column referencing `orders.customer_id` holds `customers` keys too. Columns
+column referencing `orders.customer_id` holds `customers` keys too. Foreign keys that
+reference each other in a cycle hold the same keys, named after one of its tables. Columns
 that are no key and reference none are not judged.
 
 Comparisons are read in `ON`, `USING`, `WHERE` and `HAVING`, `=` and `<>`, `IN`

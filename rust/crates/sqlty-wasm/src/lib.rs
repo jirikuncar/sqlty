@@ -49,8 +49,8 @@ use sqlty_python::types::symbols::Source;
 use sqlty_python::{check, rows};
 use sqlty_sql::analyzer::{
     self, duplicate_columns, explain_select, load_schema_with_overrides, load_schema_with_skipped,
-    param_conflicts, parse, route, row_type, Databases, Nullability, RuleRef, Schema, SchemaData,
-    TypeOverrides, Versions, DEFAULT,
+    param_conflicts, parse, route, row_type, Column, ColumnType, Databases, Nullability, RuleRef,
+    Schema, SchemaData, TypeOverrides, Versions, DEFAULT,
 };
 use sqlty_sql::json::{JsonShape, JsonValue};
 use sqlty_sql::migrations::up_sections;
@@ -58,7 +58,6 @@ pub use typescript::TypeScript;
 
 pub mod declared;
 mod go;
-mod kind;
 mod template;
 mod typescript;
 
@@ -961,22 +960,22 @@ pub fn query(
     let mut answer = json!({
         "returns_rows": parsed.returns_rows(),
         "columns": columns.map(|columns| columns.iter().map(|column| {
-            let sql_type = column.sql_type.as_deref().or_else(|| constant_sql_type(column.python_type.as_deref()?));
+            let sql_type = column.sql();
             let python = column.python_type.as_deref();
             let mut found = json!({
                 "name": column.name,
-                "sql_type": sql_type,
+                "sql_type": sql_type.map(ColumnType::text),
                 "nullable": nullable(column.nullability),
                 "json": column.json.as_ref().filter(|shape| **shape != JsonShape::Any).map(json_shape),
             });
             if let Some(typescript) = &typescript {
-                found["type"] = json!(typescript.column(column, sql_type));
+                found["type"] = json!(typescript.column(column));
             } else if language == Language::Python {
                 found["type"] = json!(python.filter(|python| !python.starts_with(typescript::COLUMN)));
             }
             if language == Language::Go {
-                go_column(&mut found, known, sql_type, python, column.nullability == Nullability::Nullable);
-                found["configured"] = json!(asked.overrides.as_ref().and_then(|types| types.configured(sql_type, python)));
+                go_column(&mut found, known, column, column.nullability == Nullability::Nullable);
+                found["configured"] = json!(asked.overrides.as_ref().and_then(|types| types.configured(sql_type.map(ColumnType::text), python)));
                 if let Some(fields) = sql_type.and_then(|sql_type| composite_fields(sql_type, named, known, schema?, 0)) {
                     found["fields"] = fields;
                 }
@@ -991,12 +990,12 @@ pub fn query(
                 "nullable": nullable(param.nullability),
             });
             if let Some(typescript) = &typescript {
-                found["type"] = json!(typescript.sql(param.sql_type.as_deref(), None));
+                found["type"] = json!(typescript.sql(param.sql(), None));
             } else if language == Language::Python {
                 found["type"] = json!(param.python_type);
             }
             if language == Language::Go {
-                found["types"] = json!(param.sql_type.as_deref().and_then(|sql_type| go::binds(known, sql_type)));
+                found["types"] = json!(param.sql().and_then(|sql_type| go::binds(known, sql_type)));
                 found["placeholder"] = json!(go::placeholder(known, param.index));
                 found["configured"] = json!(asked.overrides.as_ref().zip(param.sql_type.as_deref()).and_then(|(types, sql_type)| types.for_type(sql_type)));
             }
@@ -1028,13 +1027,7 @@ fn arm_types(
                 .iter()
                 .map(|column| match column.python_type.as_deref() {
                     Some("None") => "null".to_string(),
-                    python => {
-                        let sql_type = column
-                            .sql_type
-                            .as_deref()
-                            .or_else(|| constant_sql_type(python?));
-                        types.column(column, sql_type)
-                    }
+                    _ => types.column(column),
                 })
                 .collect()
         })
@@ -1044,11 +1037,11 @@ fn arm_types(
 fn go_column(
     found: &mut Value,
     dialect: Option<analyzer::SqlDialect>,
-    sql_type: Option<&str>,
-    python_type: Option<&str>,
+    column: &Column,
     nullable: bool,
 ) {
-    let scans = sql_type.and_then(|sql_type| go::scans(dialect, sql_type, python_type));
+    let python = column.python_type.as_deref();
+    let scans = { column.sql() }.and_then(|sql_type| go::scans(dialect, sql_type, python));
     found["type"] = json!(scans
         .as_deref()
         .and_then(<[_]>::first)
@@ -1057,19 +1050,13 @@ fn go_column(
 }
 
 fn composite_fields(
-    sql_type: &str,
+    sql_type: ColumnType<'_>,
     dialect: &str,
     known: Option<analyzer::SqlDialect>,
     schema: &SchemaData,
     depth: usize,
 ) -> Option<Value> {
-    let mut element = sql_type;
-    while let Some(inner) = element
-        .strip_prefix("ARRAY<")
-        .and_then(|e| e.strip_suffix('>'))
-    {
-        element = inner;
-    }
+    let element = sql_type.innermost().text();
     let fields = analyzer::composite_columns(element, dialect, schema).filter(|_| depth < 32)?;
     Some(json!(fields
         .iter()
@@ -1082,13 +1069,11 @@ fn composite_fields(
             go_column(
                 &mut found,
                 known,
-                field.sql_type.as_deref(),
-                field.python_type.as_deref(),
+                field,
                 field.nullability != Nullability::NonNull,
             );
             if let Some(fields) = field
-                .sql_type
-                .as_deref()
+                .sql()
                 .and_then(|sql_type| composite_fields(sql_type, dialect, known, schema, depth + 1))
             {
                 found["fields"] = fields;
@@ -1126,25 +1111,6 @@ fn json_shape(shape: &JsonShape) -> Value {
             "optional": field.optional,
         })).collect::<Vec<_>>()}),
     }
-}
-
-fn constant_sql_type(python_type: &str) -> Option<&'static str> {
-    let base = match python_type.strip_prefix("typing.Literal[") {
-        Some(values) if values.starts_with(['\'', '"']) => "str",
-        Some(_) => "int",
-        None => python_type,
-    };
-    const TYPES: [(&str, &str); 5] = [
-        ("int", "INT"),
-        ("str", "TEXT"),
-        ("bool", "BOOLEAN"),
-        ("float", "DOUBLE"),
-        ("decimal.Decimal", "DECIMAL"),
-    ];
-    TYPES
-        .iter()
-        .find(|(python, _)| *python == base)
-        .map(|(_, sql)| *sql)
 }
 
 fn completed(list: Value) -> Value {

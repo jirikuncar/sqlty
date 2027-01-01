@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ruff_python_ast::{Expr, Operator};
-use sqlty_sql::analyzer::{self, Nullability};
+use sqlty_sql::analyzer::{self, ColumnType, Nullability};
 use sqlty_sql::json::JsonShape;
 
 use crate::analyses::Analyses;
@@ -970,9 +970,8 @@ fn written_class(expr: &Expr, source: &str) -> Option<Written> {
 }
 
 fn array_items(sql_type: &str, lists: usize) -> Option<&str> {
-    (0..lists).try_fold(sql_type, |sql_type, _| {
-        sql_type.strip_prefix("ARRAY<")?.strip_suffix('>')
-    })
+    let item = (0..lists).try_fold(ColumnType::new(sql_type), |array, _| array.element())?;
+    Some(item.text())
 }
 
 fn truthy(text: Option<&str>) -> bool {

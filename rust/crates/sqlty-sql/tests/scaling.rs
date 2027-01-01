@@ -361,6 +361,28 @@ fn correlated_keys(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+fn rows_of_one_key(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
+    let query = |join: &str, rest: &str| {
+        let joins: String = (0..n)
+            .map(|i| {
+                let rest = rest.replace("{i}", &i.to_string());
+                format!(" {join} JOIN projects p{i} ON p{i}.tenant_id = t.tenant_id AND {rest}")
+            })
+            .collect();
+        format!("SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id{joins}")
+    };
+    [
+        ("", "p{i}.id = t.project_id"),
+        ("", "p{i}.id <> t.id"),
+        ("LEFT", "p{i}.id = t.project_id"),
+        ("LEFT", "p{i}.id <> t.id"),
+    ]
+    .into_iter()
+    .flat_map(|(join, rest)| checked(&query(join, rest), &schema))
+    .collect()
+}
+
 fn outer_joins(n: usize) -> Measured {
     let (schema, _) = load_schema_with_skipped(KEYED, "postgres");
     let chain = |join: &str| {
@@ -549,7 +571,7 @@ fn overloads(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 33] = [
+const CASES: [Case; 34] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -568,6 +590,7 @@ const CASES: [Case; 33] = [
     Case { name: "row locks on outer joins", small: 64, large: 1024, measure: row_locks },
     Case { name: "correlated partial keys", small: 16, large: 256, measure: correlated_keys },
     Case { name: "outer join alternatives", small: 32, large: 512, measure: outer_join_alternatives },
+    Case { name: "rows of one key", small: 32, large: 512, measure: rows_of_one_key },
     Case { name: "outer joins", small: 32, large: 512, measure: outer_joins },
     Case { name: "joined tables", small: 64, large: 1024, measure: joined_tables },
     Case { name: "check arms", small: 16, large: 256, measure: check_arms },
