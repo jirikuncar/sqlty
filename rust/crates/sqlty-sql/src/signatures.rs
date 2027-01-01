@@ -128,9 +128,10 @@ pub fn signatures(dialect: SqlDialect, name: &str) -> &'static [Signature] {
     for catalog in catalogs(dialect) {
         let all = catalog.signatures;
         let start = all.partition_point(|s| cmp_folded(s.name, name).is_lt());
-        let end = start + all[start..].partition_point(|s| cmp_folded(s.name, name).is_eq());
-        if start < end {
-            return &all[start..end];
+        let same = |s: &&Signature| cmp_folded(s.name, name).is_eq();
+        let overloads = all[start..].iter().take_while(same).count();
+        if overloads > 0 {
+            return &all[start..start + overloads];
         }
     }
     &[]

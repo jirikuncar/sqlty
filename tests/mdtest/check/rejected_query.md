@@ -116,6 +116,14 @@ l = SQL("--sql\nSELECT id FROM users WHERE born = tm OR born < iv")
 k = SQL("--sql\nSELECT name || name AS x, active AND true AS y FROM users WHERE name - name = 'a'")
 ```
 
+A literal beside an expression that holds a placeholder is not judged, since the parameter may
+change the type PostgreSQL gives it:
+
+```sql
+SELECT id + $1 + 'x' AS a FROM users
+-- columns: a: int (INT)
+```
+
 `LIKE` and `ILIKE` take strings on both sides, even an untyped string literal on the left;
 `= ANY(array)` and `= ALL(array)` compare with the array's element type; `LIMIT`, `OFFSET` and
 `FETCH FIRST` take a `bigint`, so a string literal must be valid `bigint` input:

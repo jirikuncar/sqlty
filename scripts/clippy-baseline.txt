@@ -208,7 +208,6 @@ rust/crates/sqlty-sql/src/analyzer/from_clause.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/functions.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/analyzer/functions.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/hover.rs clippy::indexing_slicing 10
-rust/crates/sqlty-sql/src/analyzer/inference.rs clippy::too_many_arguments 1
 rust/crates/sqlty-sql/src/analyzer/input.rs clippy::indexing_slicing 19
 rust/crates/sqlty-sql/src/analyzer/input.rs clippy::string_slice 9
 rust/crates/sqlty-sql/src/analyzer/keywords.rs clippy::indexing_slicing 8
@@ -253,7 +252,7 @@ rust/crates/sqlty-sql/src/analyzer/table_functions.rs clippy::too_many_lines 1
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::indexing_slicing 6
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/analyzer/tenancy.rs clippy::too_many_arguments 2
-rust/crates/sqlty-sql/src/analyzer/text_names.rs clippy::string_slice 4
+rust/crates/sqlty-sql/src/analyzer/text_names.rs clippy::string_slice 1
 rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::indexing_slicing 5
 rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::string_slice 9
 rust/crates/sqlty-sql/src/analyzer/versions.rs clippy::indexing_slicing 3
