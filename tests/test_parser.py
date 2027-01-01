@@ -47,7 +47,8 @@ def _names_by_kind(function: str) -> dict[str, str]:
 def _type_table() -> dict[str, str]:
     python = dict(re.findall(r'Kind::(\w+) => (?:\{\s*)?"([\w. |]+)"', _KINDS))
     python["Any"] = "typing.Any"
-    names = _names_by_kind("common_kind") | _names_by_kind("postgres_kind")
+    names = {"INTERVAL": "Interval"}
+    names |= _names_by_kind("common_kind") | _names_by_kind("postgres_kind")
     skipped = {"ENUM", "BIT", "VARBIT"}
     return {
         name: python[kind] for name, kind in names.items() if kind in python and name not in skipped

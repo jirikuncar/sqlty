@@ -247,7 +247,7 @@ impl SqlType {
         let fields = |prefix: &str| {
             let inner = sql_type.strip_prefix(prefix)?.strip_suffix(')')?;
             Some(
-                split_top_level(inner, ',')
+                split_top_level(inner, ',', SQL_LIST)
                     .into_iter()
                     .map(|field| match field.split_once(' ') {
                         Some((name, ty)) => (Some(name.to_string()), SqlType::parse(ty.trim())),
@@ -276,7 +276,7 @@ impl SqlType {
             .strip_prefix("MAP(")
             .and_then(|s| s.strip_suffix(')'))
         {
-            if let [key, value] = split_top_level(inner, ',').as_slice() {
+            if let [key, value] = split_top_level(inner, ',', SQL_LIST).as_slice() {
                 return SqlType::Map(
                     Box::new(SqlType::parse(key)),
                     Box::new(SqlType::parse(value)),
@@ -423,7 +423,7 @@ fn field_name(field: &StructField, index: usize) -> String {
 pub(super) fn union(parts: impl IntoIterator<Item = String>) -> String {
     let mut members: Vec<String> = Vec::new();
     for part in parts {
-        for member in split_top_level(&part, '|') {
+        for member in split_top_level(&part, '|', PYTHON_UNION) {
             if !members.iter().any(|m| m == member) {
                 members.push(member.to_string());
             }
@@ -432,14 +432,13 @@ pub(super) fn union(parts: impl IntoIterator<Item = String>) -> String {
     members.join(" | ")
 }
 
-fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+const SQL_LIST: [&str; 2] = ["(<", ")>"];
+const PYTHON_UNION: [&str; 2] = ["[", "]"];
+
+fn split_top_level<'a>(text: &'a str, separator: char, [open, close]: [&str; 2]) -> Vec<&'a str> {
     let mut depth = 0i32;
     let outside = |c: char| {
-        match c {
-            '(' | '<' | '[' => depth += 1,
-            ')' | '>' | ']' => depth -= 1,
-            _ => {}
-        }
+        depth += i32::from(open.contains(c)) - i32::from(close.contains(c));
         c == separator && depth == 0
     };
     text.split(outside).map(str::trim).collect()

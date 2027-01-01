@@ -406,7 +406,8 @@ SELECT coalesce(d, d) AS d FROM t
 
 ## An override does not change how SQL combines types
 
-A column an override renames still joins other columns by its SQL type.
+A column an override renames still joins other columns by its SQL type. `sqlite3` converts a
+value only where the result has a declared type, so an integer beside a `BOOLEAN` is an `int`.
 
 ```toml
 [tool.sqlty]
@@ -424,10 +425,22 @@ CREATE TABLE t (n INTEGER NOT NULL, done BOOLEAN NOT NULL);
 
 ```sql
 SELECT done AS x FROM t UNION SELECT n FROM t
--- columns: x: bool (BOOLEAN)
+-- columns: x: int (INT)
 
 SELECT n AS x FROM t UNION SELECT done FROM t
--- columns: x: bool (BOOLEAN)
+-- columns: x: int (INT)
+
+SELECT CASE WHEN done THEN n ELSE done END AS x FROM t
+-- columns: x: int (INT)
+
+SELECT coalesce(nullif(n, 0), done) AS x FROM t
+-- columns: x: int (INT)
+
+SELECT max(n, done) AS x FROM t
+-- columns: x: int (INT)
+
+SELECT CASE WHEN n > 1 THEN n ELSE done END AS x FROM t UNION SELECT 1.5
+-- columns: x: float (DOUBLE)
 ```
 
 ### In MySQL

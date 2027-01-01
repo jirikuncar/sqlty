@@ -253,6 +253,8 @@ fn named_integer<'a>(left: &'a Typed, right: &'a Typed) -> Option<&'a Typed> {
     let int = |typed: &Typed| typed.kind() == Some(Kind::Integer);
     let ranked = |typed: &Typed| operand_type(typed).and_then(numeric_rank).is_some();
     match (int(left) && int(right), ranked(left), ranked(right)) {
+        (true, true, false) if right.is_declared() => Some(left),
+        (true, false, true) if left.is_declared() => Some(right),
         (true, true, false) => Some(right),
         (true, false, true) => Some(left),
         _ => None,
