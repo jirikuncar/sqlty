@@ -83,6 +83,31 @@ SELECT CASE WHEN hex(note) IS NOT NULL THEN note ELSE '' END AS a, iif(json_set(
 -- inferred: tuple[str | None, str | None]
 ```
 
+`json_type`, `json_array_length` and `json_remove` are NULL where a path finds nothing, `unicode`
+for an empty text and `sign` for a text that is no number.
+
+```sql
+SELECT json_type('{}') AS a, json_type('{}', '$.a') AS b, json_array_length('[]') AS c, json_array_length('[]', '$.a') AS d, json_remove('{}', '$') AS e, jsonb_remove('{}', '$') AS f, unicode(name) AS g, sign(name) AS h, sign(id) AS i FROM events
+-- columns: a: str (TEXT)
+-- columns: b: str | None (TEXT)
+-- columns: c: int (BIGINT)
+-- columns: d: int | None (BIGINT)
+-- columns: e: str | None (TEXT)
+-- columns: f: bytes | None (BLOB)
+-- columns: g: int | None (BIGINT)
+-- columns: h: int | None (BIGINT)
+-- columns: i: int (BIGINT)
+-- rules: a: sqlite.json.text / sqlite.json.text
+-- rules: b: sqlite.json.path-text / sqlite.json.path-text
+-- rules: c: sqlite.json.bigint / sqlite.json.bigint
+-- rules: d: sqlite.json.path-bigint / sqlite.json.path-bigint
+-- rules: e: sqlite.json.path-text / sqlite.json.path-text
+-- rules: f: sqlite.json.path-blob / sqlite.json.path-blob
+-- rules: g: sqlite.scalar.bigint-nullable / sqlite.scalar.bigint-nullable
+-- rules: h: sqlite.scalar.bigint-nullable / sqlite.scalar.bigint-nullable
+-- rules: i: sqlite.scalar.bigint / sqlite.scalar.bigint
+```
+
 ## Strings, numbers, JSON, percentiles and blobs
 
 `printf` and `format` return NULL instead of an empty string, so `printf('%s', name)` is
@@ -185,7 +210,7 @@ SELECT jsonb_array(id, note) AS a, jsonb_object('n', note) AS b, jsonb_set(note,
 -- rules: c: sqlite.json.blob-document / sqlite.json.blob-document
 -- rules: d: sqlite.json.blob-document / sqlite.json.blob-document
 -- rules: e: sqlite.json.blob-document / sqlite.json.blob-document
--- rules: f: sqlite.json.blob / sqlite.json.blob
+-- rules: f: sqlite.json.path-blob / sqlite.json.path-blob
 -- rules: g: sqlite.json.blob / sqlite.json.blob
 -- rules: h: sqlite.json.blob-document / sqlite.json.blob-document
 -- rules: i: sqlite.json.document / sqlite.json.document

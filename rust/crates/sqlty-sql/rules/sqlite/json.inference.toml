@@ -42,7 +42,10 @@ reasoning = "`jsonb_extract` gives what `json_extract` does, but an array or obj
 
 [[rule]]
 id = "sqlite.json.bigint"
-signatures = ["JSON_ARRAY_LENGTH | JSON_VALID | JSON_ERROR_POSITION(_...) -> BIGINT"]
+signatures = [
+    "JSON_ARRAY_LENGTH(_, @absent, _...) -> BIGINT",
+    "JSON_VALID | JSON_ERROR_POSITION(_...) -> BIGINT",
+]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
@@ -52,7 +55,7 @@ reasoning = "Each of these returns an integer."
 
 [[rule]]
 id = "sqlite.json.blob"
-signatures = ["JSONB | JSONB_REMOVE | JSONB_PATCH(_...) -> BLOB"]
+signatures = ["JSONB | JSONB_PATCH(_...) -> BLOB"]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.2 The jsonb() function; 4.12 The jsonb_insert(), jsonb_replace, and jsonb_set() functions; 4.16 The jsonb_patch() function (https://www.sqlite.org/json1.html)"
@@ -72,7 +75,7 @@ reasoning = "Each builds a JSONB array or object, a BLOB; a NULL argument become
 
 [[rule]]
 id = "sqlite.json.text"
-signatures = ["JSON | JSON_REMOVE | JSON_PATCH | JSON_TYPE(_...) -> TEXT"]
+signatures = ["JSON_TYPE(_, @absent, _...) -> TEXT", "JSON | JSON_PATCH(_...) -> TEXT"]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
@@ -129,3 +132,33 @@ reference.sqlite = "SQLite documentation, JSON Functions And Operators"
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html"
 reasoning = "The document in the binary JSONB format, unchanged for a NULL path, and NULL only for a NULL document."
+
+[[rule]]
+id = "sqlite.json.path-bigint"
+signatures = ["JSON_ARRAY_LENGTH(_...) -> BIGINT"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=0"
+docs.sqlite = "json1.html"
+reasoning = "The length of the array at a path, NULL where the document has nothing there."
+
+[[rule]]
+id = "sqlite.json.path-text"
+signatures = ["JSON_TYPE | JSON_REMOVE(_...) -> TEXT"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=0"
+docs.sqlite = "json1.html"
+reasoning = "The type at a path, NULL where the document has nothing there, or the document without its paths, NULL when one is the whole document."
+
+[[rule]]
+id = "sqlite.json.path-blob"
+signatures = ["JSONB_REMOVE(_...) -> BLOB"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=3.45"
+docs.sqlite = "json1.html"
+reasoning = "The document without its paths in the binary JSONB format, NULL when one is the whole document."

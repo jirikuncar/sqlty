@@ -32,9 +32,12 @@ reasoning = "The result is one of the first argument's values, so it keeps its t
 
 [[rule]]
 id = "sqlite.scalar.bigint"
-signatures = ["""
-    GLOB | LIKE | INSTR | UNICODE | RANDOM | CHANGES | TOTAL_CHANGES | LAST_INSERT_ROWID | SIGN
-    | SQLITE_COMPILEOPTION_USED(_...) -> BIGINT"""]
+signatures = [
+    "SIGN(@numeric, _...) -> BIGINT",
+    """
+    GLOB | LIKE | INSTR | RANDOM | CHANGES | TOTAL_CHANGES | LAST_INSERT_ROWID |
+    SQLITE_COMPILEOPTION_USED(_...) -> BIGINT""",
+]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
@@ -114,3 +117,13 @@ reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (subtype
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "The subtype is an integer, 0 for a NULL or a value without one."
+
+[[rule]]
+id = "sqlite.scalar.bigint-nullable"
+signatures = ["UNICODE | SIGN(_...) -> BIGINT"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_corefunc.html"
+reasoning = "Each of these returns an integer, NULL for an empty text or a text that is not a number."
