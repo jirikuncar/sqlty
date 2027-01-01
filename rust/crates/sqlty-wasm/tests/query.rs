@@ -1174,3 +1174,28 @@ fn query_reads_each_schema_file_by_its_own_markers() {
     let answer = ask(&json!({"op": "query", "sql": sql, "schema": schema}));
     assert_eq!(answer["diagnostics"], json!([]));
 }
+
+#[test]
+fn an_override_beside_its_own_sql_type_keeps_the_type_of_both() {
+    let schema = "CREATE TABLE t (mode TEXT NOT NULL, name TEXT NOT NULL);";
+    let types = json!({"t.mode": "typing.Literal[\"r\", \"w\"]"});
+    for sql in [
+        "SELECT COALESCE(mode, name) AS x FROM t",
+        "SELECT mode AS x FROM t UNION SELECT name FROM t",
+    ] {
+        for host in [
+            json!({"language": "go"}),
+            json!({"typescript": {"driver": "better-sqlite3"}}),
+        ] {
+            let mut request = json!({"op": "query", "sql": sql, "schema": schema, "dialect": "sqlite", "settings": {"types": types}});
+            request
+                .as_object_mut()
+                .expect("object")
+                .extend(host.as_object().expect("object").clone());
+            let answer = ask(&request);
+            let column = &answer["columns"][0];
+            assert_eq!(column["sql_type"], "TEXT", "{sql}: {answer}");
+            assert_eq!(column["type"], "string", "{sql}: {answer}");
+        }
+    }
+}

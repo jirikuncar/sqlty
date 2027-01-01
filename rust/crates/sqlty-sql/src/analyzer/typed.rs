@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use super::inference::{Operand, TypeName};
 use super::kind::Kind;
-use super::sql_type::{union, Sql};
+use super::sql_type::{union, union_members, Sql};
 use super::{SchemaColumn, SqlDialect};
 use crate::column::{Column, Nulls};
 use crate::values::{self, ValueSet};
@@ -74,12 +74,14 @@ impl Ty {
             Some(_) => Some(Kind::Text),
             None => Kind::read(python),
         };
-        let members = || python.split(" | ").map(kind).collect::<Option<Vec<_>>>();
-        match kind(python) {
-            Some(kind) => Ty::Constant(kind),
-            None => members().map_or(Ty::Unknown, |kinds| {
-                Ty::Mixed(kinds.into_iter().map(Member::Kind).collect())
-            }),
+        if let Some(kind) = Kind::read(python) {
+            return Ty::Constant(kind);
+        }
+        let kinds: Option<Vec<_>> = union_members(python).into_iter().map(kind).collect();
+        match kinds.as_deref() {
+            None => Ty::Unknown,
+            Some([kind]) => Ty::Constant(*kind),
+            Some(kinds) => Ty::Mixed(kinds.iter().copied().map(Member::Kind).collect()),
         }
     }
 
