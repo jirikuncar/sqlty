@@ -16,7 +16,8 @@ CREATE TABLE orders (
     product_id INTEGER REFERENCES products (id),
     total INTEGER
 );
-CREATE TABLE vip (customer_id INTEGER PRIMARY KEY REFERENCES customers (id));
+CREATE TABLE vip (customer_id INTEGER PRIMARY KEY REFERENCES customers (id) DEFERRABLE INITIALLY DEFERRED);
+CREATE TABLE visits (customer_id INTEGER, product_id INTEGER, PRIMARY KEY (customer_id, product_id));
 CREATE TABLE vip_notes (id INTEGER PRIMARY KEY, vip_id INTEGER REFERENCES vip (customer_id));
 CREATE TABLE employees (id INTEGER PRIMARY KEY, manager_id INTEGER REFERENCES employees (id));
 CREATE TABLE events (id BIGINT, customer_id INTEGER, product_id INTEGER);
@@ -32,10 +33,11 @@ type Column = (&'static str, &'static str);
 type Reports = BTreeSet<String>;
 
 #[rustfmt::skip]
-const COLUMNS: [(&str, &[&str]); 7] = [
+const COLUMNS: [(&str, &[&str]); 8] = [
     ("customers", &["id", "name"]), ("employees", &["id", "manager_id"]),
     ("events", &["id", "customer_id", "product_id"]), ("orders", &["id", "customer_id", "product_id", "total"]),
     ("products", &["id", "name"]), ("vip", &["customer_id"]), ("vip_notes", &["id", "vip_id"]),
+    ("visits", &["customer_id", "product_id"]),
 ];
 #[rustfmt::skip]
 const KEYS: [(Column, Column); 5] = [
@@ -101,9 +103,14 @@ fn entity(mut column: Column) -> Option<Column> {
     }
     let primary = match column {
         ("vip", name) => name == "customer_id",
+        ("visits", _) => true,
         (table, name) => table != "events" && name == "id",
     };
     primary.then_some(column)
+}
+
+fn identifies_a_row(column: Column) -> bool {
+    entity(column).is_some_and(|(table, _)| table != "visits")
 }
 
 fn dotted((table, column): Column) -> String {
@@ -111,10 +118,7 @@ fn dotted((table, column): Column) -> String {
 }
 
 fn expected(left: Column, right: Column) -> Option<String> {
-    let namesake = left.1 == right.1
-        && [left, right]
-            .iter()
-            .any(|side| key(*side).is_none() && entity(*side).is_none());
+    let namesake = left.1 == right.1 && !(identifies_a_row(left) && identifies_a_row(right));
     if key(left).is_none() && key(right).is_none()
         || left == right
         || key(left) == Some(right)
@@ -398,20 +402,35 @@ fn join_chains() {
 
 const KEY: [&str; 2] = ["region", "code"];
 
+fn connected(equal: &[[String; 2]], from: &str, to: &str) -> bool {
+    let mut reached = BTreeSet::from([from]);
+    for _ in equal {
+        for [a, b] in equal {
+            if reached.contains(a.as_str()) || reached.contains(b.as_str()) {
+                reached.extend([a.as_str(), b.as_str()]);
+            }
+        }
+    }
+    reached.contains(to)
+}
+
 fn composite_rows(d: &mut Draw<'_>) -> (String, Reports) {
-    let (mut pairs, mut pins, mut nulls, mut terms) =
-        (Vec::new(), BTreeSet::new(), false, Vec::new());
+    let (mut pairs, mut equal, mut nulls, mut terms) = (Vec::new(), Vec::new(), false, Vec::new());
     for column in KEY {
         match d.pick(&["compare", "pin", "pin-other", "null", "none"]) {
             "compare" => {
-                let (alias, other) = (d.pick(&["w", "v"]), d.pick(&KEY));
-                pairs.push((column, alias, other));
-                let form = d.pick(&["s.{c} = {a}.{o}", "{a}.{o} = s.{c}", "(s.{c}) IN ({a}.{o})"]);
-                terms.push(
-                    form.replace("{c}", column)
-                        .replace("{a}", alias)
-                        .replace("{o}", other),
-                );
+                for alias in d.subset(&["w", "v"], 1, 2) {
+                    let other = d.pick(&KEY);
+                    pairs.push((column, alias, other));
+                    equal.push([format!("s.{column}"), format!("{alias}.{other}")]);
+                    let form =
+                        d.pick(&["s.{c} = {a}.{o}", "{a}.{o} = s.{c}", "(s.{c}) IN ({a}.{o})"]);
+                    terms.push(
+                        form.replace("{c}", column)
+                            .replace("{a}", alias)
+                            .replace("{o}", other),
+                    );
+                }
             }
             "null" => {
                 terms.push(format!("s.{column} IS NULL"));
@@ -426,8 +445,9 @@ fn composite_rows(d: &mut Draw<'_>) -> (String, Reports) {
                     d.pick(&["'j'", "$2", "NULL"])
                 };
                 terms.push(format!("s.{column} = {value} AND w.{column} = {other}"));
-                if other == value {
-                    pins.insert(column);
+                equal.push([format!("s.{column}"), value.to_string()]);
+                if other != "NULL" {
+                    equal.push([format!("w.{column}"), other.to_string()]);
                 }
             }
         }
@@ -446,21 +466,25 @@ fn composite_rows(d: &mut Draw<'_>) -> (String, Reports) {
         .map(|(c, a, _)| (*c, *a))
         .collect();
     let rows: BTreeSet<&str> = straight.iter().map(|(_, alias)| *alias).collect();
-    let columns: BTreeSet<&str> = straight.iter().map(|(column, _)| *column).collect();
-    if rows.len() > 1 {
+    let held = |alias: &str| {
+        KEY.iter().all(|column| {
+            straight.contains(&(column, alias))
+                || connected(&equal, &format!("s.{column}"), &format!("{alias}.{column}"))
+        })
+    };
+    let whole = nulls || rows.iter().any(|alias| held(alias));
+    if rows.len() > 1 && !whole {
         let compared: Vec<String> = straight.iter().map(|(c, a)| format!("{a}.{c}")).collect();
         reports.insert(format!(
             "stock (region, code) references one warehouses row, compared with {}",
             compared.join(" and ")
         ));
-    } else if let (Some(alias), false) = (rows.first(), nulls) {
-        let pinned = if *alias == "w" { pins } else { BTreeSet::new() };
-        if columns.union(&pinned).count() != KEY.len() {
-            let only = columns.into_iter().collect::<Vec<_>>().join(", ");
-            reports.insert(format!(
-                "stock (region, code) references warehouses (region, code), compared with {alias} on {only} only"
-            ));
-        }
+    } else if let (Some(alias), false) = (rows.first(), whole) {
+        let columns: BTreeSet<&str> = straight.iter().map(|(column, _)| *column).collect();
+        let only = columns.into_iter().collect::<Vec<_>>().join(", ");
+        reports.insert(format!(
+            "stock (region, code) references warehouses (region, code), compared with {alias} on {only} only"
+        ));
     }
     let mut cond = if terms.is_empty() {
         "true".into()
