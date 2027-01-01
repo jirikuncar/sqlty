@@ -13,6 +13,9 @@ pub(super) fn lookup_key<'a, K: Borrow<str> + Hash + Eq, T>(
     path: &[String],
     name: &str,
 ) -> Option<&'a str> {
+    if map.is_empty() {
+        return None;
+    }
     if name.contains('.') {
         return map.get_key_value(name).map(|(key, _)| key.borrow());
     }

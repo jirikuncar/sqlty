@@ -515,8 +515,63 @@ fn rejected_values(n: usize) -> Measured {
     checked(&sql, &schema)
 }
 
+fn checked_in(dialect: &'static str, sql: &str) -> Measured {
+    let (schema, _) = load_schema_with_skipped(
+        "CREATE TABLE t (id INT NOT NULL, name TEXT NOT NULL, at TIMESTAMP NOT NULL);",
+        dialect,
+    );
+    vec![(
+        dialect,
+        best(|| analyze_with_diagnostics(sql, dialect, Some(&schema))),
+    )]
+}
+
+fn names_from_the_text(n: usize) -> Measured {
+    let selects = vec!["SELECT count(*), id + 1 FROM t"; n].join(" UNION ALL ");
+    let subqueries = vec!["(SELECT max(id) FROM t)"; n].join(", ");
+    ["sqlite", "mysql"]
+        .into_iter()
+        .flat_map(|dialect| {
+            let mut measured = checked_in(dialect, &selects);
+            measured.extend(checked_in(dialect, &format!("SELECT {subqueries}")));
+            measured
+        })
+        .collect()
+}
+
+fn literal_chains(n: usize) -> Measured {
+    let sum = chain("id", " + '1'", n);
+    let product = chain("id", " * '1'", n);
+    let zones = chain("at", " AT TIME ZONE '+00:00'", n);
+    let mut measured = checked_in("postgres", &format!("SELECT {sum}, {product} FROM t"));
+    measured.extend(checked_in("mysql", &format!("SELECT {zones} FROM t")));
+    measured
+}
+
+fn sqlite_rewrites(n: usize) -> Measured {
+    let is = vec!["id IS 1"; n].join(", ");
+    let hex = vec!["0x1F"; n].join(", ");
+    let mut measured = checked_in("sqlite", &format!("SELECT {is} FROM t"));
+    measured.extend(checked_in("sqlite", &format!("SELECT {hex} FROM t")));
+    measured
+}
+
+fn repeated_locks(n: usize) -> Measured {
+    checked_in(
+        "postgres",
+        &format!("SELECT id FROM t{}", " FOR UPDATE".repeat(n)),
+    )
+}
+
+fn overloads(n: usize) -> Measured {
+    let functions: String = (0..n)
+        .map(|i| format!("CREATE FUNCTION f(a t{i}) RETURNS INT LANGUAGE sql AS 'SELECT 1';"))
+        .collect();
+    loaded(&functions)
+}
+
 #[rustfmt::skip]
-const CASES: [Case; 29] = [
+const CASES: [Case; 34] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -546,6 +601,11 @@ const CASES: [Case; 29] = [
     Case { name: "starred relations", small: 256, large: 4096, measure: starred_relations },
     Case { name: "nested hashes", small: 2, large: 32, measure: nested_hashes },
     Case { name: "rejected values", small: 256, large: 4096, measure: rejected_values },
+    Case { name: "names from the text", small: 32, large: 512, measure: names_from_the_text },
+    Case { name: "literal chains", small: 32, large: 512, measure: literal_chains },
+    Case { name: "sqlite rewrites", small: 512, large: 8192, measure: sqlite_rewrites },
+    Case { name: "repeated locks", small: 256, large: 4096, measure: repeated_locks },
+    Case { name: "overloads", small: 64, large: 1024, measure: overloads },
 ];
 
 fn over_bound(case: &Case) -> Vec<String> {

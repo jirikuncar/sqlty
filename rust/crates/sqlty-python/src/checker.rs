@@ -24,7 +24,7 @@ use crate::sql_marker::{
     after_marker, decode_escapes, ends_marker_line, extract_string_content, marked_query,
     strip_line_break,
 };
-use crate::wrappers::{content, query_offset, Call};
+use crate::wrappers::{content, Call, Written};
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
 use sqlty_sql::{pattern, Pattern};
 use std::ops::Range;
@@ -432,9 +432,10 @@ impl Checker<'_> {
         }
         let source = self.scan.source();
         let analysis = self.analysis(query);
+        let written = LazyCell::new(|| Written::new(source, literals));
         let locate = |span: &Range<usize>| {
-            let start = query_offset(source, literals, span.start, false)?;
-            Some(start..query_offset(source, literals, span.end, true)?)
+            let written = written.as_ref()?;
+            Some(written.offset(span.start, false)?..written.offset(span.end, true)?)
         };
         for found in &analysis.diagnostics {
             if !self.rules.shows(found) {

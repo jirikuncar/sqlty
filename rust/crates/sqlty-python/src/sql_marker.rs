@@ -61,25 +61,40 @@ pub(crate) fn decode_escapes(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-pub(crate) fn escaped_offset(text: &str, decoded: usize, end: bool) -> usize {
-    let (mut at, mut found) = (0, None);
-    escapes(text, |piece, written: Range<usize>| {
-        let next = at + piece.len();
-        let inside = if end {
-            at < decoded && decoded <= next
-        } else {
-            at <= decoded && decoded < next
-        };
-        if found.is_none() && inside {
-            found = Some(match (written.len() == piece.len(), end) {
-                (true, _) => written.start + decoded - at,
+pub(crate) struct Decoded {
+    pub(crate) text: String,
+    pieces: Vec<(Range<usize>, Range<usize>)>,
+    written: usize,
+}
+
+impl Decoded {
+    pub(crate) fn of(text: &str) -> Self {
+        let (mut decoded, mut pieces) = (String::with_capacity(text.len()), Vec::new());
+        escapes(text, |piece, written: Range<usize>| {
+            let start = decoded.len();
+            decoded.push_str(piece);
+            pieces.push((start..decoded.len(), written));
+        });
+        Decoded {
+            text: decoded,
+            pieces,
+            written: text.len(),
+        }
+    }
+
+    pub(crate) fn written(&self, at: usize, end: bool) -> usize {
+        let before = |piece: &Range<usize>| piece.end < at || (!end && piece.end == at);
+        let nth = self.pieces.partition_point(|(piece, _)| before(piece));
+        let found = self.pieces.get(nth);
+        found.filter(|(piece, _)| !end || piece.start < at).map_or(
+            self.written,
+            |(piece, written)| match (written.len() == piece.len(), end) {
+                (true, _) => written.start + at - piece.start,
                 (false, false) => written.start,
                 (false, true) => written.end,
-            });
-        }
-        at = next;
-    });
-    found.unwrap_or(text.len())
+            },
+        )
+    }
 }
 
 pub(crate) fn escapes(text: &str, mut piece: impl FnMut(&str, Range<usize>)) {

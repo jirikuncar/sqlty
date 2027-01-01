@@ -26,7 +26,7 @@ use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
 use super::sources::{any_merging_join, Scope, Table};
-use super::text_names::{item_texts, line_starts, offset, returning_start, text_column_name};
+use super::text_names::text_column_name;
 use super::type_algebra::{common_of, settled, strip};
 use super::typed::Typed;
 use super::Inferred;
@@ -651,11 +651,11 @@ impl<'a> Analyzer<'a> {
             })
         });
         let texts = source.as_deref().and_then(|source| {
-            let start = match keyword {
-                Some(location) => offset(source, &line_starts(source), location)?,
-                None => returning_start(source, self.dialect)?,
+            let texts = match keyword {
+                Some(keyword) => source.selected(keyword),
+                None => source.returned(),
             };
-            item_texts(source, start, self.dialect).filter(|texts| texts.len() == items.len())
+            texts.filter(|texts| texts.len() == items.len())
         });
         let mut columns = Vec::new();
         let mut rules = self.explain.as_ref().map(|_| Vec::new());

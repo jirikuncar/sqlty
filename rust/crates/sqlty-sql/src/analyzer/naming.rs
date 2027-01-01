@@ -2,9 +2,9 @@ use std::ops::ControlFlow;
 
 use rustc_hash::FxHashSet;
 use sqlparser::ast::{
-    AssignmentTarget, BinaryOperator, Expr, Ident, InTarget, Insert, ObjectName, Query, Statement,
-    TableAlias, TableFactor, TableObject, TableWithJoins, Update, Value as SqlValue, ValueWithSpan,
-    Visit, Visitor,
+    AssignmentTarget, BinaryOperator, Expr, Ident, InTarget, Insert, ObjectName, ObjectNamePart,
+    Query, Statement, TableAlias, TableFactor, TableObject, TableWithJoins, Update,
+    Value as SqlValue, ValueWithSpan, Visit, Visitor,
 };
 use sqlparser::tokenizer::Span;
 
@@ -21,6 +21,11 @@ use crate::values::Value;
 
 impl Analyzer<'_> {
     pub(super) fn builtin_name(&self, name: &ObjectName) -> String {
+        if let [ObjectNamePart::Identifier(only)] = name.0.as_slice() {
+            if only.quote_style.is_none() {
+                return only.value.to_uppercase();
+            }
+        }
         let idents: Vec<&Ident> = name.0.iter().filter_map(|part| part.as_ident()).collect();
         if !matches!(self.dialect, SqlDialect::Postgres(_)) {
             return match idents.as_slice() {

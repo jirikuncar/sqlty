@@ -1199,10 +1199,30 @@ impl<'r, 's> Reader<'r, 's> {
 
 fn chained(expr: &Expr) -> Option<(&Expr, Span)> {
     match expr {
-        Expr::BinaryOp { left, right, .. } => Some((left, right.span())),
-        Expr::AnyOp { left, right, .. } | Expr::AllOp { left, right, .. } => {
-            Some((left, right.span()))
+        Expr::Like {
+            expr: left,
+            pattern: right,
+            ..
         }
+        | Expr::ILike {
+            expr: left,
+            pattern: right,
+            ..
+        }
+        | Expr::SimilarTo {
+            expr: left,
+            pattern: right,
+            ..
+        }
+        | Expr::AtTimeZone {
+            timestamp: left,
+            time_zone: right,
+        }
+        | Expr::AllOp { left, right, .. }
+        | Expr::AnyOp { left, right, .. }
+        | Expr::IsNotDistinctFrom(left, right)
+        | Expr::IsDistinctFrom(left, right)
+        | Expr::BinaryOp { left, right, .. } => Some((left, right.span())),
         Expr::Between {
             expr: left,
             low,
