@@ -82,16 +82,16 @@ impl Loader {
                 cache.types.remove(key);
                 cache.composites.remove(key);
                 cache.type_names.remove(key);
-                true
+                Some(())
             }
         };
-        if resolved && !builtin && self.type_aliases.is_empty() {
+        if resolved.is_some() && !builtin && self.type_aliases.is_empty() {
             self.cache = Some(cache);
             self.refresh_readers(&[name.to_string()]);
         }
     }
 
-    fn resolve_type(&self, key: &str, def: &TypeDef, cache: &mut Catalog) -> bool {
+    fn resolve_type(&self, key: &str, def: &TypeDef, cache: &mut Catalog) -> Option<()> {
         let resolver = cache.resolver(self.dialect);
         let (mut rows, mut columns) = (FxHashMap::default(), None);
         match def {
@@ -99,17 +99,15 @@ impl Loader {
                 rows.insert(key.to_string(), resolver.row(fields));
                 columns = Some(resolver.fields(fields));
             }
-            TypeDef::Domain(base, ..) if resolver.user_type(base).is_some() => return false,
+            TypeDef::Domain(base, ..) if resolver.user_type(base).is_some() => return None,
             _ => {}
         }
-        let Some(user) = self.resolve_user_type(key, &cache.search_path, 0, &rows) else {
-            return false;
-        };
+        let user = self.resolve_user_type(key, &cache.search_path, 0, &rows)?;
         cache.composites.remove(key);
         (cache.composites).extend(columns.map(|columns| (key.to_string(), columns)));
         cache.types.insert(key.to_string(), user);
         cache.type_names.insert(key.into(), ());
-        true
+        Some(())
     }
 
     fn refresh_readers(&mut self, names: &[String]) {

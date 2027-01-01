@@ -443,7 +443,11 @@ impl<'a> Analyzer<'a> {
     fn holders<'s>(&self, scope: &'s Scope, column: &str) -> impl Iterator<Item = &'s Source> {
         let indexed = match self.system_column(column) {
             Some(_) => None,
-            None => scope.holders(column, |source| self.source_names(source)),
+            None => scope.holders(
+                column,
+                |source| self.source_width(source),
+                |source| self.source_names(source),
+            ),
         };
         let scanned: &[Source] = if indexed.is_some() { &[] } else { scope };
         let indexed = indexed.into_iter().flatten();
@@ -455,23 +459,21 @@ impl<'a> Analyzer<'a> {
         rows.or_else(|| self.schema.view(source.table.named()?))
     }
 
-    fn source_names(&self, source: &Source) -> Option<Vec<String>> {
-        let Some(table) = source.table.named() else {
-            return Some(Vec::new());
-        };
-        if source.rows.is_none() && self.virtuals.contains_key(table) {
-            return None;
-        }
+    fn source_width(&self, source: &Source) -> usize {
+        let listed = self.source_columns(source).map(<[_]>::len);
+        let declared = || Some(self.schema.table(source.table.named()?)?.len());
+        listed.or_else(declared).unwrap_or(0)
+    }
+
+    fn source_names(&self, source: &Source) -> Vec<String> {
         let renames = source.renames.iter().flat_map(|renames| renames.iter());
         let aliases = renames.map(|name| name.alias.as_str());
-        let rows = source.rows.iter().flat_map(Rows::names);
-        let read = source.rows.is_none().then_some(table);
-        let view = read.and_then(|table| self.schema.view(table));
-        let view = view.into_iter().flatten().map(|column| &*column.name);
-        let columns = read.and_then(|table| self.schema.table(table));
-        let columns = columns.into_iter().flatten().map(|column| &*column.name);
-        let names = aliases.chain(rows).chain(view).chain(columns);
-        Some(names.map(str::to_lowercase).collect())
+        let listed = self.source_columns(source).into_iter().flatten();
+        let table = source.table.named().filter(|_| source.rows.is_none());
+        let declared = table.and_then(|table| self.schema.table(table));
+        let declared = declared.into_iter().flatten().map(|column| &*column.name);
+        let names = aliases.chain(listed.map(|column| &*column.name));
+        names.chain(declared).map(str::to_lowercase).collect()
     }
 
     pub(super) fn source_column<'r>(

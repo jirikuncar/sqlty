@@ -80,12 +80,16 @@ pub(super) struct Scope {
 
 #[derive(Clone, Debug, Default)]
 struct Holders {
+    scanned: usize,
+    measured: usize,
+    width: usize,
     read: usize,
     named: FxHashMap<String, Vec<usize>>,
-    unlisted: Vec<usize>,
 }
 
 const SCANNED: usize = 8;
+
+const INDEX_PRICE: usize = 2;
 
 impl Scope {
     pub(super) fn new() -> Self {
@@ -112,27 +116,30 @@ impl Scope {
     pub(super) fn holders(
         &self,
         column: &str,
-        listed: impl Fn(&Source) -> Option<Vec<String>>,
+        width: impl Fn(&Source) -> usize,
+        names: impl Fn(&Source) -> Vec<String>,
     ) -> Option<Vec<usize>> {
-        if self.sources.len() <= SCANNED {
+        let len = self.sources.len();
+        let mut holders = self.holders.borrow_mut();
+        holders.scanned += len;
+        if len <= SCANNED || holders.scanned <= SCANNED * len {
             return None;
         }
-        let mut holders = self.holders.borrow_mut();
-        let read = std::mem::replace(&mut holders.read, self.sources.len());
+        let measured = std::mem::replace(&mut holders.measured, len);
+        holders.width += (self.sources.iter().skip(measured))
+            .map(width)
+            .sum::<usize>();
+        if holders.scanned < INDEX_PRICE * holders.width {
+            return None;
+        }
+        let read = std::mem::replace(&mut holders.read, len);
         for (at, source) in self.sources.iter().enumerate().skip(read) {
-            match listed(source) {
-                Some(names) => {
-                    for name in names {
-                        holders.named.entry(name).or_default().push(at);
-                    }
-                }
-                None => holders.unlisted.push(at),
+            for name in names(source) {
+                holders.named.entry(name).or_default().push(at);
             }
         }
         let named = holders.named.get(&column.to_lowercase());
         let mut found = named.cloned().unwrap_or_default();
-        found.extend(&holders.unlisted);
-        found.sort_unstable();
         found.dedup();
         Some(found)
     }

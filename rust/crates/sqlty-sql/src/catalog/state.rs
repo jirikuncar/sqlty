@@ -514,7 +514,7 @@ impl Loader {
         self.defined
             .extend(moved.map(|defined| (to.clone(), defined)));
         let moved = self.relations.remove(from);
-        if let Some(Rel::Table(table)) = &moved {
+        for table in moved.iter().filter_map(Rel::table) {
             self.readers.table(&to, table, self.dialect);
         }
         let replaced = moved.and_then(|moved| self.relations.insert(to, moved));

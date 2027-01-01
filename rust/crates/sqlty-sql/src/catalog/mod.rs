@@ -1254,7 +1254,34 @@ mod tests {
             ("CREATE TYPE base AS (l int)", "BASE"),
             ("ALTER TYPE base RENAME TO other", "BASE"),
             ("CREATE DOMAIN base AS text", "TEXT"),
+            ("DROP DOMAIN dom", "DOM"),
+            ("CREATE DOMAIN dom AS base", "TEXT"),
         ]);
+    }
+
+    #[test]
+    fn test_a_view_sees_the_functions_of_its_place_in_the_script() {
+        let c = pg("CREATE SCHEMA s;
+            CREATE TABLE item (a int);
+            CREATE TABLE s.item (b text);
+            CREATE FUNCTION f() RETURNS SETOF item LANGUAGE sql AS 'select 1';
+            CREATE FUNCTION g(x int) RETURNS int LANGUAGE sql AS 'select 1';
+            CREATE FUNCTION g(x int, y int) RETURNS text LANGUAGE sql AS 'select 1';
+            CREATE VIEW v0 AS SELECT * FROM public.f();
+            SET search_path TO s, public;
+            CREATE VIEW public.v1 AS SELECT * FROM public.f();
+            DROP FUNCTION IF EXISTS public.g(text);
+            CREATE VIEW public.v2 AS SELECT public.g(1) AS one, public.g(1, 2) AS two;
+            DROP FUNCTION public.g(int);
+            CREATE VIEW public.v4 AS SELECT two, public.g(1, 2) AS again FROM public.v2;
+            CREATE FUNCTION public.h() RETURNS int LANGUAGE sql AS 'select 1';
+            SET search_path TO pg_catalog, s, public;
+            CREATE VIEW public.v5 AS SELECT public.h() AS h;");
+        assert_eq!(view_cols(&c, "v5"), ["h:INT"]);
+        assert_eq!(view_cols(&c, "v0"), ["a:INT"]);
+        assert_eq!(view_cols(&c, "v1"), ["b:TEXT"]);
+        assert_eq!(view_cols(&c, "v2"), ["one:INT", "two:TEXT"]);
+        assert_eq!(view_cols(&c, "v4"), ["two:TEXT", "again:TEXT"]);
     }
 
     #[test]

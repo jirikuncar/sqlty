@@ -113,3 +113,27 @@ impl<T: Clone> Layers<T> {
         }
     }
 }
+
+#[cfg(test)]
+#[cfg_attr(coverage_nightly, coverage(off))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_layers_keep_what_each_copy_learned() {
+        let mut known = Layers::default();
+        let copies: Vec<Layers<usize>> = (0..3 * DEPTH)
+            .map(|i| {
+                known.insert("t".into(), format!("c{i}"), i);
+                known.insert("t".into(), "last".into(), i);
+                known.clone()
+            })
+            .collect();
+        for (i, copy) in copies.iter().enumerate() {
+            assert!(copy.0.depth <= DEPTH);
+            assert_eq!(copy.get("t", "last"), Some(&i));
+            assert_eq!(copy.get("t", "c0"), Some(&0));
+            assert!(!copy.has("t", &format!("c{}", i + 1)));
+        }
+    }
+}

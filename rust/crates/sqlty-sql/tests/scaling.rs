@@ -520,15 +520,19 @@ fn names_from_the_text(n: usize) -> Measured {
 fn literal_chains(n: usize) -> Measured {
     let sum = chain("id", " + '1'", n);
     let product = chain("id", " * '1'", n);
+    let invalid = chain("id", " + 'x'", n);
     let zones = chain("at", " AT TIME ZONE '+00:00'", n);
-    let mut measured = checked_in("postgres", &format!("SELECT {sum}, {product} FROM t"));
+    let mut measured = checked_in(
+        "postgres",
+        &format!("SELECT {sum}, {product}, {invalid} FROM t"),
+    );
     measured.extend(checked_in("mysql", &format!("SELECT {zones} FROM t")));
     measured
 }
 
 fn word_operators(n: usize) -> Measured {
     let matched = chain("name", " GLOB 'a' LIKE 'b' REGEXP 'c'", n);
-    let divided = chain("id", " DIV 2 * 3", n);
+    let divided = chain("id", " DIV 2 * 3", 3 * n);
     let mut measured = checked_in("sqlite", &format!("SELECT {matched} FROM t"));
     measured.extend(checked_in("mysql", &format!("SELECT {divided} FROM t")));
     measured
