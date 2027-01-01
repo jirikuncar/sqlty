@@ -266,7 +266,7 @@ signatures = ["""
     ST_LINEFROMWKB | ST_3DCLOSESTPOINT | ST_3DSHORTESTLINE | ST_LONGESTLINE | ST_3DLONGESTLINE |
     ST_STARTPOINT | ST_ENDPOINT | ST_POINTN | ST_GEOMETRYN | ST_EXTERIORRING | ST_INTERIORRINGN
     | ST_PATCHN | ST_CURVEN | ST_GEOMFROMGEOHASH | ST_POINTFROMGEOHASH | ST_ASMVTGEOM |
-    ST_VORONOIPOLYGONS | ST_VORONOILINES | ST_GEOMETRICMEDIAN | ST_UNION | ST_COLLECT |
+    ST_VORONOIPOLYGONS | ST_VORONOILINES | ST_GEOMETRICMEDIAN | ST_UNION |
     ST_MAKELINE | ST_POLYGONIZE | ST_MEMUNION(_...) -> GEOMETRY"""]
 dialects = ["postgres"]
 extension = "postgis"
@@ -319,3 +319,14 @@ reference.postgres = "PostGIS 3.5 Manual, 7.18 Bounding Box Functions (box3d Box
 versions.postgres = ">=0"
 docs.postgres = "https://postgis.net/docs/manual-3.5/Box3D.html"
 reasoning = "A 3D bounding box, NULL for an empty shape or an aggregate over no rows."
+
+[[rule]]
+id = "postgres.postgis.collect"
+signatures = ["ST_COLLECT(_...) -> GEOMETRY"]
+dialects = ["postgres"]
+extension = "postgis"
+nullability = "aggregate-nullable"
+reference.postgres = "PostGIS 3.5 Manual, 7.3 Geometry Constructors (geometry ST_Collect(geometry set g1field))"
+versions.postgres = ">=0"
+docs.postgres = "https://postgis.net/docs/manual-3.5/ST_Collect.html"
+reasoning = "The aggregate collects the group's geometries into one; an empty or all-NULL group gives NULL."

@@ -296,6 +296,12 @@ impl Analyzer<'_> {
         let (Some(l), Some(r)) = (name(text, &l), name(pattern, &r)) else {
             return;
         };
+        let binary = |expr: &Expr, name: &str| {
+            untyped_string(expr).is_some() || category(name) == Some(Category::Bytes)
+        };
+        if op == "LIKE" && binary(text, &l) && binary(pattern, &r) {
+            return;
+        }
         let not_text = |name: &str| category(name).is_some_and(|c| c != Category::String);
         if not_text(&l) || not_text(&r) {
             self.no_operator(&l, op, &r);

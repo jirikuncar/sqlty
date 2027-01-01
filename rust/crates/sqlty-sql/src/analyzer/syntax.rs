@@ -1,4 +1,6 @@
-use sqlparser::ast::Expr;
+use std::sync::LazyLock;
+
+use sqlparser::ast::{Expr, Value};
 
 use super::ast::tests_null;
 use super::branches::Branches;
@@ -59,6 +61,8 @@ fn word(expr: &Expr) -> Option<String> {
     Some(word.trim_matches(['\'', '"']).to_ascii_uppercase())
 }
 
+static FIRST: LazyLock<Expr> = LazyLock::new(|| Expr::value(Value::Number("1".to_string(), false)));
+
 fn arguments(expr: &Expr) -> Vec<&Expr> {
     match expr {
         Expr::AtTimeZone {
@@ -87,11 +91,14 @@ fn arguments(expr: &Expr) -> Vec<&Expr> {
             substring_from,
             substring_for,
             ..
-        } => std::iter::once(expr)
-            .chain(substring_from)
-            .chain(substring_for)
-            .map(|arg| &**arg)
-            .collect(),
+        } => {
+            let start = substring_from.as_deref();
+            let first = substring_for.as_ref().map(|_| &*FIRST);
+            std::iter::once(&**expr)
+                .chain(start.or(first))
+                .chain(substring_for.as_deref())
+                .collect()
+        }
         Expr::Trim {
             expr,
             trim_what,

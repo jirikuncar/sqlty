@@ -200,3 +200,13 @@ reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operator
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#aggregate-functions"
 reasoning = "Joining arrays gives an array of the same type."
+
+[[rule]]
+id = "cockroachdb.aggregates.collect"
+signatures = ["ST_COLLECT(_...) -> GEOMETRY"]
+dialects = ["cockroachdb"]
+nullability = "aggregate-nullable"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (st_collect(arg1: geometry) → geometry)"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "The aggregate collects the group's geometries into one; an empty or all-NULL group gives NULL."

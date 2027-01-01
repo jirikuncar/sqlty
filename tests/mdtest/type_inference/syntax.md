@@ -40,6 +40,12 @@ SELECT timezone('UTC', ts) AS a, timezone('UTC', d) AS b, timezone(ts) AS c, tim
 -- columns: c: datetime.datetime (TIMESTAMPTZ)
 -- columns: d: None (None)
 
+-- `FOR` alone starts at the first character, so the part is never NULL.
+SELECT substring(tx for $1) AS a, substring(bt for $2) AS b, substring(tx for 3) AS c FROM t
+-- columns: a: str (TEXT)
+-- columns: b: bytes (VARBINARY)
+-- columns: c: str (TEXT)
+
 SELECT tx LIKE 'a%' AS a, x ILIKE 'a%' AS b, tx SIMILAR TO 'a' AS c, bt LIKE '\\x00' AS d FROM t
 -- rules: a: common.syntax.pattern / common.syntax.pattern
 -- rules: b: common.syntax.pattern / common.syntax.pattern

@@ -141,6 +141,11 @@ h = SQL("--sql\nSELECT id FROM users WHERE name LIKE 'a%' AND 'a' ILIKE name AND
 i = SQL("--sql\nSELECT id FROM users WHERE name = ANY('{a,b}') AND id = ANY(ARRAY[1, 2]) AND n = ANY(ARRAY[1.5])")
 j = SQL("--sql\nSELECT id FROM users LIMIT '5' OFFSET 1.5")
 k = SQL("--sql\nSELECT id FROM users WHERE name LIKE ANY(ARRAY['a', 'b'])")
+l = SQL("--sql\nSELECT id FROM users WHERE name::bytea LIKE 'a%' AND 'a' NOT LIKE name::bytea AND name::bytea LIKE name::bytea")
+# error: [rejected-query] "PostgreSQL has no operator VARBINARY LIKE TEXT"
+m = SQL("--sql\nSELECT id FROM users WHERE name::bytea LIKE name")
+# error: [rejected-query] "PostgreSQL has no operator VARBINARY ILIKE TEXT"
+n = SQL("--sql\nSELECT id FROM users WHERE name::bytea ILIKE 'a%'")
 # error:
 ```
 

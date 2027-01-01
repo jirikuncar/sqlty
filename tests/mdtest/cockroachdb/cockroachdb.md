@@ -285,6 +285,16 @@ SELECT if(id > 1, name, nick) AS a, ifnull(nick, name) AS b, iferror(id / score,
 -- rules: d: cockroachdb.catalog.iserror / cockroachdb.catalog.iserror
 ```
 
+`st_collect` is an aggregate.
+
+```sql
+SELECT id, st_collect(NULL::geometry) AS shapes FROM users GROUP BY id
+-- columns: id: int (BIGINT)
+-- columns: shapes: str | None (GEOMETRY)
+-- rules: id: - / -
+-- rules: shapes: cockroachdb.aggregates.collect / cockroachdb.aggregates.collect
+```
+
 An overload is chosen by the argument types, also where PostgreSQL has one result for all.
 
 ```sql
