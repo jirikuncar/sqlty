@@ -54,7 +54,7 @@ fn distance(a: &str, b: &str) -> usize {
     let (mut before, mut above) = (vec![0; b.len() + 1], (0..=b.len()).collect::<Vec<usize>>());
     let mut row = before.clone();
     for i in 1..=a.len() {
-        row[0] = i;
+        row.fill(i);
         for j in 1..=b.len() {
             let cost = usize::from(a[i - 1] != b[j - 1]);
             row[j] = (above[j] + 1).min(row[j - 1] + 1).min(above[j - 1] + cost);
