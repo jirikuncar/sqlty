@@ -287,9 +287,10 @@ the same type, nullability and parameter types.
 Status: planned ([rule grammar](../plans/2026-12-31-rule-grammar.md))
 
 r[sql.types.rule-automata]
-The build MUST compile the signatures of an operator or a syntax node into one deterministic
-table per dialect, from the types of the operands that choose the rule, at most two, to that
-rule. Choosing a rule MUST NOT allocate or grow with the number of rules, except those a
+The build MUST compile the signatures of an operator into one deterministic table per dialect,
+from the types of the operands that choose the rule, at most two, to that rule. A function or a
+form of SQL's syntax finds the few rules of its name by binary search. Choosing a rule MUST NOT
+allocate or grow with the number of rules, except those a
 server version or extension limits. The build MUST fail when two signatures give one
 combination of operand types different results and neither is a special case of the other.
 Typing an operand for a parameter MUST keep the cost of a chain or nest of nodes linear.
