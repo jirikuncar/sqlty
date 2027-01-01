@@ -511,10 +511,10 @@ impl<'a> Analyzer<'a> {
     }
 
     fn median(&self, value: &Expr, scope: &Scope) -> Inferred<Typed> {
-        match self.applied_rule(function_rules("MEDIAN"), &[value], scope)? {
-            Some((rule, typed)) => self.ruled_typed(rule, &typed, &[value], scope),
-            None => Ok(Typed::UNKNOWN),
-        }
+        self.applied_rule(function_rules("MEDIAN"), &[value], scope)?
+            .map_or(Ok(Typed::UNKNOWN), |(rule, typed)| {
+                self.ruled_typed(rule, &typed, &[value], scope)
+            })
     }
 
     fn user_call_typed(&self, func: &Function) -> Typed {
