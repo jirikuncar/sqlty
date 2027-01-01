@@ -1133,7 +1133,7 @@ impl<'a> Analyzer<'a> {
             )
         };
 
-        if facts.lockstep && self.is_set_returning(func) {
+        if self.is_undecided_aggregate(func) || facts.lockstep && self.is_set_returning(func) {
             return null_over_first();
         }
 

@@ -8,7 +8,8 @@ use sqlparser::ast::{
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{arg_list, is_aggregate_call};
+use super::functions::{arg_list, function_name, is_aggregate_call};
+use super::inference::aggregate;
 use super::misplaced_calls::any_call;
 use super::names::{column_name, object_name, table_key};
 use super::query::names_result_column;
@@ -38,6 +39,11 @@ impl Analyzer<'_> {
             Aggregates::Always if builtin().iter().any(|s| s.accepts(args)) => Aggregates::Maybe,
             _ => defined,
         }
+    }
+
+    pub(super) fn is_undecided_aggregate(&self, func: &Function) -> bool {
+        self.schema_aggregates(func) == Aggregates::Maybe
+            && aggregate(&function_name(func), self.dialect).is_none()
     }
 
     pub(super) fn has_aggregate(&self, expr: &Expr) -> bool {
@@ -326,7 +332,7 @@ impl Visitor for Ungrouped<'_, '_> {
         if !self.skipping.is_empty() || self.queries > 0 {
             return ControlFlow::Continue(());
         }
-        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || self.analyzer.is_aggregate(expr) || self.analyzer.schema_aggregates(func) == Aggregates::Maybe)
+        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || self.analyzer.is_aggregate(expr) || self.analyzer.is_undecided_aggregate(func))
             || (!self.grouped.expressions.is_empty()
                 && self
                     .grouped

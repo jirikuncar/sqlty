@@ -438,6 +438,9 @@ impl<'a> Analyzer<'a> {
         {
             return self.function_type(Returns::FirstKnown, &args, scope);
         }
+        if self.is_undecided_aggregate(func) {
+            return Ok(Typed::UNKNOWN);
+        }
         let arg = args.first().copied();
         if let Some((rule, typed)) = self.function_rule(&name, &args, scope)? {
             return match rule.result {

@@ -75,7 +75,8 @@ e = SQL("--sql\nSELECT unread(amount) AS a FROM sales")
 ### An aggregate beside a function
 
 A call is an aggregate only when no function or built-in of that name takes as many
-arguments. A polymorphic state type leaves the call untyped.
+arguments. Which one a call means depends on its arguments, so it stays untyped, as a call
+with a polymorphic state type does.
 
 ```toml
 [tool.sqlty.rules]
@@ -102,8 +103,11 @@ d = SQL("--sql\nSELECT same(a), count(*) FROM t")
 ```
 
 ```sql
-SELECT gathered(a) AS a FROM t
+SELECT gathered(a) AS a, lower(a) AS b, same(a) AS c, coalesce((SELECT lower(a) FROM t), 0) AS d FROM t
 -- columns: a: None (None)
+-- columns: b: None (None)
+-- columns: c: None (None)
+-- columns: d: int (INT)
 ```
 
 ## Nullability
