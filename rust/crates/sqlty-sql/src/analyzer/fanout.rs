@@ -204,7 +204,7 @@ impl Analyzer<'_> {
         }
         let (reference, _, column) = self.locate_column(expr, scope)?;
         let node = scope.position(&reference)?;
-        Some((node, column))
+        Some((node, column.into_owned()))
     }
 
     fn add_equality(&self, (left, right): (&Expr, &Expr), scope: &Scope, graph: &mut Graph) {

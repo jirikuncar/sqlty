@@ -103,7 +103,7 @@ impl Analyzer<'_> {
             columns
                 .into_iter()
                 .map(|column| Entry {
-                    merged: Merged::of(&name, self.column_key(&column.name)),
+                    merged: Merged::of(&name, self.column_key(&column.name).into_owned()),
                     column,
                     reference: Some(name.clone()),
                 })

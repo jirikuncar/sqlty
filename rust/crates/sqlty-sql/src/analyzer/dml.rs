@@ -407,7 +407,7 @@ impl Analyzer<'_> {
                         let excluded = inserted
                             .iter()
                             .map(|column| {
-                                let key = quiet.column_key(column);
+                                let key = quiet.column_key(column).into_owned();
                                 ("excluded".to_string(), key)
                             })
                             .collect();
@@ -453,7 +453,7 @@ impl Analyzer<'_> {
         };
         let columns = written
             .iter()
-            .map(|column| (target.clone(), quiet.column_key(column)))
+            .map(|column| (target.clone(), quiet.column_key(column).into_owned()))
             .collect();
         kept.with(Learned::columns(columns))
     }

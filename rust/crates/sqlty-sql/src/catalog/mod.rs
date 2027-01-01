@@ -875,8 +875,9 @@ impl Catalog {
             match next {
                 Some(found) if found != (table, column) => (table, column) = found,
                 _ => {
-                    let keys = self.unique_keys(table)?;
-                    let keyed = keys.iter().flatten().any(|c| *c == column);
+                    let known = self.table_at(table)?;
+                    let primary = (known.columns.iter()).any(|c| c.primary_key && c.name == column);
+                    let keyed = primary || known.unique.iter().flatten().any(|c| *c == column);
                     return keyed.then_some((table, column));
                 }
             }

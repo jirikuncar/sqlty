@@ -382,7 +382,7 @@ impl<'a> Analyzer<'a> {
             {
                 let mut learned = Learned::default();
                 if let Some((reference, _, column)) = self.locate_column(inner, scope) {
-                    learned.null.insert((reference, column));
+                    (learned.null).insert((reference.into_owned(), column.into_owned()));
                 }
                 learned
             }
@@ -649,8 +649,9 @@ impl<'a> Analyzer<'a> {
                     return learned;
                 }
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
+                    let reference = reference.into_owned();
                     learned.present.insert(reference.clone());
-                    learned.columns.insert((reference, column));
+                    learned.columns.insert((reference, column.into_owned()));
                 } else if let (Some(_), Expr::Identifier(ident)) =
                     (self.whole_row_table(expr, scope), expr)
                 {

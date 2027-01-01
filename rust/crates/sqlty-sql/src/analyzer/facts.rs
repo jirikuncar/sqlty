@@ -30,7 +30,7 @@ pub(super) struct Joins {
 
 type MatchedKeys = FxHashMap<String, Vec<Vec<(String, String)>>>;
 
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Facts {
     null_extended: Rc<FxHashMap<String, usize>>,
     non_null: Rc<Columns>,
@@ -53,6 +53,38 @@ pub(super) struct Facts {
     null: Rc<Columns>,
     pub(super) cases: Rc<Vec<Learned>>,
     pub(super) relies_on_checks: bool,
+}
+
+thread_local! {
+    static NOTHING: Facts = Facts {
+        null_extended: Rc::default(),
+        non_null: Rc::default(),
+        present: Rc::default(),
+        matched: Rc::default(),
+        full: Rc::default(),
+        natural: Rc::default(),
+        non_null_exprs: Rc::default(),
+        group_exprs: Rc::default(),
+        any_non_null: Rc::default(),
+        grouped: false,
+        by_sets: false,
+        one_group: false,
+        given_rows: false,
+        lockstep: false,
+        rolled_up: Rc::default(),
+        rolled_up_merged: Rc::default(),
+        rolled_up_exprs: Rc::default(),
+        values: Rc::default(),
+        null: Rc::default(),
+        cases: Rc::default(),
+        relies_on_checks: false,
+    };
+}
+
+impl Default for Facts {
+    fn default() -> Self {
+        NOTHING.with(Clone::clone)
+    }
 }
 
 const OUTER: &str = " (outer)";

@@ -1,9 +1,10 @@
+use std::borrow::Cow;
 use std::cell::{Cell, OnceCell};
 use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{
-    AccessExpr, BinaryOperator, CastKind, DataType, Expr, FunctionArguments, Ident, Join,
+    AccessExpr, BinaryOperator, CastKind, DataType, Expr, FunctionArguments, Join,
     JoinConstraint, JoinOperator, Query, Select, SelectItem, SetExpr, Subscript, TableFactor,
     TableWithJoins, Value,
 };
@@ -30,10 +31,10 @@ use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
 use super::operand_types::untyped_string;
 use super::resolve::{ColumnRef, Resolved};
-use super::sources::{table_source, Scope, Source};
+use super::sources::{any_outer_join, reference_of, table_source, Scope, Source};
 use super::type_algebra::operand_type;
 use super::typed::Typed;
-use crate::catalog::{fold, SchemaColumn};
+use crate::catalog::{fold, lowercase, SchemaColumn};
 use crate::column::{all_nullable, any_nullable, Column, Nullability, Nulls};
 
 impl Analyzer<'_> {
@@ -61,8 +62,10 @@ impl Analyzer<'_> {
 
     pub(super) fn outer_joins(&self, from: &[TableWithJoins]) -> Joins {
         let mut extended = Joins::default();
-        for table in from {
-            self.group(table, &mut extended);
+        if any_outer_join(from) {
+            for table in from {
+                self.group(table, &mut extended);
+            }
         }
         extended
     }
@@ -142,7 +145,7 @@ impl Analyzer<'_> {
                 .into_iter()
                 .map(|(reference, _)| (reference, None))
                 .collect(),
-            other => vec![(table_source(other, self.dialect).reference, Some(other))],
+            other => vec![(reference_of(other), Some(other))],
         }
     }
 
@@ -343,7 +346,7 @@ impl Analyzer<'_> {
             {
                 return false;
             }
-            pairs.push((column, referred));
+            pairs.push((column.into_owned(), referred));
         }
         let child = child.and_then(|(_, child)| self.schema.table_id(&child));
         child.is_some_and(|child| {
@@ -479,7 +482,7 @@ impl<'a> Analyzer<'a> {
             if let Some(merged) = self.merged_key(expr, scope) {
                 Rc::make_mut(&mut facts.rolled_up_merged).insert(merged);
             } else if let Some((reference, _, column)) = self.locate_column(expr, scope) {
-                facts.roll_up(reference, column);
+                facts.roll_up(reference.into_owned(), column.into_owned());
             } else {
                 Rc::make_mut(&mut facts.rolled_up_exprs).insert(ExprKey::of(expr));
             }
@@ -515,8 +518,11 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn column_key(&self, name: &str) -> String {
-        fold(&Ident::with_quote('"', name), self.dialect)
+    pub(super) fn column_key<'n>(&self, name: &'n str) -> Cow<'n, str> {
+        match self.dialect {
+            SqlDialect::Postgres(_) => Cow::Borrowed(name),
+            _ => lowercase(name),
+        }
     }
 
     #[recursive::recursive]
@@ -705,7 +711,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn coalesces_checked_group(&self, args: &[&Expr], scope: &Scope, facts: &Facts) -> bool {
-        let mut by_relation: Vec<(String, String, Vec<String>)> = Vec::new();
+        let mut by_relation: Vec<(Cow<str>, Cow<str>, Vec<Cow<str>>)> = Vec::new();
         for arg in args {
             if !matches!(arg, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
                 continue;
@@ -722,7 +728,7 @@ impl<'a> Analyzer<'a> {
             }
         }
         by_relation.iter().any(|(_, table, columns)| {
-            let columns: Vec<&str> = columns.iter().map(String::as_str).collect();
+            let columns: Vec<&str> = columns.iter().map(|column| &**column).collect();
             self.checked_non_null(table, &columns)
         })
     }
