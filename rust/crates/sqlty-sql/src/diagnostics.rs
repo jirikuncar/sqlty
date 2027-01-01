@@ -85,6 +85,8 @@ impl NameDiagnostic {
     }
 }
 
+const MAX_COMPARED: usize = 1 << 16;
+
 #[derive(Default)]
 struct Inner {
     enabled: bool,
@@ -92,6 +94,7 @@ struct Inner {
     recorded: FxHashMap<u64, usize>,
     at: Vec<Span>,
     explained: usize,
+    compared: usize,
     probing: bool,
     probe: Option<Vec<crate::editor::Candidate>>,
     names: Option<Vec<(Span, crate::editor::Highlight)>>,
@@ -173,6 +176,12 @@ impl Diagnostics {
             .names
             .iter_mut()
             .for_each(|names| names.push((span, kind)));
+    }
+
+    pub(crate) fn compares(&self, names: usize) -> bool {
+        let mut inner = self.0.borrow_mut();
+        inner.compared = inner.compared.saturating_add(names);
+        inner.compared <= MAX_COMPARED
     }
 
     pub(crate) fn names_wanted(&self) -> bool {

@@ -76,6 +76,7 @@ pub(super) struct Scope {
     index: OnceCell<FxHashMap<Box<str>, usize>>,
     correlated: OnceCell<(Rc<Scope>, Rc<Scope>)>,
     holders: RefCell<Holders>,
+    listed: OnceCell<Option<String>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -146,6 +147,15 @@ impl Scope {
         Some(found)
     }
 
+    pub(super) fn listed(
+        &self,
+        outer: &Rc<Scope>,
+        list: impl FnOnce() -> Option<String>,
+    ) -> Option<String> {
+        let combined = self.with_outer(outer);
+        combined.listed.get_or_init(list).clone()
+    }
+
     pub(super) fn with_outer(&self, outer: &Rc<Scope>) -> Rc<Scope> {
         let cached = self.correlated.get();
         if let Some((_, combined)) = cached.filter(|(seen, _)| Rc::ptr_eq(seen, outer)) {
@@ -207,6 +217,7 @@ impl From<Vec<Source>> for Scope {
             index: OnceCell::new(),
             correlated: OnceCell::new(),
             holders: RefCell::default(),
+            listed: OnceCell::new(),
         }
     }
 }

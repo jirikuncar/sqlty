@@ -1292,6 +1292,24 @@ fn each_flavor_rejects_what_its_server_does() {
 }
 
 #[test]
+fn a_query_compares_a_bounded_number_of_names_for_suggestions() {
+    let columns: String = (0..1023).map(|i| format!("c{i} INT, ")).collect();
+    let schema = format!("CREATE TABLE t ({columns}total INT);");
+    let (schema, _) = analyzer::load_schema_with_skipped(&schema, "postgres");
+    let suggested = |unknown: fn(usize) -> String, from: &str| {
+        let unknown: Vec<String> = (0..70).map(unknown).collect();
+        let sql = format!("SELECT {} FROM {from}", unknown.join(", "));
+        let found = analyzer::analyze_with_diagnostics(&sql, "postgres", Some(&schema)).1;
+        let meant = found.iter().filter(|d| d.message.contains("did you mean"));
+        meant.count()
+    };
+    assert_eq!(suggested(|i| format!("total{i}"), "t"), 64);
+    let joined: String = (0..1023).map(|i| format!(", t j{i}")).collect();
+    let from = format!("t total{joined}");
+    assert_eq!(suggested(|i| format!("total{i}.c1"), &from), 64);
+}
+
+#[test]
 fn a_sequence_is_unknown_only_to_a_schema() {
     let sql = "SELECT NEXT VALUE FOR lost";
     let (_, found) = analyzer::analyze_with_diagnostics(sql, "mariadb", None);
