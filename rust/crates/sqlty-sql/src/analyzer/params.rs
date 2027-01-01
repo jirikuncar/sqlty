@@ -26,6 +26,7 @@ use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
 use super::inference::{binary_rules, operand};
 use super::names::{object_name, table_key};
+use super::nullability::{operator_spine, Level, Operation};
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
@@ -825,6 +826,7 @@ impl<'a> Analyzer<'a> {
             scope,
             out,
             depth: 0,
+            hinted: 0,
         };
         let _ = expr.visit(&mut walker);
     }
@@ -834,7 +836,7 @@ impl<'a> Analyzer<'a> {
         placeholder: &Expr,
         other: &Expr,
         equal: bool,
-        scope: &Scope,
+        operands: Operands<'_>,
         out: &mut Hints,
     ) {
         let Some(index) = self.param_index(placeholder) else {
@@ -843,13 +845,13 @@ impl<'a> Analyzer<'a> {
         if self.param_index(other).is_some() {
             return;
         }
-        let Ok(mut typed) = self.expr(other, scope);
+        let mut typed = operands.typed(self, other);
         if !is_typed(&typed) {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             if typed.values.is_none() && typed.sql().is_some_and(|sql| sql.starts_with("CHAR")) {
-                typed.values = self.checked_values(other, scope);
+                typed.values = self.checked_values(other, operands.scope);
             }
             out.add_column(index, typed);
         } else {
@@ -857,11 +859,11 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn hint_shifted(&self, shifted: &Expr, other: &Expr, scope: &Scope, out: &mut Hints) {
-        let Some(index) = self.shifted_placeholder(shifted, scope) else {
+    fn hint_shifted(&self, shifted: &Expr, other: &Expr, operands: Operands<'_>, out: &mut Hints) {
+        let Some(index) = self.shifted_placeholder(shifted, operands.scope) else {
             return;
         };
-        let Ok(typed) = self.expr(other, scope);
+        let typed = operands.typed(self, other);
         out.add_shifted(index, typed, Some("INTERVAL"));
     }
 
@@ -938,14 +940,14 @@ impl<'a> Analyzer<'a> {
         op: &BinaryOperator,
         other: &Expr,
         left: bool,
-        scope: &Scope,
+        operands: Operands<'_>,
         out: &mut Hints,
     ) {
         use BinaryOperator::*;
         let (Some(index), None) = (self.param_index(placeholder), self.param_index(other)) else {
             return;
         };
-        let Ok(typed) = self.expr(other, scope);
+        let typed = operands.typed(self, other);
         let other_type = operand_type(&typed);
         let other = operand(typed.sql().or(other_type));
         let ruled = binary_rules(op)
@@ -981,29 +983,59 @@ impl<'a> Analyzer<'a> {
         out.add(index, self.param_typed(sql_type), Nullability::Unknown);
     }
 
-    fn expr_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
+    fn chain_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) -> usize {
+        let nodes = || {
+            std::iter::successors(Some(expr), |node| match node {
+                Expr::BinaryOp { left, .. } => Some(&**left),
+                _ => None,
+            })
+        };
+        let hinted = |node: &&Expr| matches!(node, Expr::BinaryOp { right, .. } if self.param_index(right).is_some());
+        let spine = match expr {
+            Expr::BinaryOp { left, op, right } if nodes().filter(hinted).nth(1).is_some() => {
+                operator_spine((expr, left, op, right))
+            }
+            _ => Vec::new(),
+        };
+        let levels: Vec<Level> = spine.iter().map(|_| Level::default()).collect();
+        let mut below = 0;
+        for (at, node) in nodes().enumerate() {
+            let operands = Operands {
+                scope,
+                spine: &spine,
+                levels: &levels,
+                at,
+            };
+            self.expr_params(node, operands, out);
+            below = at;
+        }
+        below
+    }
+
+    fn expr_params(&self, expr: &Expr, operands: Operands<'_>, out: &mut Hints) {
+        let scope = operands.scope;
         match expr {
             Expr::BinaryOp { left, op, right } if is_comparison(op) => {
                 let equal = *op == BinaryOperator::Eq;
                 if let (Expr::Tuple(lefts), Expr::Tuple(rights)) = (&**left, &**right) {
                     for (l, r) in lefts.iter().zip(rights) {
-                        self.hint_pair(l, r, equal, scope, out);
-                        self.hint_pair(r, l, equal, scope, out);
+                        self.hint_pair(l, r, equal, operands, out);
+                        self.hint_pair(r, l, equal, operands, out);
                     }
                 } else if let (Some(array), true) = (any_argument(left), is_array_search(op)) {
                     self.hint_array(array, right, scope, out);
                 } else {
-                    self.hint_pair(left, right, equal, scope, out);
-                    self.hint_pair(right, left, equal, scope, out);
-                    self.hint_shifted(left, right, scope, out);
-                    self.hint_shifted(right, left, scope, out);
+                    self.hint_pair(left, right, equal, operands, out);
+                    self.hint_pair(right, left, equal, operands, out);
+                    self.hint_shifted(left, right, operands, out);
+                    self.hint_shifted(right, left, operands, out);
                 }
             }
             Expr::AnyOp { left, right, .. } | Expr::AllOp { left, right, .. } => {
                 self.hint_array(right, left, scope, out);
                 if let Expr::Array(array) = right.as_ref() {
                     for element in &array.elem {
-                        self.hint_pair(element, left, false, scope, out);
+                        self.hint_pair(element, left, false, operands, out);
                     }
                 }
                 if let Some(index) = self.param_index(left) {
@@ -1033,8 +1065,8 @@ impl<'a> Analyzer<'a> {
             Expr::BinaryOp { left, op, right }
                 if matches!(self.dialect, SqlDialect::Postgres(_)) =>
             {
-                self.hint_operand(left, op, right, true, scope, out);
-                self.hint_operand(right, op, left, false, scope, out);
+                self.hint_operand(left, op, right, true, operands, out);
+                self.hint_operand(right, op, left, false, operands, out);
             }
             Expr::AtTimeZone { time_zone, .. } => {
                 if let Some(index) = self.param_index(time_zone) {
@@ -1079,8 +1111,8 @@ impl<'a> Analyzer<'a> {
                 }
                 if let Some(operand) = operand {
                     for when in conditions {
-                        self.hint_pair(&when.condition, operand, false, scope, out);
-                        self.hint_pair(operand, &when.condition, false, scope, out);
+                        self.hint_pair(&when.condition, operand, false, operands, out);
+                        self.hint_pair(operand, &when.condition, false, operands, out);
                     }
                 } else {
                     for when in conditions {
@@ -1089,15 +1121,15 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right) => {
-                self.hint_pair(left, right, false, scope, out);
-                self.hint_pair(right, left, false, scope, out);
+                self.hint_pair(left, right, false, operands, out);
+                self.hint_pair(right, left, false, operands, out);
             }
             Expr::Between {
                 expr, low, high, ..
             } => {
                 for bound in [low, high] {
-                    self.hint_pair(bound, expr, false, scope, out);
-                    self.hint_pair(expr, bound, false, scope, out);
+                    self.hint_pair(bound, expr, false, operands, out);
+                    self.hint_pair(expr, bound, false, operands, out);
                 }
             }
             Expr::In {
@@ -1107,8 +1139,8 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 for item in list {
-                    self.hint_pair(item, expr, !negated, scope, out);
-                    self.hint_pair(expr, item, !negated, scope, out);
+                    self.hint_pair(item, expr, !negated, operands, out);
+                    self.hint_pair(expr, item, !negated, operands, out);
                 }
             }
             Expr::In {
@@ -1192,8 +1224,8 @@ impl<'a> Analyzer<'a> {
         match (name.as_str(), info) {
             ("GENERATE_SERIES", _) => {
                 if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
-                    self.hint_pair(start, stop, false, scope, out);
-                    self.hint_pair(stop, start, false, scope, out);
+                    self.hint_pair(start, stop, false, Operands::alone(scope), out);
+                    self.hint_pair(stop, start, false, Operands::alone(scope), out);
                     if let [Some(step)] = step {
                         let temporal = [start, stop].into_iter().any(|bound| {
                             self.expr(bound, scope).is_ok_and(|typed| {
@@ -1207,7 +1239,7 @@ impl<'a> Analyzer<'a> {
                             Some(index) if temporal => {
                                 out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
                             }
-                            _ => self.hint_pair(step, start, false, scope, out),
+                            _ => self.hint_pair(step, start, false, Operands::alone(scope), out),
                         }
                     }
                 }
@@ -1215,7 +1247,7 @@ impl<'a> Analyzer<'a> {
             (_, Some(info)) if info.same_type => {
                 for placeholder in args.iter().flatten() {
                     for other in args.iter().flatten() {
-                        self.hint_pair(placeholder, other, false, scope, out);
+                        self.hint_pair(placeholder, other, false, Operands::alone(scope), out);
                     }
                 }
                 if matches!(name.as_str(), "COALESCE" | "IFNULL") {
@@ -1303,11 +1335,35 @@ fn join_on(operator: &JoinOperator) -> Option<&JoinConstraint> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Operands<'s> {
+    scope: &'s Scope,
+    spine: &'s [Operation<'s>],
+    levels: &'s [Level],
+    at: usize,
+}
+
+impl<'s> Operands<'s> {
+    fn alone(scope: &'s Scope) -> Self {
+        Operands {
+            scope,
+            spine: &[],
+            levels: &[],
+            at: 0,
+        }
+    }
+
+    fn typed(self, analyzer: &Analyzer<'_>, operand: &Expr) -> Typed {
+        analyzer.operand_typed(self.spine, self.levels, self.at, operand, self.scope)
+    }
+}
+
 struct Walker<'x, 'a> {
     analyzer: &'x Analyzer<'a>,
     scope: &'x Scope,
     out: &'x mut Hints,
     depth: usize,
+    hinted: usize,
 }
 
 impl Visitor for Walker<'_, '_> {
@@ -1329,8 +1385,10 @@ impl Visitor for Walker<'_, '_> {
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if self.depth == 0 {
-            self.analyzer.expr_params(expr, self.scope, self.out);
+        match self.hinted {
+            _ if self.depth > 0 => {}
+            0 => self.hinted = self.analyzer.chain_params(expr, self.scope, self.out),
+            _ => self.hinted -= 1,
         }
         ControlFlow::Continue(())
     }

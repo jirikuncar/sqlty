@@ -906,7 +906,7 @@ impl<'a> Analyzer<'a> {
             .clone()
     }
 
-    fn operand_typed(
+    pub(super) fn operand_typed(
         &self,
         spine: &[Operation<'_>],
         levels: &[Level],
@@ -1452,7 +1452,7 @@ impl<'a> Analyzer<'a> {
 }
 
 #[derive(Default)]
-struct Level {
+pub(super) struct Level {
     typed: OnceCell<Typed>,
     extracted: OnceCell<Option<Extracted>>,
     cases: [OnceCell<Vec<Learned>>; 2],
@@ -1460,9 +1460,9 @@ struct Level {
     key: Option<ExprKey>,
 }
 
-type Operation<'e> = (&'e Expr, &'e Expr, &'e BinaryOperator, &'e Expr);
+pub(super) type Operation<'e> = (&'e Expr, &'e Expr, &'e BinaryOperator, &'e Expr);
 
-fn operator_spine(top: Operation<'_>) -> Vec<Operation<'_>> {
+pub(super) fn operator_spine(top: Operation<'_>) -> Vec<Operation<'_>> {
     let mut spine = vec![top];
     let mut node = top.1;
     while let Expr::BinaryOp { left, op, right } = node {

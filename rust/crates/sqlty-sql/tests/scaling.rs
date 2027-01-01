@@ -7,8 +7,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use sqlty_sql::analyzer::{
-    analyze_with_diagnostics, complete, definition, hover, load_schema_with_skipped, parse,
-    signature_help, SchemaData,
+    analyze_params, analyze_with_diagnostics, complete, definition, hover,
+    load_schema_with_skipped, parse, signature_help, SchemaData,
 };
 use sqlty_sql::highlight::highlight;
 use sqlty_sql::migrations;
@@ -240,6 +240,19 @@ fn comparison_chains_in_where(n: usize) -> Measured {
     )
 }
 
+fn placeholder_chains(n: usize) -> Measured {
+    let params =
+        |operator: &str| -> String { (1..=n).map(|i| format!(" {operator} ${i}")).collect() };
+    let sql = format!(
+        "SELECT u.id{}, u.name{}, u.active{} FROM users u",
+        params("+"),
+        params("||"),
+        params("=")
+    );
+    let schema = Some(&**EDITOR_SCHEMA);
+    vec![("params", best(|| analyze_params(&sql, "postgres", schema)))]
+}
+
 fn proven_chains(n: usize) -> Measured {
     let text = chain("u.name", " || u.name", n);
     checked(
@@ -459,7 +472,7 @@ fn rejected_values(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 26] = [
+const CASES: [Case; 27] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -469,6 +482,7 @@ const CASES: [Case; 26] = [
     Case { name: "operator chains", small: 32, large: 512, measure: operator_chains },
     Case { name: "comparison chains", small: 32, large: 512, measure: comparison_chains },
     Case { name: "comparison chains in where", small: 32, large: 512, measure: comparison_chains_in_where },
+    Case { name: "placeholder chains", small: 32, large: 512, measure: placeholder_chains },
     Case { name: "proven chains", small: 32, large: 512, measure: proven_chains },
     Case { name: "boolean chains", small: 16, large: 256, measure: boolean_chains },
     Case { name: "enum labels narrowed", small: 1024, large: 16384, measure: enum_narrowing },
