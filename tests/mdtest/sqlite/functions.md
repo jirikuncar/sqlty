@@ -66,6 +66,23 @@ SELECT date() AS a, time('now') AS b, datetime('NOW') AS c, julianday() AS d, un
 -- columns: h: str | None (TEXT)
 ```
 
+## Functions that read NULL as a value
+
+`hex`, `char`, `zeroblob` and `json_quote` return a value for a NULL argument, and `json_set` its
+document for a NULL path, so none proves that argument.
+
+```sql
+SELECT hex(note) AS a, char(NULL) AS b, zeroblob(NULL) AS c, json_quote(note) AS d, json_set('{}', note, 1) AS e, json_set(note, '$.a', 1) AS f FROM events
+-- columns: a: str (TEXT)
+-- columns: b: str (TEXT)
+-- columns: c: bytes (BLOB)
+-- columns: d: str (TEXT)
+-- columns: e: str (TEXT)
+-- columns: f: str | None (TEXT)
+SELECT CASE WHEN hex(note) IS NOT NULL THEN note ELSE '' END AS a, iif(json_set('{}', note, 1) IS NOT NULL, note, '') AS b FROM events
+-- inferred: tuple[str | None, str | None]
+```
+
 ## Strings, numbers, JSON, percentiles and blobs
 
 `printf` and `format` return NULL instead of an empty string, so `printf('%s', name)` is
@@ -165,13 +182,13 @@ SELECT jsonb_array(id, note) AS a, jsonb_object('n', note) AS b, jsonb_set(note,
 -- columns: m: bytes (BLOB)
 -- rules: a: sqlite.json.blob-non-null / sqlite.json.blob-non-null
 -- rules: b: sqlite.json.blob-non-null / sqlite.json.blob-non-null
--- rules: c: sqlite.json.blob / sqlite.json.blob
--- rules: d: sqlite.json.blob / sqlite.json.blob
--- rules: e: sqlite.json.blob / sqlite.json.blob
+-- rules: c: sqlite.json.blob-document / sqlite.json.blob-document
+-- rules: d: sqlite.json.blob-document / sqlite.json.blob-document
+-- rules: e: sqlite.json.blob-document / sqlite.json.blob-document
 -- rules: f: sqlite.json.blob / sqlite.json.blob
 -- rules: g: sqlite.json.blob / sqlite.json.blob
--- rules: h: sqlite.json.blob / sqlite.json.blob
--- rules: i: sqlite.json.text / sqlite.json.text
+-- rules: h: sqlite.json.blob-document / sqlite.json.blob-document
+-- rules: i: sqlite.json.document / sqlite.json.document
 -- rules: k: sqlite.json.jsonb-extract / sqlite.json.jsonb-extract
 -- rules: l: sqlite.json.aggregate-blob / sqlite.json.aggregate-blob
 -- rules: m: sqlite.json.aggregate-blob / sqlite.json.aggregate-blob

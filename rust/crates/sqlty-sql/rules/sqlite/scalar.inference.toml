@@ -46,11 +46,11 @@ reasoning = "Each of these returns an integer."
 id = "sqlite.scalar.blob"
 signatures = ["ZEROBLOB | RANDOMBLOB(_...) -> BLOB"]
 dialects = ["sqlite"]
-nullability = "strict"
+nullability = "non-null"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
-reasoning = "Each of these returns a BLOB."
+reasoning = "Each of these returns a BLOB, an empty or one-byte one for a NULL size."
 
 [[rule]]
 id = "sqlite.scalar.blob-nullable"
@@ -76,7 +76,7 @@ reasoning = "The function returns a floating-point value."
 id = "sqlite.scalar.text"
 signatures = [
     "LTRIM | RTRIM(_: TEXT, _: TEXT, _...) -> TEXT",
-    "HEX | CHAR | SOUNDEX | SQLITE_VERSION | SQLITE_SOURCE_ID | UNISTR(_...) -> TEXT",
+    "SQLITE_VERSION | SQLITE_SOURCE_ID | UNISTR(_...) -> TEXT",
 ]
 dialects = ["sqlite"]
 nullability = "strict"
@@ -97,7 +97,7 @@ reasoning = "Each of these returns text. SQLite returns NULL for an empty result
 
 [[rule]]
 id = "sqlite.scalar.text-non-null"
-signatures = ["TYPEOF | QUOTE | UNISTR_QUOTE(_...) -> TEXT"]
+signatures = ["HEX | CHAR | SOUNDEX | TYPEOF | QUOTE | UNISTR_QUOTE(_...) -> TEXT"]
 dialects = ["sqlite"]
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"

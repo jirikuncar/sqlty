@@ -52,9 +52,7 @@ reasoning = "Each of these returns an integer."
 
 [[rule]]
 id = "sqlite.json.blob"
-signatures = ["""
-    JSONB | JSONB_SET | JSONB_INSERT | JSONB_REPLACE | JSONB_REMOVE | JSONB_PATCH |
-    JSONB_ARRAY_INSERT(_...) -> BLOB"""]
+signatures = ["JSONB | JSONB_REMOVE | JSONB_PATCH(_...) -> BLOB"]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.2 The jsonb() function; 4.12 The jsonb_insert(), jsonb_replace, and jsonb_set() functions; 4.16 The jsonb_patch() function (https://www.sqlite.org/json1.html)"
@@ -74,9 +72,7 @@ reasoning = "Each builds a JSONB array or object, a BLOB; a NULL argument become
 
 [[rule]]
 id = "sqlite.json.text"
-signatures = ["""
-    JSON | JSON_SET | JSON_INSERT | JSON_ARRAY_INSERT | JSON_REPLACE | JSON_REMOVE | JSON_PATCH
-    | JSON_PRETTY | JSON_QUOTE | JSON_TYPE(_...) -> TEXT"""]
+signatures = ["JSON | JSON_REMOVE | JSON_PATCH | JSON_TYPE(_...) -> TEXT"]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
@@ -86,7 +82,7 @@ reasoning = "Each of these returns text."
 
 [[rule]]
 id = "sqlite.json.text-non-null"
-signatures = ["JSON_OBJECT | JSON_ARRAY(_...) -> TEXT"]
+signatures = ["JSON_OBJECT | JSON_ARRAY | JSON_QUOTE(_...) -> TEXT"]
 dialects = ["sqlite"]
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
@@ -113,3 +109,23 @@ reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.23 Arr
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html"
 reasoning = "The `jsonb_` variants return the array or object in the binary JSONB format, a BLOB, an empty one over no rows."
+
+[[rule]]
+id = "sqlite.json.document"
+signatures = ["JSON_SET | JSON_INSERT | JSON_ARRAY_INSERT | JSON_REPLACE | JSON_PRETTY(_...) -> TEXT"]
+dialects = ["sqlite"]
+nullability = "leading(1)"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=0"
+docs.sqlite = "json1.html"
+reasoning = "The document as text, unchanged for a NULL path, and NULL only for a NULL document."
+
+[[rule]]
+id = "sqlite.json.blob-document"
+signatures = ["JSONB_SET | JSONB_INSERT | JSONB_ARRAY_INSERT | JSONB_REPLACE(_...) -> BLOB"]
+dialects = ["sqlite"]
+nullability = "leading(1)"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=3.45"
+docs.sqlite = "json1.html"
+reasoning = "The document in the binary JSONB format, unchanged for a NULL path, and NULL only for a NULL document."
