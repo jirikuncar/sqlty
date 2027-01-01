@@ -1379,3 +1379,15 @@ fn a_view_sees_the_functions_of_its_place_in_the_script() {
     assert_eq!(cols(&c, "v2"), ["one:INT", "two:TEXT"]);
     assert_eq!(cols(&c, "v4"), ["two:TEXT", "again:TEXT"]);
 }
+
+#[test]
+fn a_renamed_column_keeps_the_values_its_checks_prove() {
+    let schema = "CREATE TABLE t (a text NOT NULL CONSTRAINT listed CHECK (a IN ('x', 'y')), n int, \
+         CHECK (length(a) < n)); ALTER TABLE t RENAME COLUMN a TO b; ALTER TABLE t RENAME COLUMN n TO m;";
+    let types = |change: &str| python_types(&format!("{schema} {change}"), "SELECT b FROM t");
+    let listed = [Some("typing.Literal['x', 'y']".to_string())];
+    assert_eq!(types(""), listed);
+    assert_eq!(types("ALTER TABLE t DROP COLUMN m;"), listed);
+    let dropped = types("ALTER TABLE t DROP CONSTRAINT listed;");
+    assert_eq!(dropped, [Some("str".to_string())]);
+}
