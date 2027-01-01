@@ -27,11 +27,12 @@ use super::preprocess::{
     parse_input_renumbered, parse_query, parse_statements, parse_tokens, too_deep,
     unread_statements, Renumbered, TooDeep, MAX_DEPTH,
 };
+use super::sql_type::ANY;
 use super::star_expand::star_columns;
 use super::subjects::Searched;
 use super::text_names::{Offsets, SourceText};
 use super::views::{empty, view_columns};
-use super::{vendor_syntax, Schema, SchemaData, SkippedObject, ANY};
+use super::{vendor_syntax, Schema, SchemaData, SkippedObject};
 use crate::column::{Column, Nulls};
 
 /// The schema `schema_sql` declares, from its CREATE, ALTER and DROP statements (see

@@ -108,7 +108,7 @@ impl Analyzer<'_> {
             }
             let rest = skipped.learn_skipped(&condition, scope);
             if rest.limits_values() {
-                skipped.facts = skipped.facts.with(rest);
+                skipped.facts = std::mem::take(&mut skipped.facts).and(rest);
             }
         }
         if let Some(expr) = branches.otherwise {
@@ -120,7 +120,7 @@ impl Analyzer<'_> {
             let first = common_of(ordered, self.dialect);
             let common = common_of(results.iter().cloned(), self.dialect);
             if let (Some(first), Some(common)) = (first, common) {
-                return Ok(match first.sql == common.sql {
+                return Ok(match first.sql() == common.sql() {
                     true => common,
                     false => first,
                 });
@@ -135,7 +135,7 @@ impl Analyzer<'_> {
         }
         let mut known = types.iter().filter(|typed| typed.is_known());
         match (self.reject_unmatched(what, types), known.next()) {
-            (false, Some(first)) => strip(first.clone(), self.dialect),
+            (false, Some(first)) => strip(first.clone()),
             _ => Typed::UNKNOWN,
         }
     }
@@ -151,9 +151,11 @@ impl Analyzer<'_> {
         let mut results = Vec::with_capacity(branches.arms.len() + 1);
         for (test, result) in &branches.arms {
             let condition = test.condition();
-            let taken = skipped.with(self.learn(&condition, true, scope));
-            if reached(&taken) {
-                results.push(self.arm_nulls(result, scope, &taken));
+            {
+                let taken = skipped.with(self.learn(&condition, true, scope));
+                if reached(&taken) {
+                    results.push(self.arm_nulls(result, scope, &taken));
+                }
             }
             let unmatched = self.learn_not_true(&condition, scope, &skipped);
             skipped = skipped

@@ -1,10 +1,8 @@
 use indexmap::IndexMap;
 use serde::Deserialize;
 use sqlty_drivers::{by_dialect, find, valued, Behaviour, Language};
-use sqlty_sql::analyzer::{Column, Nullability, SqlDialect};
+use sqlty_sql::analyzer::{Column, ColumnType, Nullability, SqlDialect};
 use sqlty_sql::json::{JsonShape, JsonValue};
-
-use crate::kind::kind;
 
 pub(crate) const COLUMN: &str = "\u{0}typescript:";
 
@@ -73,7 +71,8 @@ impl Types<'_> {
         self.driver
     }
 
-    pub(crate) fn column(&self, column: &Column, sql: Option<&str>) -> String {
+    pub(crate) fn column(&self, column: &Column) -> String {
+        let sql = column.sql();
         let python = column.python_type.as_deref();
         let json = column
             .json
@@ -81,7 +80,7 @@ impl Types<'_> {
             .filter(|shape| **shape != JsonShape::Any);
         let ts = match (python.and_then(|python| python.strip_prefix(COLUMN)), json) {
             (Some(ts), _) => ts.to_string(),
-            (None, Some(shape)) if !sql.is_some_and(|sql| self.types.contains_key(sql)) => {
+            (None, Some(shape)) if !sql.is_some_and(|sql| self.types.contains_key(sql.text())) => {
                 json_type(shape)
             }
             _ => self.sql(sql, python),
@@ -92,25 +91,22 @@ impl Types<'_> {
         }
     }
 
-    pub(crate) fn sql(&self, sql: Option<&str>, python: Option<&str>) -> String {
+    pub(crate) fn sql(&self, sql: Option<ColumnType<'_>>, python: Option<&str>) -> String {
         let Some(sql) = sql else {
             return "unknown".to_string();
         };
-        let name = unsized_name(sql);
+        let name = sql.name();
         if let Some(ts) = self.types.get(name) {
             return ts.clone();
         }
-        let Some(element) = name
-            .strip_prefix("ARRAY<")
-            .and_then(|e| e.strip_suffix('>'))
-        else {
+        let Some(element) = sql.element() else {
             return narrowed(self.scalar(name, python).unwrap_or("string"), python);
         };
-        let inner = unsized_name(element);
         let item = python.and_then(|p| p.strip_prefix("list[")?.strip_suffix(']'));
-        if inner.starts_with("ARRAY<") {
-            return format!("{}[]", self.sql(Some(inner), item));
+        if element.element().is_some() {
+            return format!("{}[]", self.sql(Some(element), item));
         }
+        let inner = element.name();
         if let Some(ts) = self.types.get(inner) {
             return format!("{}[]", wrap(ts.clone()));
         }
@@ -122,9 +118,12 @@ impl Types<'_> {
     }
 
     fn scalar(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
-        first(self.driver.read(name, kind(self.dialect, name)))
-            .or_else(|| self.driver.class(stored(python?)))
-            .or_else(|| self.driver.otherwise())
+        first(
+            self.driver
+                .read(name, ColumnType::new(name).kind(self.dialect)),
+        )
+        .or_else(|| self.driver.class(stored(python?)))
+        .or_else(|| self.driver.otherwise())
     }
 
     fn array(&self, name: &str, python: Option<&str>) -> Option<&'static str> {
@@ -141,13 +140,6 @@ fn stored(python: &str) -> &str {
 
 fn first(types: Option<&'static [&'static str]>) -> Option<&'static str> {
     types?.first().copied()
-}
-
-fn unsized_name(sql: &str) -> &str {
-    match sql.find('(') {
-        Some(at) if sql.ends_with(')') => sql[..at].trim(),
-        _ => sql.trim(),
-    }
 }
 
 fn narrowed(ts: &str, python: Option<&str>) -> String {

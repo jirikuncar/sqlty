@@ -13,11 +13,12 @@ use super::memo::{first_column, Reporting};
 use super::names::object_name;
 use super::sources::Scope;
 
-use super::sql_type::array_element;
-use super::sql_type::type_base;
+use super::inference::TypeName;
+use super::kind::Kind;
+use super::sql_type::{array_element, type_base};
 use super::type_algebra::strip;
-use super::typed::Typed;
-use super::{Inferred, ANY, DECIMAL};
+use super::typed::{Host, Typed};
+use super::Inferred;
 use crate::column::{Column, Nullability};
 
 const MAX_DEPTH: usize = 8;
@@ -241,7 +242,7 @@ impl<'a> Analyzer<'a> {
                         shapes.push(inner.json_operand(&when.result, scope)?);
                     }
                     let unmatched = self.learn_not_true(&condition, scope, &skipped);
-                    skipped = skipped.with(unmatched);
+                    skipped = skipped.and(unmatched);
                 }
                 if let Some(result) = else_result.as_deref().filter(|e| !is_null_literal(e)) {
                     let mut inner = self.clone();
@@ -280,7 +281,7 @@ impl<'a> Analyzer<'a> {
     ) -> Option<Extracted> {
         let extracts = matches!(op, BinaryOperator::Arrow | BinaryOperator::HashArrow)
             && matches!(self.dialect, SqlDialect::Postgres(_))
-            && matches!(base().sql().map(type_base), Some("JSON" | "JSONB"));
+            && is_json(&base());
         extracts.then(|| extract(&shape(), op, right))
     }
 
@@ -462,10 +463,10 @@ impl<'a> Analyzer<'a> {
                 .json_extract(expr, scope)
                 .is_some_and(|value| value.null);
         let typed = match crate::values::constant(expr) {
-            Some(_) => strip(self.expr(expr, scope)?, self.dialect),
+            Some(_) => strip(self.expr(expr, scope)?),
             None => self.expr(expr, scope)?,
         };
-        let shape = if matches!(typed.sql().map(type_base), Some("JSON" | "JSONB")) {
+        let shape = if is_json(&typed) {
             self.json_shape(expr, scope)?
         } else {
             self.shape_of_type(&typed, 0)
@@ -526,7 +527,7 @@ impl<'a> Analyzer<'a> {
         match (&col.json, col.sql_type.as_deref().map(type_base)) {
             (Some(shape), _) => shape.clone(),
             (None, Some("JSON" | "JSONB")) => JsonShape::Any,
-            _ => self.shape_of_type(&col.typed(), 0),
+            _ => self.shape_of_type(&col.typed(self.dialect), 0),
         }
     }
 
@@ -569,13 +570,15 @@ impl<'a> Analyzer<'a> {
         if let Some(shape) = labels.reduce(|all, label| all.unify(&label)) {
             return shape;
         }
-        match typed.python() {
-            None | Some(ANY) => JsonShape::Any,
-            Some("bool") => JsonShape::Boolean,
-            Some("int") => JsonShape::Integer,
-            Some(python) if crate::values::base(python) == Some("int") => JsonShape::Integer,
-            Some("float" | DECIMAL) => JsonShape::Number,
-            Some(python) if is_container(python) => JsonShape::Any,
+        match typed.kind() {
+            None => match &typed.host {
+                Host::Declared(python) if !is_container(python) => JsonShape::String,
+                _ => JsonShape::Any,
+            },
+            Some(Kind::Any | Kind::Hstore | Kind::Record) => JsonShape::Any,
+            Some(Kind::Boolean) => JsonShape::Boolean,
+            Some(Kind::Integer) => JsonShape::Integer,
+            Some(Kind::Float | Kind::Decimal) => JsonShape::Number,
             Some(_) => JsonShape::String,
         }
     }
@@ -585,4 +588,8 @@ fn is_container(python_type: &str) -> bool {
     ["list[", "dict[", "tuple[", "set["]
         .iter()
         .any(|prefix| python_type.starts_with(prefix))
+}
+
+fn is_json(typed: &Typed) -> bool {
+    matches!(typed.name(), Some(TypeName::Json | TypeName::Jsonb))
 }

@@ -339,7 +339,7 @@ host type MUST be derived from the result's SQL type, value set and shape, only 
 asks. So two SQL types that one host spells alike and another does not (`INT` and `BIGINT`)
 MUST stay apart in every operator, function, `CASE` and set operation. A type name outside
 SQLTy's type table stays as written, and its host type is unknown.
-Status: planned (plans/2026-12-26-typed-sql-core.md)
+Verified by: tests/mdtest/postgres/sql_types.md, tests/mdtest/type_inference/type_overrides.md
 
 r[sql.types.integer-literals]
 An integer literal MUST have the smallest type that holds it, its sign included in

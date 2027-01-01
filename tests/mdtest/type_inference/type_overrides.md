@@ -403,3 +403,148 @@ CREATE TABLE t (d ARRAY_DATE NOT NULL);
 SELECT coalesce(d, d) AS d FROM t
 -- columns: d: str (ARRAY<DATE>)
 ```
+
+## An override does not change how SQL combines types
+
+A column an override renames still joins other columns by its SQL type. `sqlite3` converts a
+value only where the result has a declared type, so an integer beside a `BOOLEAN` is an `int`.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+
+[tool.sqlty.types]
+BOOLEAN = "bool"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (n INTEGER NOT NULL, done BOOLEAN NOT NULL);
+```
+
+```sql
+SELECT done AS x FROM t UNION SELECT n FROM t
+-- columns: x: int (INT)
+
+SELECT n AS x FROM t UNION SELECT done FROM t
+-- columns: x: int (INT)
+
+SELECT CASE WHEN done THEN n ELSE done END AS x FROM t
+-- columns: x: int (INT)
+
+SELECT coalesce(nullif(n, 0), done) AS x FROM t
+-- columns: x: int (INT)
+
+SELECT max(n, done) AS x FROM t
+-- columns: x: int (INT)
+
+SELECT CASE WHEN n > 1 THEN n ELSE done END AS x FROM t UNION SELECT 1.5
+-- columns: x: float (DOUBLE)
+```
+
+### In MySQL
+
+Converting bytes to text can fail, whatever Python type the column has.
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+
+[tool.sqlty.types]
+"BIT(3)" = "int"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (bits BIT(3) NOT NULL);
+```
+
+```sql
+SELECT bits, CAST(bits AS CHAR) AS text, CONVERT(bits USING binary) AS raw FROM t
+-- columns: bits: int (BIT(3))
+-- columns: text: str | None (CHAR)
+-- columns: raw: bytes (VARBINARY)
+```
+
+### Beside another type in SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+
+[tool.sqlty.types]
+DECIMAL = "app.Money"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (price DECIMAL NOT NULL);
+```
+
+```sql
+SELECT CASE WHEN price > 1 THEN price ELSE 'free' END AS label FROM t
+-- columns: label: app.Money | str (None)
+```
+
+### Beside a column of its own SQL type in SQLite
+
+The SQL type is that of both columns, whichever quotes the override uses.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+
+[tool.sqlty.types]
+"t.state" = "typing.Literal['on', 'off']"
+"t.mode" = 'typing.Literal["r", "w"]'
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (state TEXT NOT NULL, mode TEXT NOT NULL, name TEXT NOT NULL);
+```
+
+```sql
+SELECT COALESCE(state, name) AS a, COALESCE(mode, name) AS b FROM t
+-- columns: a: typing.Literal['on', 'off'] | str (TEXT)
+-- columns: b: typing.Literal["r", "w"] | str (TEXT)
+```
+
+```sql
+SELECT state FROM t UNION SELECT name FROM t UNION SELECT 'x'
+-- columns: state: typing.Literal['on', 'off'] | str (TEXT)
+```
+
+```sql
+SELECT x FROM (SELECT mode AS x FROM t UNION SELECT 1) AS s
+-- columns: x: typing.Literal["r", "w"] | int (None)
+```
+
+### In a JSON object
+
+A type SQLTy has no JSON shape for is text, and `Any` where Python holds a container.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+
+[tool.sqlty.types]
+INT4RANGE = "app.Range"
+INT8RANGE = "list[int]"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (small INT4RANGE NOT NULL, large INT8RANGE NOT NULL);
+```
+
+```sql
+SELECT json_build_object('small', small, 'large', large) AS bounds FROM t
+-- columns: bounds: typing.Any (JSON)
+-- json: bounds: {small: string, large: any}
+```

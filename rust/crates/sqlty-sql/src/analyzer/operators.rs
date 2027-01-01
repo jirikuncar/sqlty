@@ -4,10 +4,10 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::is_untyped;
-use super::inference::{operand, prefix_symbol, symbol, BinaryRule, Operand, RuleType};
+use super::inference::{prefix_symbol, symbol, BinaryRule, RuleType};
 use super::operand_types::{reads_unknown, untyped_string};
 use super::sources::Scope;
-use super::type_algebra::{is_arithmetic, mysql_date_add, rule_type, ruled, strip};
+use super::type_algebra::{is_arithmetic, mysql_date_add, rule_operand, ruled, strip};
 use super::typed::Typed;
 use super::Inferred;
 
@@ -76,7 +76,7 @@ impl Analyzer<'_> {
 
     pub(super) fn prefixed(&self, rule: &BinaryRule, typed: Typed) -> Typed {
         let RuleType::Sql(name) = rule.result else {
-            return strip(typed, self.dialect);
+            return strip(typed);
         };
         from_sql_type(name, self.dialect)
     }
@@ -235,7 +235,3 @@ fn preferred_operand(op: &BinaryOperator, other: &Typed) -> Option<&'static str>
 pub(super) type OperandTyping<'t> = &'t dyn Fn(&Expr) -> Inferred<Typed>;
 type RuleMatch = (&'static BinaryRule, Option<(Typed, Typed)>);
 type Lookup = (Option<&'static BinaryRule>, Option<(Typed, Typed)>);
-
-pub(super) fn rule_operand(typed: &Typed) -> Option<Operand> {
-    operand(typed.sql().or_else(|| rule_type(typed)))
-}

@@ -1,6 +1,5 @@
 generated/sqlty-rules/rules.rs clippy::too_many_lines 7
 generated/sqlty-sql/inference_rules.rs clippy::indexing_slicing 3
-generated/sqlty-sql/inference_rules.rs clippy::too_many_lines 1
 rust/crates/sqlty-bench/src/lib.rs clippy::indexing_slicing 1
 rust/crates/sqlty-cli/src/baseline.rs clippy::indexing_slicing 1
 rust/crates/sqlty-cli/src/baseline.rs clippy::string_slice 1
@@ -241,9 +240,8 @@ rust/crates/sqlty-sql/src/analyzer/result_keys.rs clippy::string_slice 2
 rust/crates/sqlty-sql/src/analyzer/scope.rs clippy::indexing_slicing 1
 rust/crates/sqlty-sql/src/analyzer/signature_help.rs clippy::indexing_slicing 9
 rust/crates/sqlty-sql/src/analyzer/sources.rs clippy::indexing_slicing 3
-rust/crates/sqlty-sql/src/analyzer/sql_type.rs clippy::disallowed_methods(hash) 1
 rust/crates/sqlty-sql/src/analyzer/sql_type.rs clippy::indexing_slicing 3
-rust/crates/sqlty-sql/src/analyzer/sql_type.rs clippy::string_slice 10
+rust/crates/sqlty-sql/src/analyzer/sql_type.rs clippy::string_slice 6
 rust/crates/sqlty-sql/src/analyzer/sql_type.rs clippy::too_many_lines 2
 rust/crates/sqlty-sql/src/analyzer/star_expand.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/analyzer/star_expand.rs clippy::string_slice 5
@@ -354,7 +352,6 @@ rust/crates/sqlty-wasm/src/template.rs clippy::indexing_slicing 16
 rust/crates/sqlty-wasm/src/template.rs clippy::string_slice 9
 rust/crates/sqlty-wasm/src/template.rs clippy::too_many_arguments 4
 rust/crates/sqlty-wasm/src/template.rs clippy::too_many_lines 1
-rust/crates/sqlty-wasm/src/typescript.rs clippy::string_slice 1
 rust/crates/sqlty-wasm/tests/analyze.rs clippy::indexing_slicing 7
 rust/crates/sqlty-wasm/tests/analyze.rs clippy::string_slice 1
 rust/crates/sqlty-wasm/tests/declared.rs clippy::indexing_slicing 4

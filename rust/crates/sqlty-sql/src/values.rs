@@ -97,14 +97,14 @@ impl Deref for ValueSet {
     }
 }
 
-pub(crate) fn render(values: &[Value]) -> Option<String> {
+pub(crate) fn alike(values: &[Value]) -> Option<&Value> {
     let first = values.first()?;
-    if values
-        .iter()
-        .any(|v| std::mem::discriminant(v) != std::mem::discriminant(first))
-    {
-        return None;
-    }
+    let same = |value| std::mem::discriminant(value) == std::mem::discriminant(first);
+    values.iter().all(same).then_some(first)
+}
+
+pub(crate) fn render(values: &[Value]) -> Option<String> {
+    alike(values)?;
     let items: Vec<String> = values
         .iter()
         .map(|value| match value {
@@ -186,7 +186,7 @@ pub(crate) fn base(python_type: &str) -> Option<&'static str> {
     if !python_type.starts_with(PREFIX) {
         return None;
     }
-    Some(if python_type[PREFIX.len()..].starts_with('\'') {
+    Some(if python_type[PREFIX.len()..].starts_with(['\'', '"']) {
         "str"
     } else {
         "int"
