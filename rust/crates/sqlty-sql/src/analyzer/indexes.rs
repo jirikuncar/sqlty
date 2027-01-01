@@ -7,7 +7,7 @@ use sqlparser::ast::{
     Spanned, Value,
 };
 
-use super::ast::conjuncts;
+use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::sources::{join_constraint, reference_of, Scope};
@@ -389,11 +389,13 @@ fn leading_wildcard(pattern: &Expr) -> Option<char> {
 }
 
 fn is_or(expr: &Expr) -> bool {
-    match expr {
-        Expr::Nested(inner) => is_or(inner),
-        Expr::BinaryOp { op, .. } => *op == BinaryOperator::Or,
-        _ => false,
-    }
+    matches!(
+        strip(expr),
+        Expr::BinaryOp {
+            op: BinaryOperator::Or,
+            ..
+        }
+    )
 }
 
 fn branches(expr: &Expr) -> Vec<&Expr> {
