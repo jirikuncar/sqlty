@@ -371,6 +371,12 @@ impl<'a> Analyzer<'a> {
         match cond {
             Expr::IsNull(inner) if !truth => self.proven(inner, scope),
             Expr::IsNotNull(inner) if truth => self.proven(inner, scope),
+            Expr::Between {
+                expr,
+                negated,
+                low,
+                high,
+            } if truth != *negated => self.proven_all(&[expr, low, high], scope),
             Expr::IsNull(inner) | Expr::IsNotNull(inner)
                 if matches!(**inner, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) =>
             {
@@ -669,17 +675,7 @@ impl<'a> Analyzer<'a> {
                 ..
             }
             | Expr::AnyOp { .. } => return learned,
-            Expr::Between {
-                expr: inner,
-                low,
-                high,
-                ..
-            } => {
-                return self
-                    .proven(inner, scope)
-                    .union(self.proven(low, scope))
-                    .union(self.proven(high, scope))
-            }
+            Expr::Between { expr: inner, .. } => return self.proven(inner, scope),
             Expr::Like {
                 expr: inner,
                 pattern,
@@ -720,6 +716,12 @@ impl<'a> Analyzer<'a> {
         learned
     }
 
+    fn proven_all(&self, parts: &[&Expr], scope: &Scope) -> Learned {
+        { parts.iter() }.fold(Learned::default(), |learned, part| {
+            learned.union(self.proven(part, scope))
+        })
+    }
+
     fn proven_rows(&self, sides: [&Expr; 2], scope: &Scope) -> Learned {
         match sides.into_iter().all(is_row) {
             true => (self.proven_row(sides[0], scope)).union(self.proven_row(sides[1], scope)),
@@ -733,9 +735,7 @@ impl<'a> Analyzer<'a> {
             SqlDialect::Postgres(_) | SqlDialect::MySql(_) | SqlDialect::Sqlite
         );
         let items = row_items(expr).filter(|_| by_field).unwrap_or_default();
-        (items.into_iter()).fold(Learned::default(), |learned, item| {
-            learned.union(self.proven(item, scope))
-        })
+        self.proven_all(&items, scope)
     }
 
     fn proven_chain(&self, expr: &Expr, scope: &Scope) -> Learned {
