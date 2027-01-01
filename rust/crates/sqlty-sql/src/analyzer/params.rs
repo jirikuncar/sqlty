@@ -28,7 +28,7 @@ use super::inference::{
 };
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
-use super::operators::rule_operand;
+use super::operators::{rule_operand, takes_other_type};
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
@@ -434,19 +434,6 @@ fn target_column(name: &ObjectName, dialect: SqlDialect) -> String {
 
 fn is_typed(typed: &Typed) -> bool {
     typed.python.is_some()
-}
-
-fn takes_other_type(op: &BinaryOperator) -> bool {
-    use BinaryOperator::*;
-    matches!(
-        op,
-        StringConcat
-            | BitwiseAnd
-            | BitwiseOr
-            | PGBitwiseXor
-            | PGBitwiseShiftLeft
-            | PGBitwiseShiftRight
-    )
 }
 
 fn is_comparison(op: &BinaryOperator) -> bool {

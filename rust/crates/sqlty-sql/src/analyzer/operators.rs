@@ -207,6 +207,19 @@ impl Analyzer<'_> {
     }
 }
 
+pub(super) fn takes_other_type(op: &BinaryOperator) -> bool {
+    use BinaryOperator::*;
+    matches!(
+        op,
+        StringConcat
+            | BitwiseAnd
+            | BitwiseOr
+            | PGBitwiseXor
+            | PGBitwiseShiftLeft
+            | PGBitwiseShiftRight
+    )
+}
+
 fn preferred_operand(op: &BinaryOperator, other: &Typed) -> Option<&'static str> {
     use BinaryOperator::*;
     match (op, other.sql()) {
