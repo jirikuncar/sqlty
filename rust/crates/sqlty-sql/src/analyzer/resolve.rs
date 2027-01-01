@@ -646,8 +646,7 @@ impl<'a> Analyzer<'a> {
                     list(&references)
                 ),
                 Some(&ident.value),
-                having
-                    .iter()
+                (having.iter().take(NAMED_TABLES))
                     .map(|source| Related::new(source.span, here.clone()))
                     .collect(),
             );
@@ -1030,15 +1029,21 @@ impl<'a> Analyzer<'a> {
     }
 }
 
+const NAMED_TABLES: usize = 5;
+
 fn list(names: &[&str]) -> String {
-    let names: Vec<String> = names
-        .iter()
+    let named: Vec<String> = (names.iter())
+        .take(NAMED_TABLES)
         .map(|name| match *name {
             "" => "the subquery".to_string(),
             name => format!("`{name}`"),
         })
         .collect();
-    names.join(", ")
+    let named = named.join(", ");
+    match names.len().saturating_sub(NAMED_TABLES) {
+        0 => named,
+        more => format!("{named} and {more} more"),
+    }
 }
 
 fn untyped_column_message(column: &str, sql_type: &str) -> String {
