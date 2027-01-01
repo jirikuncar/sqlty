@@ -198,7 +198,7 @@ pub(super) struct RawFunction {
 
 #[derive(Clone, Default)]
 pub(super) struct RawOverloads {
-    in_order: BTreeMap<usize, RawFunction>,
+    in_order: BTreeMap<usize, Box<RawFunction>>,
     by_signature: FxHashMap<Box<str>, usize>,
 }
 
@@ -209,7 +209,7 @@ impl RawOverloads {
         if let Some(replaced) = self.by_signature.insert(signature, at) {
             self.in_order.remove(&replaced);
         }
-        self.in_order.insert(at, function);
+        self.in_order.insert(at, Box::new(function));
     }
 
     pub(super) fn remove(&mut self, signature: &str) {
@@ -223,7 +223,7 @@ impl RawOverloads {
     }
 
     pub(super) fn iter(&self) -> impl Iterator<Item = &RawFunction> {
-        self.in_order.values()
+        self.in_order.values().map(|function| &**function)
     }
 }
 
