@@ -44,7 +44,7 @@ GRAMMARS = {
 }
 SKIPPED = re.compile(
     r"^(rust/crates/sqlty-cli/tests/cli/|tests/typechecks/|tests/fixtures/|go/analyzer/(testdata|_badconfig)/"
-    r"|rust/crates/sqlty-python/src/types/stdlib_table\.rs$|rust/crates/sqlty-sql/src/analyzer/pg_record_functions\.rs$"
+    r"|rust/crates/sqlty-python/src/types/stdlib_table\.rs$"
     r"|tests/type_oracle/_stdlib\.py$|examples/)"
 )
 

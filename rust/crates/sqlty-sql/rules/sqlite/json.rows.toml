@@ -1,0 +1,7 @@
+# The table-valued functions of SQLite.
+
+reference = "SQLite documentation, JSON Functions And Operators, 4.10 The json_each(), jsonb_each(), json_tree(), and jsonb_tree() Table-Valued Functions"
+dialects = ["sqlite"]
+signatures = ["""
+    JSON_EACH | JSON_TREE | JSONB_EACH | JSONB_TREE(_...) -> SETOF ROW(key @unknown, value @unknown,
+    type TEXT, atom @unknown, id BIGINT, parent BIGINT?, fullkey TEXT, path TEXT)"""]

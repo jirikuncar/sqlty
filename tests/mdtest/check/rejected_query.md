@@ -141,6 +141,11 @@ h = SQL("--sql\nSELECT id FROM users WHERE name LIKE 'a%' AND 'a' ILIKE name AND
 i = SQL("--sql\nSELECT id FROM users WHERE name = ANY('{a,b}') AND id = ANY(ARRAY[1, 2]) AND n = ANY(ARRAY[1.5])")
 j = SQL("--sql\nSELECT id FROM users LIMIT '5' OFFSET 1.5")
 k = SQL("--sql\nSELECT id FROM users WHERE name LIKE ANY(ARRAY['a', 'b'])")
+l = SQL("--sql\nSELECT id FROM users WHERE name::bytea LIKE 'a%' AND 'a' NOT LIKE name::bytea AND name::bytea LIKE name::bytea")
+# error: [rejected-query] "PostgreSQL has no operator VARBINARY LIKE TEXT"
+m = SQL("--sql\nSELECT id FROM users WHERE name::bytea LIKE name")
+# error: [rejected-query] "PostgreSQL has no operator VARBINARY ILIKE TEXT"
+n = SQL("--sql\nSELECT id FROM users WHERE name::bytea ILIKE 'a%'")
 # error:
 ```
 
@@ -212,6 +217,30 @@ c = SQL("--sql\nSELECT id FROM users WHERE active = 'yes' AND u = '{a0eebc999c0b
 d = SQL("--sql\nSELECT id FROM users WHERE id = %s AND born = %s OR %s > born OR NULL > id")
 e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') AND n BETWEEN 1 AND '2.5'")
 # error:
+```
+
+
+## Binary strings, amounts and arrays meet only their own kind
+
+`schema.sql`:
+
+```sql
+CREATE TABLE paid (id INT NOT NULL, tx TEXT NOT NULL, raw BYTEA NOT NULL, price MONEY NOT NULL, tags TEXT[] NOT NULL);
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL has no operator VARBINARY = TEXT"
+a = SQL("--sql\nSELECT id FROM paid WHERE raw = tx")
+# error: [rejected-query] "PostgreSQL has no operator MONEY > INT"
+b = SQL("--sql\nSELECT id FROM paid WHERE price > id")
+# error: [rejected-query] "PostgreSQL has no operator MONEY + INT"
+c = SQL("--sql\nSELECT price + id AS total FROM paid")
+# error: [rejected-query] "PostgreSQL cannot match argument types ARRAY and TEXT"
+d = SQL("--sql\nSELECT coalesce(tags, tx) AS tag FROM paid")
+
+ok = SQL("--sql\nSELECT price * id AS a, price + price AS b, coalesce(raw, 'x') AS c, raw = 'x' AS d FROM paid WHERE price > '1'")
 ```
 
 ## Columns set twice and `DISTINCT ON` against `ORDER BY`

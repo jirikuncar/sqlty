@@ -12,11 +12,8 @@ use super::ast::{conjuncts, equalities, has_placeholder, reads_a_column, strip};
 use super::context::Analyzer;
 use super::dml::dml_scope;
 use super::fanout::{columns_in, inner_ons, join_conditions, pins};
-use super::functions::is_aggregate_call;
-use super::grouping::has_aggregate;
 use super::misplaced_calls::{any_call, columns_read};
 use super::names::table_key;
-use super::nullability::aggregates;
 use super::query::order_keys;
 use super::sources::{relation_name, relations, table_source, Scope, Source, Table};
 use super::{Inferred, SqlDialect};
@@ -163,10 +160,18 @@ impl<'a> Analyzer<'a> {
             && !returns_sets
     }
 
+    fn aggregates_all(&self, select: &Select) -> bool {
+        select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
+        && select.projection.iter().any(|item| {
+            matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
+                if self.has_aggregate(expr))
+        })
+    }
+
     fn aggregates_own_rows(&self, select: &Select) -> bool {
-        aggregates(select, self.dialect)
+        self.aggregates_rows(select)
             && any_call(&select.projection, |call, _| {
-                is_aggregate_call(call) && !self.reads_only_outer(call, select)
+                self.is_aggregate(call) && !self.reads_only_outer(call, select)
             })
     }
 
@@ -449,7 +454,7 @@ impl<'a> Analyzer<'a> {
                     .as_ref()
                     .is_some_and(|top| top.to_string().trim() == "TOP 1")
                     || self.set_returning_items(&select.projection) == 0
-                        && (select.from.is_empty() || aggregates_all(select))
+                        && (select.from.is_empty() || self.aggregates_all(select))
             }
             SetExpr::Values(values) => values.rows.len() == 1,
             _ => false,
@@ -548,10 +553,10 @@ impl<'a> Analyzer<'a> {
         {
             return Ok(Rows::Unknown);
         }
-        let aggregating = select.having.as_ref().is_some_and(has_aggregate)
+        let aggregating = select.having.as_ref().is_some_and(|having| self.has_aggregate(having))
             || select.projection.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                    if has_aggregate(expr))
+                    if self.has_aggregate(expr))
             });
         if group_by.is_empty() && aggregating {
             return Ok(match select.having {
@@ -800,14 +805,6 @@ fn groups_everything(group_by: &GroupByExpr) -> bool {
     matches!(group_by, GroupByExpr::Expressions(keys, modifiers)
         if modifiers.is_empty()
             && keys.iter().all(|key| matches!(key, Expr::Tuple(items) if items.is_empty())))
-}
-
-fn aggregates_all(select: &Select) -> bool {
-    select.group_by == GroupByExpr::Expressions(Vec::new(), Vec::new())
-        && select.projection.iter().any(|item| {
-            matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                if has_aggregate(expr))
-        })
 }
 
 fn compares_value(select: &Select) -> bool {

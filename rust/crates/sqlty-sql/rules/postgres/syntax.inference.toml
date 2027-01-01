@@ -1,0 +1,34 @@
+# PostgreSQL's own syntax.
+
+[[rule]]
+id = "postgres.syntax.pattern-bytea"
+signatures = [
+    "Like(@binary, _: BYTEA) -> BOOLEAN",
+    "Like(_: BYTEA, @binary) -> BOOLEAN",
+]
+dialects = ["postgres"]
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators; 9.7.1 LIKE"
+versions.postgres = ">=0"
+docs.postgres = "functions-matching.html#FUNCTIONS-LIKE"
+reasoning = "`bytea` is matched against a `bytea` pattern."
+
+[[rule]]
+id = "postgres.syntax.row"
+signatures = ["Tuple(_...) -> RECORD"]
+dialects = ["postgres"]
+nullability = "non-null"
+reference.postgres = "PostgreSQL 17 documentation, 4.2.13 Row Constructors"
+versions.postgres = ">=0"
+docs.postgres = "sql-expressions.html#SQL-SYNTAX-ROW-CONSTRUCTORS"
+reasoning = "A row constructor gives a `record`."
+
+[[rule]]
+id = "postgres.syntax.extract"
+signatures = ["Extract(_...) -> DECIMAL"]
+dialects = ["postgres"]
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.9.1 EXTRACT, date_part"
+versions.postgres = ">=0"
+docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-EXTRACT"
+reasoning = "`extract` gives `numeric`."

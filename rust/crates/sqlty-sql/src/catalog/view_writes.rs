@@ -108,6 +108,6 @@ fn is_column(expr: &Expr) -> bool {
 
 fn computes_rows(item: &SelectItem) -> bool {
     any_call(item, |call, func| {
-        func.over.is_some() || is_aggregate_call(call)
+        func.over.is_some() || is_aggregate_call(call, SqlDialect::POSTGRES)
     })
 }

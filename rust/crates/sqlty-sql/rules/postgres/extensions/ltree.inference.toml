@@ -2,13 +2,8 @@
 
 [[rule]]
 id = "postgres.ltree.ancestor"
-operators = ["AtArrow", "ArrowAt"]
+signatures = ["AtArrow | ArrowAt(LTREE: LTREE, LTREE: LTREE) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["LTREE"]
-right = ["LTREE"]
-type = "BOOLEAN"
-left-parameter = "LTREE"
-right-parameter = "LTREE"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree @> ltree → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
@@ -16,11 +11,8 @@ reasoning = "A path is an ancestor or descendant of another path."
 
 [[rule]]
 id = "postgres.ltree.match"
-operator = "PGRegexMatch"
+signatures = ["PGRegexMatch(LTREE, _: LQUERY) -> BOOLEAN"]
 dialects = ["postgres"]
-left = ["LTREE"]
-type = "BOOLEAN"
-right-parameter = "LQUERY"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree ~ lquery → boolean)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
@@ -28,12 +20,8 @@ reasoning = "A path matches an `lquery` or not."
 
 [[rule]]
 id = "postgres.ltree.concat"
-operator = "StringConcat"
+signatures = ["StringConcat(LTREE, LTREE | @text: LTREE) -> LTREE"]
 dialects = ["postgres"]
-left = ["LTREE"]
-right = ["LTREE", "@text"]
-type = "LTREE"
-right-parameter = "LTREE"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree || ltree → ltree, ltree || text → ltree)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
@@ -41,59 +29,51 @@ reasoning = "Concatenating a path with a path or text gives a path."
 
 [[rule]]
 id = "postgres.ltree.concat-text"
-operator = "StringConcat"
+signatures = ["StringConcat(@text: LTREE, LTREE) -> LTREE"]
 dialects = ["postgres"]
-left = ["@text"]
-right = ["LTREE"]
-type = "LTREE"
-left-parameter = "LTREE"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (text || ltree → ltree)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "Text before a path gives a path."
 
-[[function]]
+[[rule]]
 id = "postgres.ltree.path"
-functions = ["SUBLTREE", "SUBPATH", "TEXT2LTREE"]
+signatures = ["SUBLTREE | SUBPATH | TEXT2LTREE(_...) -> LTREE"]
 dialects = ["postgres"]
 extension = "ltree"
-type = "LTREE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (subpath ( ltree, integer ) → ltree)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A part of a path, or text read as one, is a path, NULL only for a NULL argument."
 
-[[function]]
+[[rule]]
 id = "postgres.ltree.ancestor-of-all"
-function = "LCA"
+signatures = ["LCA(_...) -> LTREE"]
 dialects = ["postgres"]
 extension = "ltree"
-type = "LTREE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (lca ( ltree [, ltree [, ... ]] ) → ltree)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "An empty path among the arguments, or an empty array, has a NULL `lca`."
 
-[[function]]
+[[rule]]
 id = "postgres.ltree.position"
-functions = ["NLEVEL", "INDEX"]
+signatures = ["NLEVEL | INDEX(_...) -> INT"]
 dialects = ["postgres"]
 extension = "ltree"
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (nlevel ( ltree ) → integer, index ( a ltree, b ltree ) → integer)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
 reasoning = "A count of labels or a position is an `integer`, -1 when not found."
 
-[[function]]
+[[rule]]
 id = "postgres.ltree.text"
-function = "LTREE2TEXT"
+signatures = ["LTREE2TEXT(_...) -> TEXT"]
 dialects = ["postgres"]
 extension = "ltree"
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Functions (ltree2text ( ltree ) → text)"
 versions.postgres = ">=0"
@@ -102,10 +82,9 @@ reasoning = "A path written as text."
 
 [[rule]]
 id = "postgres.ltree.unindexed"
-operators = ["Custom:^<@", "Custom:^@>", "Custom:^~", "Custom:^?"]
+signatures = ["Custom:^<@ | Custom:^@> | Custom:^~ | Custom:^?(_, _) -> BOOLEAN"]
 dialects = ["postgres"]
 extension = "ltree"
-type = "BOOLEAN"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (operators <@, @>, @ and ~ have analogues ^<@, ^@>, ^@, ^~, which are the same except they do not use indexes)"
 versions.postgres = ">=0"
 docs.postgres = "ltree.html#LTREE-OPS-FUNCS"
@@ -113,10 +92,9 @@ reasoning = "Each `^` operator is the operator after it without an index, which 
 
 [[rule]]
 id = "postgres.ltree.first-match"
-operators = ["Custom:?<@", "Custom:?@>", "Custom:?~", "Custom:?@"]
+signatures = ["Custom:?<@ | Custom:?@> | Custom:?~ | Custom:?@(_, _) -> LTREE"]
 dialects = ["postgres"]
 extension = "ltree"
-type = "LTREE"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, F.22.2 Operators and Functions, ltree Operators (ltree[] ?@> ltree → ltree: returns first array entry that is an ancestor of ltree, or NULL if none)"
 versions.postgres = ">=0"

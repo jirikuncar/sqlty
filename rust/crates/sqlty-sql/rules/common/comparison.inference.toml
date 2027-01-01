@@ -2,8 +2,7 @@
 
 [[rule]]
 id = "common.comparison"
-operators = ["Eq", "NotEq", "Lt", "LtEq", "Gt", "GtEq", "Spaceship"]
-type = "BOOLEAN"
+signatures = ["Eq | NotEq | Lt | LtEq | Gt | GtEq | Spaceship(_, _) -> BOOLEAN"]
 reference.postgres = "PostgreSQL 17 documentation, 9.2, Table 9.1 Comparison Operators"
 versions.postgres = ">=0"
 docs.postgres = "functions-comparison.html#FUNCTIONS-COMPARISON-OP-TABLE"
@@ -17,8 +16,7 @@ reasoning = "A comparison is boolean, and NULL when either operand is."
 
 [[rule]]
 id = "common.logical.and-or"
-operators = ["And", "Or"]
-type = "BOOLEAN"
+signatures = ["And | Or(_, _) -> BOOLEAN"]
 nullability = "short-circuit"
 reference.postgres = "PostgreSQL 17 documentation, 9.1 Logical Operators"
 versions.postgres = ">=0"
@@ -30,8 +28,7 @@ reasoning = "AND and OR are three-valued: their right side is read where the lef
 
 [[rule]]
 id = "common.logical.xor"
-operator = "Xor"
-type = "BOOLEAN"
+signatures = ["Xor(_, _) -> BOOLEAN"]
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.3 Logical Operators (XOR)"
 versions.mysql = ">=0"
 docs.mysql = "logical-operators.html#operator_xor"
@@ -39,21 +36,10 @@ reasoning = "XOR is boolean, and NULL when either operand is."
 
 [[rule]]
 id = "common.pattern"
-operators = [
-    "Match",
-    "Regexp",
-    "Glob",
-    "PGRegexMatch",
-    "PGRegexIMatch",
-    "PGRegexNotMatch",
-    "PGRegexNotIMatch",
-    "PGLikeMatch",
-    "PGILikeMatch",
-    "PGNotLikeMatch",
-    "PGNotILikeMatch",
-    "PGStartsWith",
-]
-type = "BOOLEAN"
+signatures = ["""
+    Match | Regexp | Glob | PGRegexMatch | PGRegexIMatch | PGRegexNotMatch | PGRegexNotIMatch |
+    PGLikeMatch | PGILikeMatch | PGNotLikeMatch | PGNotILikeMatch | PGStartsWith(_, _) ->
+    BOOLEAN"""]
 reference.postgres = "PostgreSQL 17 documentation, 9.7.1 LIKE and Table 9.16 Regular Expression Match Operators, Table 9.10 Other String Functions and Operators (text ^@ text)"
 versions.postgres = ">=0"
 docs.postgres = "functions-matching.html#FUNCTIONS-POSIX-TABLE"
@@ -67,18 +53,9 @@ reasoning = "A pattern match tells whether the text matches: boolean, NULL when 
 
 [[rule]]
 id = "common.containment"
-operators = [
-    "AtArrow",
-    "ArrowAt",
-    "PGOverlap",
-    "AtAt",
-    "AtQuestion",
-    "Question",
-    "QuestionAnd",
-    "QuestionPipe",
-    "Overlaps",
-]
-type = "BOOLEAN"
+signatures = ["""
+    AtArrow | ArrowAt | PGOverlap | AtAt | AtQuestion | Question | QuestionAnd | QuestionPipe |
+    Overlaps(_, _) -> BOOLEAN"""]
 reference.postgres = "PostgreSQL 17 documentation, Table 9.54 Array Operators, Table 9.56 Range Operators, Table 9.46 Additional jsonb Operators, Table 9.42 Text Search Operators, 9.9 Date/Time Functions and Operators (OVERLAPS)"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-OPERATORS-TABLE"

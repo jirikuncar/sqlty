@@ -2,14 +2,9 @@
 
 [[rule]]
 id = "postgres.intarray.intersect"
-operator = "BitwiseAnd"
+signatures = ["BitwiseAnd(ARRAY<INT>: ARRAY<INT>, ARRAY<INT>: ARRAY<INT>) -> ARRAY<INT>"]
 dialects = ["postgres"]
 extension = "intarray"
-left = ["ARRAY<INT>"]
-right = ["ARRAY<INT>"]
-type = "ARRAY<INT>"
-left-parameter = "ARRAY<INT>"
-right-parameter = "ARRAY<INT>"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Operators (integer[] & integer[] → integer[])"
 versions.postgres = ">=0"
 docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
@@ -17,14 +12,11 @@ reasoning = "The intersection of two `integer[]` is an `integer[]`."
 
 [[rule]]
 id = "postgres.intarray.combine"
-operators = ["BitwiseOr", "Plus", "Minus"]
+signatures = ["""
+    BitwiseOr | Plus | Minus(ARRAY<INT>: ARRAY<INT>, ARRAY<INT> | INT | SMALLINT: ARRAY<INT>) ->
+    ARRAY<INT>"""]
 dialects = ["postgres"]
 extension = "intarray"
-left = ["ARRAY<INT>"]
-right = ["ARRAY<INT>", "INT", "SMALLINT"]
-type = "ARRAY<INT>"
-left-parameter = "ARRAY<INT>"
-right-parameter = "ARRAY<INT>"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Operators (integer[] | integer → integer[], integer[] + integer[] → integer[])"
 versions.postgres = ">=0"
 docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
@@ -32,36 +24,30 @@ reasoning = "Union, adding and removing elements or arrays give an `integer[]`."
 
 [[rule]]
 id = "postgres.intarray.index"
-operator = "PGBitwiseXor"
+signatures = ["PGBitwiseXor(ARRAY<INT>, INT | SMALLINT: INT) -> INT"]
 dialects = ["postgres"]
 extension = "intarray"
-left = ["ARRAY<INT>"]
-right = ["INT", "SMALLINT"]
-type = "INT"
-right-parameter = "INT"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Operators (integer[] # integer → integer)"
 versions.postgres = ">=0"
 docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "The index of the first matching element, 0 if none."
 
-[[function]]
+[[rule]]
 id = "postgres.intarray.count"
-functions = ["ICOUNT", "IDX"]
+signatures = ["ICOUNT | IDX(_...) -> INT"]
 dialects = ["postgres"]
 extension = "intarray"
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Functions (icount ( integer[] ) → integer, idx ( integer[], item integer ) → integer)"
 versions.postgres = ">=0"
 docs.postgres = "intarray.html#INTARRAY-FUNCS-OPS"
 reasoning = "A count or an index is an `integer`, NULL only for a NULL argument."
 
-[[function]]
+[[rule]]
 id = "postgres.intarray.array"
-functions = ["SORT", "SORT_ASC", "SORT_DESC", "UNIQ", "SUBARRAY", "INTSET"]
+signatures = ["SORT | SORT_ASC | SORT_DESC | UNIQ | SUBARRAY | INTSET(_...) -> ARRAY<INT>"]
 dialects = ["postgres"]
 extension = "intarray"
-type = "ARRAY<INT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.19.1 intarray Functions and Operators, intarray Functions (sort ( integer[] ) → integer[], intset ( integer ) → integer[])"
 versions.postgres = ">=0"

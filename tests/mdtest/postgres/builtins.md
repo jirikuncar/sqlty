@@ -77,6 +77,9 @@ SELECT bit_and(i) AS a, bit_or(b) AS o, corr(d, d) AS c, covar_pop(i, i) AS cp, 
 -- columns: rs: float | None (DOUBLE)
 -- columns: rc: int (BIGINT)
 
+SELECT mode() AS m FROM t
+-- columns: m: None (None)
+
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS p, percentile_cont(0.5) WITHIN GROUP (ORDER BY iv) AS pi, percentile_disc(0.5) WITHIN GROUP (ORDER BY tx) AS pd, mode() WITHIN GROUP (ORDER BY dt) AS mo, percentile_cont(ARRAY[0.5, 0.9]) WITHIN GROUP (ORDER BY n) AS ps FROM t
 -- columns: p: float | None (DOUBLE)
 -- columns: pi: datetime.timedelta | None (INTERVAL)

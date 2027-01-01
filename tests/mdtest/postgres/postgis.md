@@ -189,7 +189,7 @@ SELECT kind, ST_Union(geom) AS merged, ST_Collect(geom) AS collected, ST_Extent(
 -- columns: extent3: str | None (BOX3D)
 -- rules: kind: - / -
 -- rules: merged: postgres.postgis.geometry-nullable / postgres.postgis.geometry-nullable
--- rules: collected: postgres.postgis.geometry-nullable / postgres.postgis.geometry-nullable
+-- rules: collected: postgres.postgis.collect / postgres.postgis.collect
 -- rules: extent: postgres.postgis.box2d / postgres.postgis.box2d
 -- rules: extent3: postgres.postgis.box3d / postgres.postgis.box3d
 
@@ -197,6 +197,14 @@ SELECT kind, ST_MakeLine(geom, geom) AS line, ST_Union(ARRAY[geom, geom]) AS mer
 -- columns: kind: str (TEXT)
 -- columns: line: str | None (GEOMETRY)
 -- columns: merged: str | None (GEOMETRY)
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[str, str | None]]("--sql\nSELECT kind, ST_Collect(geom) AS collected FROM places GROUP BY kind")
+# error: [ungrouped-column] "column `places.id` must appear in GROUP BY or be used in an aggregate function"
+b = SQL[tuple[int, str | None]]("--sql\nSELECT id, ST_Collect(geom) AS collected FROM places")
 ```
 
 ## With `register_shapely`

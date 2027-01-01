@@ -2,31 +2,28 @@
 
 [[rule]]
 id = "mysql.comparison.null-safe-equal"
-operator = "Spaceship"
+signatures = ["Spaceship(_, _) -> BOOLEAN"]
 dialects = ["mysql"]
-type = "BOOLEAN"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.2 Comparison Functions and Operators (<=>)"
 versions.mysql = ">=0"
 docs.mysql = "comparison-operators.html#operator_equal-to"
 reasoning = "`<=>` is NULL-safe equality: it gives 1 or 0, never NULL."
 
-[[function]]
+[[rule]]
 id = "mysql.comparison.common"
-functions = ["GREATEST", "LEAST"]
+signatures = ["GREATEST | LEAST(_: @common...) -> @first-known"]
 dialects = ["mysql"]
-type = "@first-known"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.2 Comparison Functions and Operators"
 versions.mysql = ">=0"
 docs.mysql = "comparison-operators.html"
 reasoning = "The arguments resolve to one common type, the first known argument's."
 
-[[function]]
+[[rule]]
 id = "mysql.comparison.bigint"
-function = "ISNULL"
+signatures = ["ISNULL(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.2 Comparison Functions and Operators"
 versions.mysql = ">=0"

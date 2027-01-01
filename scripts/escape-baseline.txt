@@ -52,7 +52,6 @@ rust/crates/sqlty-sql/src/analyzer/api.rs 1
 rust/crates/sqlty-sql/src/analyzer/complete.rs 1
 rust/crates/sqlty-sql/src/analyzer/context.rs 1
 rust/crates/sqlty-sql/src/analyzer/dialect.rs 1
-rust/crates/sqlty-sql/src/analyzer/expr.rs 1
 rust/crates/sqlty-sql/src/analyzer/inference.rs 1
 rust/crates/sqlty-sql/src/analyzer/mod.rs 1
 rust/crates/sqlty-sql/src/analyzer/params.rs 1

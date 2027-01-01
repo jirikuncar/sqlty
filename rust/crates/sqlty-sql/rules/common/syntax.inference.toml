@@ -1,0 +1,87 @@
+# SQL's own syntax, in every dialect.
+
+[[rule]]
+id = "common.syntax.pattern"
+signatures = [
+    "Like | ILike | SimilarTo(_: TEXT, _: TEXT) -> BOOLEAN",
+    "RLike(_: TEXT, _: TEXT) -> BOOLEAN",
+]
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.7 Pattern Matching"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.8.1 String Comparison Functions and Operators; 14.8.2 Regular Expressions"
+versions.postgres = ">=0"
+versions.mysql = ">=0"
+docs.postgres = "functions-matching.html"
+docs.mysql = "string-comparison-functions.html"
+reasoning = "A match of a string against a pattern is true or false, and NULL when either is."
+
+[[rule]]
+id = "common.syntax.membership"
+signatures = ["Between | In | AnyOp | AllOp(_...) -> BOOLEAN"]
+nullability = "code"
+reference.postgres = "PostgreSQL 17 documentation, 9.2 Comparison Functions and Operators; 9.24 Subquery Expressions; 9.25 Row and Array Comparisons"
+versions.postgres = ">=0"
+docs.postgres = "functions-subquery.html"
+reasoning = "Each compares a value with others, so it is true or false, and NULL when a comparison it needs is."
+
+[[rule]]
+id = "common.syntax.test"
+signatures = ["Is | Exists(_...) -> BOOLEAN"]
+nullability = "non-null"
+reference.postgres = "PostgreSQL 17 documentation, 9.2 Comparison Functions and Operators, Table 9.2 Comparison Predicates; 9.24.1 EXISTS"
+versions.postgres = ">=0"
+docs.postgres = "functions-comparison.html"
+reasoning = "A test for NULL, a truth value or a row is true or false, never NULL."
+
+[[rule]]
+id = "common.syntax.form"
+signatures = ["IsJson | IsNormalized(_: TEXT) -> BOOLEAN"]
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.48 SQL/JSON Testing Functions; 9.4 String Functions and Operators, Table 9.9"
+versions.postgres = ">=0"
+docs.postgres = "functions-json.html"
+reasoning = "A test of a string's form is NULL for NULL."
+
+[[rule]]
+id = "common.syntax.member-of"
+signatures = ["MemberOf(_, _) -> BOOLEAN"]
+nullability = "strict"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.17.3 Functions That Search JSON Values"
+versions.mysql = ">=0"
+docs.mysql = "json-search-functions.html#operator_member-of"
+reasoning = "`MEMBER OF` is true or false, and NULL when either side is."
+
+[[rule]]
+id = "common.syntax.interval"
+signatures = ["Interval(_...) -> INTERVAL"]
+nullability = "non-null"
+reference.postgres = "PostgreSQL 17 documentation, 8.5.4 Interval Input"
+versions.postgres = ">=0"
+docs.postgres = "datatype-datetime.html#DATATYPE-INTERVAL-INPUT"
+reasoning = "An interval literal is an `interval`."
+
+[[rule]]
+id = "common.syntax.tuple"
+signatures = ["Tuple(_...) -> @unknown"]
+nullability = "non-null"
+reference.duckdb = "DuckDB 2.0 documentation, Struct Data Type"
+versions.duckdb = ">=0"
+docs.duckdb = "struct.html"
+reasoning = "A row of values is never NULL itself, and has no type sqlty names."
+
+[[rule]]
+id = "common.syntax.match-against"
+signatures = ["MatchAgainst(_...) -> DOUBLE"]
+nullability = "code"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.9 Full-Text Search Functions"
+versions.mysql = ">=0"
+docs.mysql = "fulltext-search.html#function_match"
+reasoning = "The relevance of a row is a floating-point number."
+
+[[rule]]
+id = "common.syntax.not"
+signatures = ["Prefix:Not(_) -> BOOLEAN"]
+reference.postgres = "PostgreSQL 17 documentation, 9.1 Logical Operators"
+versions.postgres = ">=0"
+docs.postgres = "functions-logical.html"
+reasoning = "`NOT` of a truth value is one."

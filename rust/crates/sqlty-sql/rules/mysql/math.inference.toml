@@ -1,100 +1,89 @@
 # MySQL mathematical functions.
 
-[[function]]
+[[rule]]
 id = "mysql.math.abs-integer"
-function = "ABS"
+signatures = ["ABS(BIT | BOOLEAN, _...) -> BIGINT"]
 dialects = ["mysql"]
-argument = ["BIT", "BOOLEAN"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions (ABS(X) Returns the absolute value of X); 11.1.5 Bit-Value Literals (In numeric contexts, MySQL treats a bit literal like an integer)"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html#function_abs"
 reasoning = "The absolute value of a `BIT` or `BOOLEAN` value is an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.math.abs-double"
-function = "ABS"
+signatures = ["ABS(@temporal | @text | ENUM | SET, _...) -> DOUBLE"]
 dialects = ["mysql"]
-argument = ["@temporal", "@text", "ENUM", "SET"]
-type = "DOUBLE"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions (ABS(X) Returns the absolute value of X); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary)"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html#function_abs"
 reasoning = "The absolute value of a temporal value or a string is a double."
 
-[[function]]
+[[rule]]
 id = "mysql.math.argument-type"
-function = "MOD"
+signatures = ["MOD(_...) -> @argument-type(0)"]
 dialects = ["mysql"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html#function_mod"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "mysql.math.integral"
-functions = ["CEIL", "CEILING", "FLOOR"]
+signatures = ["CEIL | CEILING | FLOOR(_...) -> @integral"]
 dialects = ["mysql"]
-type = "@integral"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "An exact-value number gives an integer, an approximate one a DOUBLE."
 
-[[function]]
+[[rule]]
 id = "mysql.math.bigint"
-functions = ["CRC32", "SIGN"]
+signatures = ["CRC32 | SIGN(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.math.double"
-functions = ["EXP", "POW", "POWER", "COT"]
+signatures = ["EXP | POW | POWER | COT(_...) -> DOUBLE"]
 dialects = ["mysql"]
-type = "DOUBLE"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "The manual describes each of these as returning a DOUBLE."
 
-[[function]]
+[[rule]]
 id = "mysql.math.double-non-null"
-function = "RAND"
+signatures = ["RAND(_...) -> DOUBLE"]
 dialects = ["mysql"]
-type = "DOUBLE"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html#function_rand"
 reasoning = "The manual describes each of these as returning a DOUBLE. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.math.double-nullable"
-functions = ["SQRT", "LN", "LOG", "LOG2", "LOG10", "ACOS", "ASIN"]
+signatures = ["SQRT | LN | LOG | LOG2 | LOG10 | ACOS | ASIN(_...) -> DOUBLE"]
 dialects = ["mysql"]
-type = "DOUBLE"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "The manual describes each of these as returning a DOUBLE. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.math.text"
-function = "CONV"
+signatures = ["CONV(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"

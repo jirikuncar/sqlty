@@ -1,32 +1,29 @@
 # MariaDB vector functions.
 
-[[function]]
+[[rule]]
 id = "mariadb.vectors.distance"
-functions = ["VEC_DISTANCE", "VEC_DISTANCE_COSINE", "VEC_DISTANCE_EUCLIDEAN"]
+signatures = ["VEC_DISTANCE | VEC_DISTANCE_COSINE | VEC_DISTANCE_EUCLIDEAN(_...) -> DOUBLE"]
 dialects = ["mariadb"]
-type = "DOUBLE"
 nullability = "nullable"
 reference.mariadb = "MariaDB Server 12.3 documentation, Vector functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/vector-functions/vector-functions-vec_distance"
 reasoning = "A distance, NULL for vectors of different lengths."
 
-[[function]]
+[[rule]]
 id = "mariadb.vectors.fromtext"
-function = "VEC_FROMTEXT"
+signatures = ["VEC_FROMTEXT(_...) -> VECTOR"]
 dialects = ["mariadb"]
-type = "VECTOR"
 nullability = "strict"
 reference.mariadb = "MariaDB Server 12.3 documentation, Vector functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/vector-functions/vec_fromtext"
 reasoning = "A VECTOR of the listed numbers."
 
-[[function]]
+[[rule]]
 id = "mariadb.vectors.totext"
-function = "VEC_TOTEXT"
+signatures = ["VEC_TOTEXT(_...) -> TEXT"]
 dialects = ["mariadb"]
-type = "TEXT"
 nullability = "strict"
 reference.mariadb = "MariaDB Server 12.3 documentation, Vector functions"
 versions.mariadb = ">=0"

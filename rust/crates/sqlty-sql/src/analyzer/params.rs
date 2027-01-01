@@ -1,5 +1,5 @@
-use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::{Cell, OnceCell};
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -19,21 +19,21 @@ use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
 use crate::placeholders::Styles;
 
-use super::ast::case_results;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
-use super::functions::{arg_list, positional_args};
-use super::inference::{binary_rules, operand};
+use super::functions::{arg_list, positional_args, rule_argument};
+use super::inference::{
+    function_rules, symbol, FunctionNullability, FunctionRule, Operand, Parameter,
+};
 use super::names::{object_name, table_key};
+use super::nullability::{operator_spine, Level, Operation};
+use super::operators::{rule_operand, takes_other_type};
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
-use super::registry::{lookup, FunctionInfo};
 use super::sql_type::array_element;
-use super::type_algebra::{
-    is_text, is_unknown_literal, numeric_rank, operand_type, strip, unmatched,
-};
+use super::type_algebra::{is_text, is_unknown_literal, operand_type, strip, unmatched};
 use super::typed::Typed;
 use super::SchemaData;
 use crate::column::Nullability;
@@ -824,7 +824,8 @@ impl<'a> Analyzer<'a> {
             analyzer: self,
             scope,
             out,
-            depth: 0,
+            nested: 0,
+            hinted: 0,
         };
         let _ = expr.visit(&mut walker);
     }
@@ -834,7 +835,7 @@ impl<'a> Analyzer<'a> {
         placeholder: &Expr,
         other: &Expr,
         equal: bool,
-        scope: &Scope,
+        operands: Operands<'_>,
         out: &mut Hints,
     ) {
         let Some(index) = self.param_index(placeholder) else {
@@ -843,13 +844,13 @@ impl<'a> Analyzer<'a> {
         if self.param_index(other).is_some() {
             return;
         }
-        let Ok(mut typed) = self.expr(other, scope);
+        let mut typed = operands.typed(self, other);
         if !is_typed(&typed) {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             if typed.values.is_none() && typed.sql().is_some_and(|sql| sql.starts_with("CHAR")) {
-                typed.values = self.checked_values(other, scope);
+                typed.values = self.checked_values(other, operands.scope);
             }
             out.add_column(index, typed);
         } else {
@@ -857,11 +858,11 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    fn hint_shifted(&self, shifted: &Expr, other: &Expr, scope: &Scope, out: &mut Hints) {
-        let Some(index) = self.shifted_placeholder(shifted, scope) else {
+    fn hint_shifted(&self, shifted: &Expr, other: &Expr, operands: Operands<'_>, out: &mut Hints) {
+        let Some(index) = self.shifted_placeholder(shifted, operands.scope) else {
             return;
         };
-        let Ok(typed) = self.expr(other, scope);
+        let typed = operands.typed(self, other);
         out.add_shifted(index, typed, Some("INTERVAL"));
     }
 
@@ -938,72 +939,88 @@ impl<'a> Analyzer<'a> {
         op: &BinaryOperator,
         other: &Expr,
         left: bool,
-        scope: &Scope,
+        operands: Operands<'_>,
         out: &mut Hints,
     ) {
-        use BinaryOperator::*;
         let (Some(index), None) = (self.param_index(placeholder), self.param_index(other)) else {
             return;
         };
-        let Ok(typed) = self.expr(other, scope);
-        let other_type = operand_type(&typed);
-        let other = operand(typed.sql().or(other_type));
-        let ruled = binary_rules(op)
-            .iter()
-            .find_map(|rule| rule.parameter(self.dialect, self.schema.server(), left, other));
-        if let Some(sql_type) = ruled {
-            return out.add(index, self.param_typed(sql_type), Nullability::Unknown);
+        let typed = operands.typed(self, other);
+        let server = (self.dialect, self.schema.server());
+        let parameter = symbol(op).and_then(|symbol| match left {
+            true => symbol.left_parameter(server, rule_operand(&typed)),
+            false => symbol.right_parameter(server, rule_operand(&typed)),
+        });
+        match (parameter, typed.sql()) {
+            (Some(Parameter::Common), Some("INTERVAL")) => out.add_untyped(index, "INTERVAL"),
+            (Some(Parameter::Common), _) => {
+                out.add(index, strip(typed, self.dialect), Nullability::Unknown);
+            }
+            (Some(Parameter::Type(sql)), _) => {
+                out.add(index, self.param_typed(sql), Nullability::Unknown);
+            }
+            (None, _) if takes_other_type(op) => {
+                if let Some((_, read)) = self.beside_untyped(op, &typed, left) {
+                    out.add(index, strip(read, self.dialect), Nullability::Unknown);
+                }
+            }
+            (None, _) => {}
         }
-        let array = typed.sql().is_some_and(|sql| array_element(sql).is_some());
-        let sql_type = match (op, other_type) {
-            (Plus | Minus, Some("INTERVAL")) if left || *op == Plus => {
-                return out.add_untyped(index, "INTERVAL");
-            }
-            (Plus | Minus | Multiply | Divide | Modulo, Some(ty)) if numeric_rank(ty).is_some() => {
-                return out.add(index, strip(typed, self.dialect), Nullability::Unknown);
-            }
-            (Plus, Some("TIMESTAMP" | "TIMESTAMPTZ" | "TIME" | "TIMETZ" | "INTERVAL"))
-            | (Minus, Some("INTERVAL")) => "INTERVAL",
-            (Multiply | Divide, Some("INTERVAL")) if *op == Multiply || !left => "DOUBLE",
-            (StringConcat, _) if is_text(&typed) => "TEXT",
-            (StringConcat, _) if array => {
-                return out.add(index, typed, Nullability::Unknown);
-            }
-            (AtArrow | ArrowAt | PGOverlap, _) if array => {
-                return out.add(index, typed, Nullability::Unknown);
-            }
-            (PGBitwiseShiftLeft | PGBitwiseShiftRight | PGOverlap, Some("INET" | "CIDR")) => "INET",
-            (Custom(name), Some("INET" | "CIDR")) if matches!(name.as_str(), "<<=" | ">>=") => {
-                "INET"
-            }
-            _ => return,
-        };
-        out.add(index, self.param_typed(sql_type), Nullability::Unknown);
     }
 
-    fn expr_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
+    fn chain_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) -> usize {
+        let nodes = || {
+            std::iter::successors(Some(expr), |node| match node {
+                Expr::BinaryOp { left, .. } => Some(&**left),
+                _ => None,
+            })
+        };
+        let hinted = |node: &&Expr| matches!(node, Expr::BinaryOp { right, .. } if self.param_index(right).is_some());
+        let spine = match expr {
+            Expr::BinaryOp { left, op, right } if nodes().filter(hinted).nth(1).is_some() => {
+                operator_spine((expr, left, op, right))
+            }
+            _ => Vec::new(),
+        };
+        let levels: Vec<Level> = spine.iter().map(|_| Level::default()).collect();
+        let mut below = 0;
+        for (at, node) in nodes().enumerate() {
+            let operands = Operands {
+                scope,
+                spine: &spine,
+                levels: &levels,
+                at,
+            };
+            self.expr_params(node, operands, out);
+            below = at;
+        }
+        below
+    }
+
+    fn expr_params(&self, expr: &Expr, operands: Operands<'_>, out: &mut Hints) {
+        let scope = operands.scope;
         match expr {
             Expr::BinaryOp { left, op, right } if is_comparison(op) => {
                 let equal = *op == BinaryOperator::Eq;
                 if let (Expr::Tuple(lefts), Expr::Tuple(rights)) = (&**left, &**right) {
                     for (l, r) in lefts.iter().zip(rights) {
-                        self.hint_pair(l, r, equal, scope, out);
-                        self.hint_pair(r, l, equal, scope, out);
+                        self.hint_pair(l, r, equal, operands, out);
+                        self.hint_pair(r, l, equal, operands, out);
                     }
                 } else if let (Some(array), true) = (any_argument(left), is_array_search(op)) {
                     self.hint_array(array, right, scope, out);
                 } else {
-                    self.hint_pair(left, right, equal, scope, out);
-                    self.hint_pair(right, left, equal, scope, out);
-                    self.hint_shifted(left, right, scope, out);
-                    self.hint_shifted(right, left, scope, out);
+                    self.hint_pair(left, right, equal, operands, out);
+                    self.hint_pair(right, left, equal, operands, out);
+                    self.hint_shifted(left, right, operands, out);
+                    self.hint_shifted(right, left, operands, out);
                 }
             }
             Expr::AnyOp { left, right, .. } | Expr::AllOp { left, right, .. } => {
                 self.hint_array(right, left, scope, out);
                 if let Expr::Array(array) = right.as_ref() {
                     for element in &array.elem {
-                        self.hint_pair(element, left, false, scope, out);
+                        self.hint_pair(element, left, false, operands, out);
                     }
                 }
                 if let Some(index) = self.param_index(left) {
@@ -1033,54 +1050,19 @@ impl<'a> Analyzer<'a> {
             Expr::BinaryOp { left, op, right }
                 if matches!(self.dialect, SqlDialect::Postgres(_)) =>
             {
-                self.hint_operand(left, op, right, true, scope, out);
-                self.hint_operand(right, op, left, false, scope, out);
-            }
-            Expr::AtTimeZone { time_zone, .. } => {
-                if let Some(index) = self.param_index(time_zone) {
-                    out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
-                }
+                self.hint_operand(left, op, right, true, operands, out);
+                self.hint_operand(right, op, left, false, operands, out);
             }
             Expr::Case {
                 operand,
                 conditions,
-                else_result,
                 ..
             } => {
-                let results = case_results(conditions, else_result.as_deref());
-                let mut placeholders = BTreeSet::new();
-                let mut others = Vec::new();
-                for result in results {
-                    match self.param_index(result) {
-                        Some(index) => {
-                            placeholders.insert(index);
-                        }
-                        None => others.push(result),
-                    }
-                }
-                if !placeholders.is_empty() {
-                    let mut seen = FxHashSet::default();
-                    let typed: Vec<Typed> = others
-                        .into_iter()
-                        .map(|other| {
-                            let Ok(typed) = self.expr(other, scope);
-                            typed
-                        })
-                        .filter(|typed| {
-                            is_typed(typed)
-                                && seen.insert((typed.python.clone(), typed.sql.clone()))
-                        })
-                        .collect();
-                    for index in placeholders {
-                        for typed in &typed {
-                            out.add_compared(index, typed.clone());
-                        }
-                    }
-                }
+                self.syntax_params(expr, scope, out);
                 if let Some(operand) = operand {
                     for when in conditions {
-                        self.hint_pair(&when.condition, operand, false, scope, out);
-                        self.hint_pair(operand, &when.condition, false, scope, out);
+                        self.hint_pair(&when.condition, operand, false, operands, out);
+                        self.hint_pair(operand, &when.condition, false, operands, out);
                     }
                 } else {
                     for when in conditions {
@@ -1089,15 +1071,15 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right) => {
-                self.hint_pair(left, right, false, scope, out);
-                self.hint_pair(right, left, false, scope, out);
+                self.hint_pair(left, right, false, operands, out);
+                self.hint_pair(right, left, false, operands, out);
             }
             Expr::Between {
                 expr, low, high, ..
             } => {
                 for bound in [low, high] {
-                    self.hint_pair(bound, expr, false, scope, out);
-                    self.hint_pair(expr, bound, false, scope, out);
+                    self.hint_pair(bound, expr, false, operands, out);
+                    self.hint_pair(expr, bound, false, operands, out);
                 }
             }
             Expr::In {
@@ -1107,8 +1089,8 @@ impl<'a> Analyzer<'a> {
                 ..
             } => {
                 for item in list {
-                    self.hint_pair(item, expr, !negated, scope, out);
-                    self.hint_pair(expr, item, !negated, scope, out);
+                    self.hint_pair(item, expr, !negated, operands, out);
+                    self.hint_pair(expr, item, !negated, operands, out);
                 }
             }
             Expr::In {
@@ -1132,8 +1114,9 @@ impl<'a> Analyzer<'a> {
             }
             | Expr::ILike {
                 expr, pattern, any, ..
-            } => self.hint_like(expr, pattern, *any, out),
-            Expr::SimilarTo { expr, pattern, .. } => self.hint_like(expr, pattern, false, out),
+            } if *any || any_argument(pattern).is_some() => {
+                self.hint_like(expr, pattern, *any, out);
+            }
             Expr::Cast { expr: inner, .. } => {
                 if let (Some(index), Ok(typed)) = (self.param_index(inner), self.expr(expr, scope))
                 {
@@ -1143,22 +1126,14 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Expr::Function(function) => self.function_params(function, scope, out),
-            Expr::Substring {
-                expr: text,
-                substring_from,
-                substring_for,
-                ..
-            } => {
-                if let Some(index) = self.param_index(text) {
-                    out.add(index, self.param_typed("TEXT"), Nullability::Unknown);
-                }
-                for bound in [substring_from, substring_for].into_iter().flatten() {
-                    if let Some(index) = self.param_index(bound) {
-                        out.add(index, self.param_typed("INT"), Nullability::Unknown);
-                    }
-                }
-            }
-            _ => {}
+            _ => self.syntax_params(expr, scope, out),
+        }
+    }
+
+    fn syntax_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
+        if let Some(syntax) = self.syntax(expr) {
+            let args: Vec<Option<&Expr>> = syntax.args.into_iter().map(Some).collect();
+            self.argument_params(syntax.rules, &args, scope, out);
         }
     }
 
@@ -1186,77 +1161,114 @@ impl<'a> Analyzer<'a> {
         {
             return;
         }
-        let function = name;
-        let name = object_name(name).to_uppercase();
-        let info = lookup(&name);
-        match (name.as_str(), info) {
-            ("GENERATE_SERIES", _) => {
-                if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
-                    self.hint_pair(start, stop, false, scope, out);
-                    self.hint_pair(stop, start, false, scope, out);
-                    if let [Some(step)] = step {
-                        let temporal = [start, stop].into_iter().any(|bound| {
-                            self.expr(bound, scope).is_ok_and(|typed| {
-                                matches!(
-                                    operand_type(&typed),
-                                    Some("TIMESTAMP" | "TIMESTAMPTZ" | "DATE")
-                                )
-                            })
-                        });
-                        match self.param_index(step) {
-                            Some(index) if temporal => {
-                                out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
-                            }
-                            _ => self.hint_pair(step, start, false, scope, out),
-                        }
-                    }
-                }
-            }
-            (_, Some(info)) if info.same_type => {
-                for placeholder in args.iter().flatten() {
-                    for other in args.iter().flatten() {
-                        self.hint_pair(placeholder, other, false, scope, out);
-                    }
-                }
-                if matches!(name.as_str(), "COALESCE" | "IFNULL") {
-                    for arg in args.iter().rev().skip(1).flatten() {
-                        if let Some(index) = self.param_index(arg) {
-                            out.add(index, Typed::default(), Nullability::Nullable);
-                        }
-                    }
-                }
-            }
-            (
-                _,
-                Some(FunctionInfo {
-                    signature: Some(types),
-                    ..
-                }),
-            ) => {
-                for (arg, sql_type) in args.iter().zip(*types) {
-                    if let (Some(index), false) = (
-                        arg.and_then(|arg| self.param_index(arg)),
-                        sql_type.is_empty(),
-                    ) {
-                        out.add_argument(index, self.param_typed(sql_type));
-                    }
-                }
-            }
-            _ => {
-                let key = table_key(function, self.dialect);
-                let Some(types) = self.schema.function_args(&key, args.len()) else {
-                    return;
-                };
-                for (arg, typed) in args.iter().zip(types) {
-                    if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
-                        let typed: Typed = typed.clone().into();
-                        if is_typed(&typed) {
-                            out.add_argument(index, typed);
-                        }
-                    }
+        let builtin = self.builtin_name(name);
+        let rules = function_rules(&builtin);
+        let server = self.schema.server();
+        let ruled =
+            |rule: &FunctionRule| rule.gives_parameters() && rule.available(self.dialect, server);
+        if rules.iter().any(ruled) {
+            return self.argument_params(rules, &args, scope, out);
+        }
+        let key = table_key(name, self.dialect);
+        let Some(types) = self.schema.function_args(&key, args.len()) else {
+            return;
+        };
+        for (arg, typed) in args.iter().zip(types) {
+            if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
+                let typed: Typed = typed.clone().into();
+                if is_typed(&typed) {
+                    out.add_argument(index, typed);
                 }
             }
         }
+    }
+
+    fn argument_params(
+        &self,
+        rules: &'static [FunctionRule],
+        args: &[Option<&Expr>],
+        scope: &Scope,
+        out: &mut Hints,
+    ) {
+        let typed = [OnceCell::new(), OnceCell::new()];
+        let operand = |at: usize| {
+            *typed.get(at)?.get_or_init(|| {
+                let arg = (*args.get(at)?)?;
+                rule_argument(Some(arg), &self.expr(arg, scope).ok()?)
+            })
+        };
+        let common = OnceCell::new();
+        for (position, arg) in args.iter().enumerate() {
+            let Some(index) = arg.and_then(|arg| self.param_index(arg)) else {
+                continue;
+            };
+            let Some(rule) = self.parameter_rule(rules, (position, args.len()), &operand) else {
+                continue;
+            };
+            match rule.parameter(position) {
+                Some(Parameter::Type(sql_type)) => {
+                    out.add_argument(index, self.param_typed(sql_type));
+                }
+                _ => {
+                    let others = common.get_or_init(|| self.common_operands(rule, args, scope));
+                    for typed in others {
+                        out.add_compared(index, typed.clone());
+                    }
+                }
+            }
+            if rule.nullability == FunctionNullability::Fallback && position + 1 < args.len() {
+                out.add(index, Typed::default(), Nullability::Nullable);
+            }
+        }
+    }
+
+    fn parameter_rule(
+        &self,
+        rules: &'static [FunctionRule],
+        (position, arguments): (usize, usize),
+        operand: &dyn Fn(usize) -> Option<Operand>,
+    ) -> Option<&'static FunctionRule> {
+        let server = self.schema.server();
+        let giving = || {
+            rules.iter().filter(|rule| {
+                rule.parameter(position).is_some() && rule.available(self.dialect, server)
+            })
+        };
+        let first = giving().next()?;
+        let agreed = giving().all(|rule| rule.parameter(position) == first.parameter(position))
+            && (arguments > 1 || giving().any(|rule| rule.ignores_others(position)));
+        match agreed {
+            true => Some(first),
+            false => giving().find(|rule| rule.admits_others(position, operand)),
+        }
+    }
+
+    fn common_operands(
+        &self,
+        rule: &FunctionRule,
+        args: &[Option<&Expr>],
+        scope: &Scope,
+    ) -> Vec<Typed> {
+        let others = args.iter().enumerate().filter_map(|(at, arg)| {
+            arg.filter(|arg| {
+                rule.parameter(at) == Some(Parameter::Common) && self.param_index(arg).is_none()
+            })
+        });
+        self.distinct_types(others, scope)
+    }
+
+    fn distinct_types<'e>(
+        &self,
+        exprs: impl Iterator<Item = &'e Expr>,
+        scope: &Scope,
+    ) -> Vec<Typed> {
+        let mut seen = FxHashSet::default();
+        exprs
+            .filter_map(|expr| self.expr(expr, scope).ok())
+            .filter(|typed| {
+                is_typed(typed) && seen.insert((typed.python.clone(), typed.sql.clone()))
+            })
+            .collect()
     }
 }
 
@@ -1303,35 +1315,52 @@ fn join_on(operator: &JoinOperator) -> Option<&JoinConstraint> {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Operands<'s> {
+    scope: &'s Scope,
+    spine: &'s [Operation<'s>],
+    levels: &'s [Level],
+    at: usize,
+}
+
+impl<'s> Operands<'s> {
+    fn typed(self, analyzer: &Analyzer<'_>, operand: &Expr) -> Typed {
+        analyzer.operand_typed(self.spine, self.levels, self.at, operand, self.scope)
+    }
+}
+
 struct Walker<'x, 'a> {
     analyzer: &'x Analyzer<'a>,
     scope: &'x Scope,
     out: &'x mut Hints,
-    depth: usize,
+    nested: usize,
+    hinted: usize,
 }
 
 impl Visitor for Walker<'_, '_> {
     type Break = ();
 
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-        if self.depth == 0 {
+        if self.nested == 0 {
             self.analyzer
                 .correlated(self.scope)
                 .params_query(query, self.out);
         }
-        self.depth += 1;
-        ControlFlow::Continue(())
-    }
-
-    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
-        self.depth -= 1;
+        self.nested += 1;
         ControlFlow::Continue(())
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if self.depth == 0 {
-            self.analyzer.expr_params(expr, self.scope, self.out);
+        match self.hinted {
+            _ if self.nested > 0 => {}
+            0 => self.hinted = self.analyzer.chain_params(expr, self.scope, self.out),
+            _ => self.hinted -= 1,
         }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
+        self.nested -= 1;
         ControlFlow::Continue(())
     }
 }

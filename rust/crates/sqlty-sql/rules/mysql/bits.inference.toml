@@ -1,10 +1,9 @@
 # MySQL bit functions.
 
-[[function]]
+[[rule]]
 id = "mysql.bits.bigint"
-function = "BIT_COUNT"
+signatures = ["BIT_COUNT(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.12 Bit Functions and Operators"
 versions.mysql = ">=0"

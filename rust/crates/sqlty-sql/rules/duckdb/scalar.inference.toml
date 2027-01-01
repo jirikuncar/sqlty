@@ -1,0 +1,31 @@
+# DuckDB scalar functions whose overloads its catalog does not type.
+
+[[rule]]
+id = "duckdb.scalar.split-part"
+signatures = ["SPLIT_PART(_: TEXT, _: TEXT, _: INT, _...) -> TEXT"]
+dialects = ["duckdb"]
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Text Functions (split_part(string, separator, index))"
+versions.duckdb = ">=0"
+docs.duckdb = "text.html#split_partstring-separator-index"
+reasoning = "A part of a string, empty when the index is past the last one."
+
+[[rule]]
+id = "duckdb.scalar.extremes"
+signatures = ["GREATEST | LEAST(_: @common...) -> @first-known"]
+dialects = ["duckdb"]
+nullability = "all-arguments"
+reference.duckdb = "DuckDB 2.0 documentation, Utility Functions (greatest(x1, x2, ...), least(x1, x2, ...))"
+versions.duckdb = ">=0"
+docs.duckdb = "utility.html"
+reasoning = "One of the arguments, skipping NULL ones."
+
+[[rule]]
+id = "duckdb.scalar.position"
+signatures = ["POSITION(_: TEXT, _: TEXT, _...) -> BIGINT"]
+dialects = ["duckdb"]
+nullability = "strict"
+reference.duckdb = "DuckDB 2.0 documentation, Text Functions, position(search_string IN string)"
+versions.duckdb = ">=0"
+docs.duckdb = "text.html"
+reasoning = "The place of a string in another is a `BIGINT`."

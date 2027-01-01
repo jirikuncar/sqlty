@@ -3,13 +3,11 @@ use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
-use super::inference::{binary_rules, operand, prefix_rules, BinaryRule, Operand, RuleType};
-use super::operand_types::reads_unknown;
+use super::functions::is_untyped;
+use super::inference::{operand, prefix_symbol, symbol, BinaryRule, Operand, RuleType};
+use super::operand_types::{reads_unknown, untyped_string};
 use super::sources::Scope;
-use super::type_algebra::{
-    common_type, is_arithmetic, mysql_date_add, mysql_numeric_rank, numeric_rank, operand_type,
-    rule_type, sqlite_numeric_rank, strip, NUMERIC_RANKS,
-};
+use super::type_algebra::{is_arithmetic, mysql_date_add, rule_type, ruled, strip};
 use super::typed::Typed;
 use super::Inferred;
 
@@ -40,7 +38,10 @@ impl Analyzer<'_> {
             }
         }
         let (rule, operands) = self.binary_lookup(left, op, right, typed)?;
-        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown);
+        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown)
+            || [left, right]
+                .into_iter()
+                .any(|side| untyped_string(side).is_some());
         if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
             self.check_operands((left, l), op, (right, r), || {
                 !reads_unknown(left) && !reads_unknown(right)
@@ -58,29 +59,7 @@ impl Analyzer<'_> {
             None if reads => self.rule_operands(left, op, right, typed)?,
             None => (Typed::UNKNOWN, Typed::UNKNOWN),
         };
-        let rank = |t: &Typed| match self.dialect {
-            SqlDialect::MySql(_) => mysql_numeric_rank(t),
-            SqlDialect::Sqlite => sqlite_numeric_rank(t),
-            _ => operand_type(t).and_then(numeric_rank),
-        };
-        let promoted = |least: usize| {
-            rank(&l).zip(rank(&r)).map_or(Typed::UNKNOWN, |(a, b)| {
-                from_sql_type(NUMERIC_RANKS[a.max(b).max(least)][0], self.dialect)
-            })
-        };
-        Ok(match rule.result {
-            RuleType::Sql(name) => from_sql_type(name, self.dialect),
-            RuleType::Any => Typed::python_only("typing.Any"),
-            RuleType::Unknown => Typed::UNKNOWN,
-            RuleType::Promote => promoted(0),
-            RuleType::PromoteToDecimal => promoted(3),
-            RuleType::PromoteLeft => rank(&l).map_or(Typed::UNKNOWN, |a| {
-                from_sql_type(NUMERIC_RANKS[a][0], self.dialect)
-            }),
-            RuleType::Left => l,
-            RuleType::Right => r,
-            RuleType::Common => common_type(l, r, self.dialect).unwrap_or(Typed::UNKNOWN),
-        })
+        Ok(ruled(rule.result, l, r, self.dialect))
     }
 
     pub(super) fn prefix_op(
@@ -108,8 +87,7 @@ impl Analyzer<'_> {
         operand: &Expr,
         scope: &Scope,
     ) -> Inferred<Option<(&'static BinaryRule, Typed)>> {
-        let rules = prefix_rules(op);
-        if rules.is_empty() {
+        if prefix_symbol(op).is_none() {
             return Ok(None);
         }
         let typed = self.expr(operand, scope)?;
@@ -121,14 +99,8 @@ impl Analyzer<'_> {
         op: &UnaryOperator,
         typed: &Typed,
     ) -> Option<&'static BinaryRule> {
-        prefix_rules(op).iter().find(|rule| {
-            rule.applies(
-                self.dialect,
-                self.schema.server(),
-                None,
-                rule_operand(typed),
-            )
-        })
+        let server = (self.dialect, self.schema.server());
+        prefix_symbol(op)?.rule(server, None, rule_operand(typed))
     }
 
     fn rule_operands(
@@ -171,6 +143,29 @@ impl Analyzer<'_> {
         Ok(rule.map(|rule| (rule, operands)))
     }
 
+    pub(super) fn beside_untyped(
+        &self,
+        op: &BinaryOperator,
+        typed: &Typed,
+        left: bool,
+    ) -> Option<(&'static BinaryRule, Typed)> {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
+            return None;
+        }
+        let server = (self.dialect, self.schema.server());
+        let preferred = preferred_operand(op, typed).map(|sql| from_sql_type(sql, self.dialect));
+        std::iter::once(typed.clone())
+            .chain(preferred)
+            .find_map(|read| {
+                let (l, r) = match left {
+                    true => (rule_operand(&read), rule_operand(typed)),
+                    false => (rule_operand(typed), rule_operand(&read)),
+                };
+                let rule = symbol(op)?.rule(server, l, r)?;
+                (rule.result != RuleType::Unknown).then_some((rule, read))
+            })
+    }
+
     fn binary_lookup(
         &self,
         left: &Expr,
@@ -178,19 +173,27 @@ impl Analyzer<'_> {
         right: &Expr,
         typed: OperandTyping<'_>,
     ) -> Inferred<Lookup> {
-        let rules = binary_rules(op);
-        if rules.is_empty() {
+        let Some(symbol) = symbol(op) else {
             return Ok((None, None));
-        }
-        let reads_left = rules.iter().any(BinaryRule::reads_left);
-        let reads_right = rules.iter().any(BinaryRule::reads_right);
+        };
+        let (reads_left, reads_right) = (symbol.reads_left, symbol.reads_right);
+        let server = (self.dialect, self.schema.server());
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
             let operands = self.rule_operands(left, op, right, typed)?;
+            let beside = match (is_untyped(left), is_untyped(right)) {
+                (true, false) => self
+                    .beside_untyped(op, &operands.1, true)
+                    .map(|(rule, read)| (rule, (read, operands.1.clone()))),
+                (false, true) => self
+                    .beside_untyped(op, &operands.0, false)
+                    .map(|(rule, read)| (rule, (operands.0.clone(), read))),
+                _ => None,
+            };
+            if let Some((rule, operands)) = beside {
+                return Ok((Some(rule), Some(operands)));
+            }
             let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
-            let found = rules
-                .iter()
-                .find(|rule| rule.applies(self.dialect, self.schema.server(), l, r));
-            return Ok((found, Some(operands)));
+            return Ok((symbol.rule(server, l, r), Some(operands)));
         }
         let side = |read: bool, expr: &Expr| -> Inferred<Option<Typed>> {
             read.then(|| typed(expr)).transpose()
@@ -200,10 +203,32 @@ impl Analyzer<'_> {
             l.as_ref().and_then(rule_operand),
             r.as_ref().and_then(rule_operand),
         );
-        let found = rules
-            .iter()
-            .find(|rule| rule.applies(self.dialect, self.schema.server(), l, r));
-        Ok((found, None))
+        Ok((symbol.rule(server, l, r), None))
+    }
+}
+
+pub(super) fn takes_other_type(op: &BinaryOperator) -> bool {
+    use BinaryOperator::*;
+    matches!(
+        op,
+        StringConcat
+            | BitwiseAnd
+            | BitwiseOr
+            | PGBitwiseXor
+            | PGBitwiseShiftLeft
+            | PGBitwiseShiftRight
+    )
+}
+
+fn preferred_operand(op: &BinaryOperator, other: &Typed) -> Option<&'static str> {
+    use BinaryOperator::*;
+    match (op, other.sql()) {
+        (StringConcat, _) => Some("TEXT"),
+        (PGBitwiseShiftLeft | PGBitwiseShiftRight, _) => Some("INT"),
+        (Multiply | Divide, _) => Some("DOUBLE"),
+        (Plus, Some("DATE")) => None,
+        (Plus, _) | (Minus, Some("TIMETZ")) => Some("INTERVAL"),
+        _ => None,
     }
 }
 
@@ -211,6 +236,6 @@ pub(super) type OperandTyping<'t> = &'t dyn Fn(&Expr) -> Inferred<Typed>;
 type RuleMatch = (&'static BinaryRule, Option<(Typed, Typed)>);
 type Lookup = (Option<&'static BinaryRule>, Option<(Typed, Typed)>);
 
-fn rule_operand(typed: &Typed) -> Option<Operand> {
+pub(super) fn rule_operand(typed: &Typed) -> Option<Operand> {
     operand(typed.sql().or_else(|| rule_type(typed)))
 }

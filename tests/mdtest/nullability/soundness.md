@@ -25,6 +25,16 @@ CREATE TABLE u (id INTEGER PRIMARY KEY, a INTEGER);
 SELECT CASE WHEN a > 5 THEN 1 ELSE a END FROM t
 -- inferred: tuple[int | None]
 
+-- A bound `BETWEEN` fails on hides a NULL in the other one.
+SELECT a FROM t WHERE g NOT BETWEEN a AND id
+-- inferred: tuple[int | None]
+
+SELECT a FROM t WHERE g BETWEEN a AND id
+-- inferred: tuple[int]
+
+SELECT CASE WHEN (g BETWEEN a AND id) IS NOT NULL THEN a ELSE 0 END AS a, CASE WHEN g BETWEEN a AND id THEN a ELSE 0 END AS b, CASE WHEN (a BETWEEN g AND id) IS NOT NULL THEN a ELSE 0 END AS c FROM t
+-- inferred: tuple[int | None, int, int]
+
 -- A condition that cannot be NULL does narrow the later branches.
 SELECT CASE WHEN a IS NULL THEN 0 ELSE a END FROM t
 -- inferred: tuple[int]

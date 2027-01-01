@@ -1,33 +1,29 @@
 # SQLite aggregate functions.
 
-[[function]]
+[[rule]]
 id = "sqlite.aggregate.double"
-function = "TOTAL"
+signatures = ["TOTAL(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-type = "DOUBLE"
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.sqlite = "SQLite documentation, Built-in Aggregate Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_aggfunc.html#sumunc"
 reasoning = "The function returns a floating-point value."
 
-[[function]]
+[[rule]]
 id = "sqlite.aggregate.percentile"
-functions = ["MEDIAN", "PERCENTILE", "PERCENTILE_CONT", "PERCENTILE_DISC"]
+signatures = ["MEDIAN | PERCENTILE | PERCENTILE_CONT | PERCENTILE_DISC(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-type = "DOUBLE"
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.sqlite = "SQLite documentation, The Percentile Extension, 2. Aggregate Functions Implemented By Percentile (https://www.sqlite.org/percentile.html)"
 versions.sqlite = ">=3.51"
 docs.sqlite = "lang_aggfunc.html"
 reasoning = "Each gives a weighted average of the inputs or one of them, as a floating-point value, and NULL when there are no non-NULL inputs."
 
-[[function]]
+[[rule]]
 id = "sqlite.aggregate.sum-converted"
-function = "SUM"
+signatures = ["SUM(@text | @binary, _...) -> DOUBLE"]
 dialects = ["sqlite"]
-argument = ["@text", "@binary"]
-type = "DOUBLE"
 nullability = "aggregate"
 reference.sqlite = "SQLite documentation, Built-in Aggregate Functions (The result of sum() is an integer value if all non-NULL inputs are integers. If any input to sum() is neither an integer nor a NULL, then sum() returns a floating point value)"
 versions.sqlite = ">=0"

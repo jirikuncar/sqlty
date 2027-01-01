@@ -1,29 +1,26 @@
 # Every dialect's date and time functions.
 
-[[function]]
+[[rule]]
 id = "common.datetime.date"
-function = "CURRENT_DATE"
-type = "DATE"
+signatures = ["CURRENT_DATE(_...) -> DATE"]
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives the function a `date` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "common.datetime.timestamptz"
-functions = ["CURRENT_TIMESTAMP", "NOW"]
-type = "TIMESTAMPTZ"
+signatures = ["CURRENT_TIMESTAMP | NOW(_...) -> TIMESTAMPTZ"]
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these a `timestamp with time zone` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "common.datetime.timetz"
-function = "CURRENT_TIME"
-type = "TIMETZ"
+signatures = ["CURRENT_TIME(_...) -> TIMETZ"]
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"

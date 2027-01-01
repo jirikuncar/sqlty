@@ -1,0 +1,24 @@
+# Functions whose rows `records.rows.toml` does not give.
+
+reference = "PostgreSQL 19 documentation, 9.16 JSON Functions, 9.19 Array Functions, 9.26 Set Returning Functions, and `proretset` of `pg_proc`"
+dialects = ["postgres"]
+signatures = [
+    "UNNEST(TSVECTOR, _...) -> SETOF ROW(lexeme TEXT, positions ARRAY<SMALLINT>?, weights ARRAY<TEXT>?)",
+    "PG_INPUT_ERROR_INFO(_...) -> ROW(message TEXT?, detail TEXT?, hint TEXT?, sql_error_code TEXT?)",
+    "JSON_ARRAY_ELEMENTS(_...) -> SETOF ROW(value JSON)",
+    "JSONB_ARRAY_ELEMENTS(_...) -> SETOF ROW(value JSONB)",
+    "JSON_ARRAY_ELEMENTS_TEXT | JSONB_ARRAY_ELEMENTS_TEXT(_...) -> SETOF ROW(value TEXT?)",
+    "JSON_EACH(_...) -> SETOF ROW(key TEXT, value JSON)",
+    "JSONB_EACH(_...) -> SETOF ROW(key TEXT, value JSONB)",
+    "JSON_EACH_TEXT | JSONB_EACH_TEXT(_...) -> SETOF ROW(key TEXT, value TEXT?)",
+    """
+    GENERATE_SERIES | GENERATE_SUBSCRIPTS | REGEXP_MATCHES | REGEXP_SPLIT_TO_TABLE |
+    JSON_OBJECT_KEYS | JSONB_OBJECT_KEYS | JSONB_PATH_QUERY |
+    JSONB_PATH_QUERY_TZ | PG_LS_DIR | PG_LISTENING_CHANNELS |
+    PG_PARTITION_ANCESTORS | PG_TABLESPACE_DATABASES | PG_STAT_GET_BACKEND_IDSET |
+    PG_SNAPSHOT_XIP | TXID_SNAPSHOT_XIP | PG_GET_PUBLICATION_SEQUENCES | RANGE_MINUS_MULTI |
+    MULTIRANGE_MINUS_MULTI(_...) -> SETOF @scalar""",
+    """
+    UNNEST | STRING_TO_TABLE | JSON_POPULATE_RECORDSET | JSONB_POPULATE_RECORDSET |
+    JSON_TO_RECORDSET | JSONB_TO_RECORDSET(_...) -> SETOF @scalar?""",
+]

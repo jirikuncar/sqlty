@@ -9,9 +9,9 @@ use sqlparser::tokenizer::{Span, Token, Tokenizer};
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
+use super::inference::Category;
 use super::names::table_key;
-use super::sql_type::type_base;
-use super::type_algebra::numeric_rank;
+use super::operand_types::category;
 use super::typed::Typed;
 use crate::diagnostics::Rule;
 use crate::signatures::{signatures, Signature};
@@ -73,7 +73,7 @@ impl Analyzer<'_> {
     pub(super) fn check_argument_types(&self, func: &Function, args: &[Typed]) {
         let name = self.builtin_name(&func.name);
         let overloads = signatures(self.dialect, &name);
-        let kinds: Vec<Option<Kind>> = args.iter().map(argument_kind).collect();
+        let kinds: Vec<Option<Category>> = args.iter().map(argument_kind).collect();
         if kinds.iter().all(Option::is_none) {
             return;
         }
@@ -203,45 +203,13 @@ fn name_before(text: &str, argument: Span, dialect: SqlDialect) -> Option<Span> 
     })
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Number,
-    Text,
-    Boolean,
-    Date,
-    Time,
-    Interval,
-    Json,
-    Uuid,
-    Bytea,
-    Money,
-    Array,
-}
-
-fn argument_kind(typed: &Typed) -> Option<Kind> {
-    let sql = typed.sql()?;
-    if sql.starts_with("ARRAY") {
-        return Some(Kind::Array);
-    }
-    let base = type_base(sql);
-    Some(match base {
-        _ if numeric_rank(base).is_some() => Kind::Number,
-        "TEXT" | "VARCHAR" | "CHAR" => Kind::Text,
-        "BOOLEAN" => Kind::Boolean,
-        "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => Kind::Date,
-        "TIME" | "TIMETZ" => Kind::Time,
-        "INTERVAL" => Kind::Interval,
-        "JSON" | "JSONB" => Kind::Json,
-        "UUID" => Kind::Uuid,
-        "VARBINARY" => Kind::Bytea,
-        "MONEY" => Kind::Money,
-        _ => return None,
-    })
+fn argument_kind(typed: &Typed) -> Option<Category> {
+    category(typed.sql()?)
 }
 
 enum Takes {
     Any,
-    Kind(Kind),
+    Kind(Category),
     Arrays,
     None,
 }
@@ -253,16 +221,16 @@ fn parameter_takes(label: &str) -> Takes {
     match written.trim() {
         array if array.ends_with("[]") => Takes::Arrays,
         "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision"
-        | "numeric_type" => Takes::Kind(Kind::Number),
-        "text" | "character varying" | "character" => Takes::Kind(Kind::Text),
-        "boolean" => Takes::Kind(Kind::Boolean),
+        | "numeric_type" => Takes::Kind(Category::Number),
+        "text" | "character varying" | "character" => Takes::Kind(Category::String),
+        "boolean" => Takes::Kind(Category::Boolean),
         "date" | "timestamp" | "timestamp with time zone" | "timestamp without time zone" => {
-            Takes::Kind(Kind::Date)
+            Takes::Kind(Category::Date)
         }
-        "interval" => Takes::Kind(Kind::Interval),
-        "json" | "jsonb" => Takes::Kind(Kind::Json),
-        "bytea" => Takes::Kind(Kind::Bytea),
-        "money" => Takes::Kind(Kind::Money),
+        "interval" => Takes::Kind(Category::Interval),
+        "json" | "jsonb" => Takes::Kind(Category::Json),
+        "bytea" => Takes::Kind(Category::Bytes),
+        "money" => Takes::Kind(Category::Money),
         "anyarray" | "anycompatiblearray" => Takes::Arrays,
         "anyrange"
         | "anymultirange"
@@ -274,7 +242,7 @@ fn parameter_takes(label: &str) -> Takes {
     }
 }
 
-fn takes_kinds(signature: &Signature, kinds: &[Option<Kind>]) -> bool {
+fn takes_kinds(signature: &Signature, kinds: &[Option<Category>]) -> bool {
     kinds.iter().enumerate().all(|(index, &kind)| {
         let label = signature
             .parameter(index)
@@ -284,8 +252,10 @@ fn takes_kinds(signature: &Signature, kinds: &[Option<Kind>]) -> bool {
         };
         match parameter_takes(label) {
             Takes::Any => true,
-            Takes::Kind(takes) => takes == kind || (kind, takes) == (Kind::Time, Kind::Interval),
-            Takes::Arrays => kind == Kind::Array || signature.variadic,
+            Takes::Kind(takes) => {
+                takes == kind || (kind, takes) == (Category::Time, Category::Interval)
+            }
+            Takes::Arrays => kind == Category::Array || signature.variadic,
             Takes::None => false,
         }
     })

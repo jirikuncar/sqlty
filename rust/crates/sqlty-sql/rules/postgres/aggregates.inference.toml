@@ -1,238 +1,257 @@
 # PostgreSQL aggregate functions.
 
-[[function]]
-id = "postgres.aggregate.sum-integers"
-function = "SUM"
+[[rule]]
+id = "postgres.aggregate.times"
+signatures = ["SUM | AVG(TIME, _...) -> INTERVAL"]
 dialects = ["postgres"]
-argument = ["SMALLINT", "INT"]
-type = "BIGINT"
+nullability = "aggregate"
+reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( interval ) → interval, avg ( interval ) → interval)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
+reasoning = "A time of day is summed and averaged as an interval."
+
+[[rule]]
+id = "postgres.aggregate.sum-integers"
+signatures = ["SUM(SMALLINT | INT, _...) -> BIGINT"]
+dialects = ["postgres"]
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( smallint ) → bigint, sum ( integer ) → bigint)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing small integers widens to bigint so the sum fits."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.sum-exact"
-function = "SUM"
+signatures = ["SUM(BIGINT | DECIMAL | NUMERIC, _...) -> DECIMAL"]
 dialects = ["postgres"]
-argument = ["BIGINT", "DECIMAL", "NUMERIC"]
-type = "DECIMAL"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( bigint ) → numeric, sum ( numeric ) → numeric)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing bigints or numerics gives an exact numeric."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.sum-real"
-function = "SUM"
+signatures = ["SUM(FLOAT, _...) -> FLOAT"]
 dialects = ["postgres"]
-argument = ["FLOAT"]
-type = "FLOAT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( real ) → real)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing reals gives a real."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.sum-double"
-function = "SUM"
+signatures = ["SUM(DOUBLE, _...) -> DOUBLE"]
 dialects = ["postgres"]
-argument = ["DOUBLE"]
-type = "DOUBLE"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( double precision ) → double precision)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing doubles gives a double."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.min-max-varchar"
-functions = ["MIN", "MAX"]
+signatures = ["MIN | MAX(VARCHAR, _...) -> @argument-as TEXT"]
 dialects = ["postgres"]
-argument = ["VARCHAR"]
-type = "@argument-as TEXT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (max ( see text ): available for any numeric, string, ... type); the text operators read varchar as text"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "PostgreSQL has no min or max for varchar: it reads the values as text, so the result is text."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.string-agg-bytea"
-function = "STRING_AGG"
+signatures = ["STRING_AGG(@binary, _...) -> BYTEA"]
 dialects = ["postgres"]
-argument = ["@binary"]
-type = "BYTEA"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (string_agg ( value bytea, delimiter bytea ) → bytea)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Binary strings concatenate into a binary string."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.argument-type"
-functions = ["BIT_AND", "BIT_OR", "BIT_XOR", "RANGE_INTERSECT_AGG"]
+signatures = ["BIT_AND | BIT_OR | BIT_XOR | RANGE_INTERSECT_AGG(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.array"
-function = "ARRAY_AGG"
+signatures = ["ARRAY_AGG(_...) -> @array(0)"]
 dialects = ["postgres"]
-type = "@array(0)"
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is an array of the argument's type."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.mean"
-functions = ["STDDEV", "STDDEV_POP", "STDDEV_SAMP", "VARIANCE", "VAR_POP", "VAR_SAMP"]
+signatures = ["STDDEV_POP | VAR_POP(_...) -> @mean"]
 dialects = ["postgres"]
-type = "@mean"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
 reasoning = "The statistic is `double precision` for floating-point input and `numeric` otherwise, an interval's an interval."
 
-[[function]]
-id = "postgres.aggregate.argument"
-function = "ANY_VALUE"
+[[rule]]
+id = "postgres.aggregate.mean-sample"
+signatures = ["STDDEV | STDDEV_SAMP | VARIANCE | VAR_SAMP(_...) -> @mean"]
 dialects = ["postgres"]
-type = "@same(0)"
+nullability = "aggregate-nullable"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
+reasoning = "The statistic is `double precision` for floating-point input and `numeric` otherwise, an interval's an interval."
+
+[[rule]]
+id = "postgres.aggregate.argument"
+signatures = ["ANY_VALUE(_...) -> @same(0)"]
+dialects = ["postgres"]
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is one of the first argument's values, so it keeps its type and values."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.bigint"
-function = "REGR_COUNT"
+signatures = ["REGR_COUNT(_...) -> BIGINT"]
 dialects = ["postgres"]
-type = "BIGINT"
-nullability = "non-null"
+nullability = "aggregate-non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
 reasoning = "The documentation gives the function a `bigint` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.boolean"
-functions = ["BOOL_AND", "BOOL_OR", "EVERY"]
+signatures = ["BOOL_AND | BOOL_OR | EVERY(_...) -> BOOLEAN"]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `boolean` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.aggregate-double"
-functions = ["CORR", "COVAR_POP", "COVAR_SAMP", "REGR_SLOPE", "REGR_INTERCEPT", "REGR_R2", "REGR_AVGX", "REGR_AVGY", "REGR_SXX", "REGR_SYY", "REGR_SXY"]
+signatures = ["""
+    CORR | COVAR_POP | COVAR_SAMP | REGR_SLOPE | REGR_INTERCEPT | REGR_R2 | REGR_AVGX |
+    REGR_AVGY | REGR_SXX | REGR_SYY | REGR_SXY(_...) -> DOUBLE"""]
 dialects = ["postgres"]
-type = "DOUBLE"
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
 reasoning = "The documentation gives each of these a `double precision` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.int"
-function = "GROUPING"
+signatures = ["GROUPING(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.64 Grouping Operations"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-GROUPING-TABLE"
 reasoning = "The documentation gives the function an `integer` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.json-agg"
-functions = ["JSON_AGG", "JSON_OBJECT_AGG"]
+signatures = ["JSON_AGG | JSON_OBJECT_AGG(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.jsonb-agg"
-functions = ["JSONB_AGG", "JSONB_OBJECT_AGG"]
+signatures = ["JSONB_AGG | JSONB_OBJECT_AGG(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.json"
-functions = ["JSON_ARRAYAGG", "JSON_OBJECTAGG"]
+signatures = ["JSON_ARRAYAGG | JSON_OBJECTAGG(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.json-strict"
-functions = ["JSON_AGG_STRICT", "JSON_OBJECT_AGG_STRICT", "JSON_OBJECT_AGG_UNIQUE", "JSON_OBJECT_AGG_UNIQUE_STRICT"]
+signatures = ["""
+    JSON_AGG_STRICT | JSON_OBJECT_AGG_STRICT | JSON_OBJECT_AGG_UNIQUE |
+    JSON_OBJECT_AGG_UNIQUE_STRICT(_...) -> JSON"""]
 dialects = ["postgres"]
-type = "JSON"
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `json` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.jsonb-strict"
-functions = ["JSONB_AGG_STRICT", "JSONB_OBJECT_AGG_STRICT", "JSONB_OBJECT_AGG_UNIQUE", "JSONB_OBJECT_AGG_UNIQUE_STRICT"]
+signatures = ["""
+    JSONB_AGG_STRICT | JSONB_OBJECT_AGG_STRICT | JSONB_OBJECT_AGG_UNIQUE |
+    JSONB_OBJECT_AGG_UNIQUE_STRICT(_...) -> JSONB"""]
 dialects = ["postgres"]
-type = "JSONB"
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The documentation gives each of these a `jsonb` result."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.xml"
-function = "XMLAGG"
+signatures = ["XMLAGG(_...) -> XML"]
 dialects = ["postgres"]
-type = "XML"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.15.1 Producing XML Content"
 versions.postgres = ">=0"
 docs.postgres = "functions-xml.html#FUNCTIONS-PRODUCING-XML"
 reasoning = "`xmlagg` concatenates `xml` values into one `xml` value, NULL when every input is."
 
-[[function]]
+[[rule]]
 id = "postgres.aggregate.multirange"
-function = "RANGE_AGG"
+signatures = ["RANGE_AGG(_...) -> @multirange(0)"]
 dialects = ["postgres"]
-type = "@multirange(0)"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is the multirange type of the argument, a range or a multirange. It is NULL when every input is."
+
+[[rule]]
+id = "postgres.aggregate.percentile"
+signatures = ["PERCENTILE_CONT(_...) -> @ordered-mean"]
+dialects = ["postgres"]
+nullability = "aggregate-nullable"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.62 Ordered-Set Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE"
+reasoning = "An interpolated value is a `double precision` or an `interval`, and an array for an array of fractions."
+
+[[rule]]
+id = "postgres.aggregate.ordered"
+signatures = ["PERCENTILE_DISC | MODE(_...) -> @ordered"]
+dialects = ["postgres"]
+nullability = "aggregate-nullable"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.62 Ordered-Set Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE"
+reasoning = "The result is one of the ordered values, or an array of them for an array of fractions."

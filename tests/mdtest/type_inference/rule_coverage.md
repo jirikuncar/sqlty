@@ -83,8 +83,8 @@ FROM t
 
 -- Network addresses, bits and ranges
 SELECT ip - ip AS difference, ip + 1 AS "offset", 1 + ip AS offset_left,
-    ip << cn AS address_shift, '10.0.0.0/8' >> ip AS address_shift_right,
-    ip & ip AS address_mask, '255.0.0.0' & ip AS address_mask_right, i4 & i8 AS integers,
+    ip << cn AS address_shift, mystery(1) >> ip AS address_shift_right,
+    ip & ip AS address_mask, mystery(1) & ip AS address_mask_right, i4 & i8 AS integers,
     i4 << 2 AS shift, ip <<= cn AS contained_or_equal, rg -|- rg AS adjacency,
     rg + rg AS set_operations, ~i4 AS "not", @ i4 AS absolute
 FROM t
@@ -104,19 +104,23 @@ FROM t
 -- rules: absolute: postgres.math.absolute / postgres.math.absolute
 
 -- Comparison, logic and patterns
-SELECT i4 = i8 AS comparison, b AND b AS and_or, tx ~ 'a' AS pattern, ia @> ia AS containment
+SELECT i4 = i8 AS comparison, b AND b AS and_or, tx ~ 'a' AS pattern, rg @> rg AS containment,
+    ia @> ia AS array_containment, ip && cn AS network_overlap
 FROM t
 -- rules: comparison: common.comparison / common.comparison
 -- rules: and_or: common.logical.and-or / common.logical.and-or
 -- rules: pattern: common.pattern / common.pattern
 -- rules: containment: common.containment / common.containment
+-- rules: array_containment: postgres.array.containment / postgres.array.containment
+-- rules: network_overlap: postgres.network.overlap / postgres.network.overlap
 
 -- Concatenation
-SELECT jb || jb AS jsonb, '{}' || jb AS jsonb_right, ia || ia AS arrays, ia || 1 AS array,
+SELECT jb || jb AS jsonb, mystery(1) || jb AS jsonb_right, tx || jb AS jsonb_text, ia || ia AS arrays, ia || 1 AS array,
     1 || ia AS array_right, bt || bt AS bytea, tx || i4 AS text, i4 || tx AS text_right
 FROM t
 -- rules: jsonb: postgres.concat.jsonb / postgres.concat.jsonb
 -- rules: jsonb_right: postgres.concat.jsonb-right-operand / postgres.concat.jsonb-right-operand
+-- rules: jsonb_text: postgres.concat.text-jsonb / postgres.concat.text-jsonb
 -- rules: arrays: postgres.concat.arrays / postgres.concat.arrays
 -- rules: array: postgres.concat.array / postgres.concat.array
 -- rules: array_right: postgres.concat.array-right / postgres.concat.array-right
@@ -226,7 +230,7 @@ SELECT
     corr(NULL::double precision, NULL::double precision) AS aggregate_aggregate_double
 -- rules: aggregate_argument_type: postgres.aggregate.argument-type / postgres.aggregate.argument-type
 -- rules: aggregate_array: postgres.aggregate.array / postgres.aggregate.array
--- rules: aggregate_mean: postgres.aggregate.mean / postgres.aggregate.mean
+-- rules: aggregate_mean: postgres.aggregate.mean-sample / postgres.aggregate.mean-sample
 -- rules: aggregate_argument: postgres.aggregate.argument / postgres.aggregate.argument
 -- rules: aggregate_bigint: postgres.aggregate.bigint / postgres.aggregate.bigint
 -- rules: aggregate_boolean: postgres.aggregate.boolean / postgres.aggregate.boolean
@@ -318,7 +322,7 @@ SELECT
     date_trunc('hour', timestamp '2001-02-16 20:38:40') AS datetime_truncated,
     pg_sleep(NULL::double precision) AS datetime_void
 -- rules: datetime_argument_type_1: postgres.datetime.argument-type-1 / postgres.datetime.argument-type-1
--- rules: datetime_at_zone: postgres.datetime.at-zone / postgres.datetime.at-zone
+-- rules: datetime_at_zone: postgres.datetime.at-local / postgres.datetime.at-local
 -- rules: datetime_boolean: postgres.datetime.boolean / postgres.datetime.boolean
 -- rules: datetime_date: postgres.datetime.date / postgres.datetime.date
 -- rules: datetime_double: postgres.datetime.double / postgres.datetime.double
@@ -724,6 +728,16 @@ FROM t
 
 MERGE INTO t USING t AS s ON t.i4 = s.i4 WHEN MATCHED THEN DELETE RETURNING merge_action() AS merge_action
 -- rules: merge_action: postgres.merge.action / postgres.merge.action
+
+SELECT stddev_pop(1) AS mean_, percentile_cont(0.5) WITHIN GROUP (ORDER BY 1) AS percentile, percentile_cont(ARRAY[0.5]) WITHIN GROUP (ORDER BY 1) AS percentiles, mode() WITHIN GROUP (ORDER BY 'a'::text) AS ordered
+-- rules: mean_: postgres.aggregate.mean / postgres.aggregate.mean
+-- rules: percentile: postgres.aggregate.percentile / postgres.aggregate.percentile
+-- rules: percentiles: postgres.aggregate.percentile / postgres.aggregate.percentile
+-- rules: ordered: postgres.aggregate.ordered / postgres.aggregate.ordered
+-- columns: mean_: decimal.Decimal | None (DECIMAL)
+-- columns: percentile: float | None (DOUBLE)
+-- columns: percentiles: list[float] | None (ARRAY<DOUBLE>)
+-- columns: ordered: str | None (TEXT)
 ```
 
 ## MySQL
@@ -803,7 +817,8 @@ SELECT std(1) AS aggregate_double, json_arrayagg(1) AS aggregate_json
 SELECT BIT_COUNT(127) AS bits_bigint
 -- rules: bits_bigint: mysql.bits.bigint / mysql.bits.bigint
 
-SELECT stddev(1) AS aggregate_double
+SELECT stddev(1) AS sample, stddev_pop(1) AS aggregate_double
+-- rules: sample: common.aggregate.double-sample / common.aggregate.double-sample
 -- rules: aggregate_double: common.aggregate.double / common.aggregate.double
 
 SELECT GREATEST(2,0) AS comparison_common, ISNULL(1+1) AS comparison_bigint
@@ -1131,6 +1146,34 @@ SELECT to_json(i) AS json FROM t
 -- rules: json: duckdb.json.to-json / duckdb.json.to-json
 -- columns: json: typing.Any (JSON)
 
+SELECT bit_and(i) AS bits, array_agg(i) AS array_, json_group_array(i) AS json, median(i) AS middle, median(d) AS middle_date, median(ts) AS middle_time FROM t
+-- rules: bits: duckdb.aggregate.bits / duckdb.aggregate.bits
+-- rules: array_: duckdb.aggregate.array / duckdb.aggregate.array
+-- rules: json: duckdb.aggregate.json / duckdb.aggregate.json
+-- rules: middle: duckdb.aggregate.median-numbers / duckdb.aggregate.median-numbers
+-- rules: middle_date: duckdb.aggregate.median-date / duckdb.aggregate.median-date
+-- rules: middle_time: duckdb.aggregate.median / duckdb.aggregate.median
+-- columns: bits: int | None (INT)
+-- columns: array_: list[int] | None (ARRAY<INT>)
+-- columns: json: typing.Any (JSON)
+-- columns: middle: float | None (DOUBLE)
+-- columns: middle_date: datetime.datetime | None (TIMESTAMP)
+-- columns: middle_time: datetime.datetime | None (TIMESTAMP)
+
+SELECT split_part('a b', ' ', 1) AS part, greatest(i, 2) AS largest FROM t
+-- rules: part: duckdb.scalar.split-part / duckdb.scalar.split-part
+-- rules: largest: duckdb.scalar.extremes / duckdb.scalar.extremes
+-- columns: part: str (TEXT)
+-- columns: largest: int (INT)
+
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS mean, mode(i) AS common, mode() WITHIN GROUP (ORDER BY d) AS ordered FROM t
+-- rules: mean: duckdb.aggregate.percentile / duckdb.aggregate.percentile
+-- rules: common: duckdb.aggregate.ordered / duckdb.aggregate.ordered
+-- rules: ordered: duckdb.aggregate.ordered / duckdb.aggregate.ordered
+-- columns: mean: float | None (DOUBLE)
+-- columns: common: int | None (INT)
+-- columns: ordered: datetime.date | None (DATE)
+
 SELECT date_part('year', ts) AS year, date_part('epoch', ts) AS epoch FROM t
 -- rules: year: duckdb.datetime.date-part / duckdb.datetime.date-part
 -- rules: epoch: duckdb.datetime.date-part / duckdb.datetime.date-part
@@ -1153,12 +1196,22 @@ dialect = "clickhouse"
 ```
 
 ```sql
+SELECT any_value(i) AS any_, bit_or(i) AS bits, array_agg(i) AS array_, corr(i, i) AS double FROM t
+-- rules: any_: clickhouse.aggregate.any / clickhouse.aggregate.any
+-- rules: bits: clickhouse.aggregate.bits / clickhouse.aggregate.bits
+-- rules: array_: clickhouse.aggregate.array / clickhouse.aggregate.array
+-- rules: double: clickhouse.aggregate.double / clickhouse.aggregate.double
+-- columns: any_: int | None (INT)
+-- columns: bits: int | None (INT)
+-- columns: array_: list[int] | None (ARRAY<INT>)
+-- columns: double: float | None (DOUBLE)
+
 SELECT i / 2 AS division, 1 = 1 AS eq, 1 = 1 AND b AS both_, b AND b AS bools, NOT b AS not_bool, 'a' ~ 'a' AS regex, 0.5 AS half, (1 = 1) OR b AS nested, 1 AND b AS number FROM t
 -- rules: division: clickhouse.arithmetic.division / clickhouse.arithmetic.division
 -- rules: eq: common.comparison / common.comparison
 -- rules: both_: common.logical.and-or / common.logical.and-or
 -- rules: bools: common.logical.and-or / common.logical.and-or
--- rules: not_bool: - / -
+-- rules: not_bool: common.syntax.not / common.syntax.not
 -- rules: regex: common.pattern / common.pattern
 -- rules: half: - / -
 -- rules: nested: common.logical.and-or / common.logical.and-or

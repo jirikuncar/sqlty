@@ -99,6 +99,11 @@ h = SQL("--sql\nDELETE FROM posts WHERE unnest(nums) = 1")
 i = SQL("--sql\nSELECT unnest(nums) AS n FROM posts GROUP BY id, generate_series(1, 2) ORDER BY generate_series(1, 2)")
 j = SQL("--sql\nSELECT id FROM posts WHERE id IN (SELECT unnest(nums)) AND n = ANY(ARRAY(SELECT unnest(nums)))")
 k = SQL("--sql\nSELECT id FROM posts WHERE EXISTS (SELECT 1 FROM unnest(nums) u WHERE u = 1)")
+# error: [rejected-query] "PostgreSQL rejects set-returning functions in WHERE"
+l = SQL("--sql\nSELECT id FROM posts WHERE pg_ls_dir('.') = 'a'")
+# error: [rejected-query] "PostgreSQL rejects set-returning functions in WHERE"
+m = SQL("--sql\nSELECT id FROM posts WHERE aclexplode(NULL) IS NULL")
+n = SQL("--sql\nSELECT id FROM posts WHERE pg_control_system() IS NULL")
 # error:
 ```
 

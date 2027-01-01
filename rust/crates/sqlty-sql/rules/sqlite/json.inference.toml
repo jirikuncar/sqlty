@@ -2,9 +2,8 @@
 
 [[rule]]
 id = "sqlite.json.arrow"
-operator = "Arrow"
+signatures = ["Arrow(_, _) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.10 The -> and ->> operators (https://www.sqlite.org/json1.html#jptr)"
 versions.sqlite = ">=0"
@@ -13,110 +12,153 @@ reasoning = "`->` gives the text JSON representation of the subcomponent; a miss
 
 [[rule]]
 id = "sqlite.json.long-arrow"
-operator = "LongArrow"
+signatures = ["LongArrow(_, _) -> @any"]
 dialects = ["sqlite"]
-type = "@any"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.10 The -> and ->> operators (https://www.sqlite.org/json1.html#jptr)"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html#jptr"
 reasoning = "`->>` gives the SQL value of the element (INTEGER, REAL or TEXT), not always text; a missing path gives NULL."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.extract"
-function = "JSON_EXTRACT"
+signatures = ["JSON_EXTRACT(_...) -> @any"]
 dialects = ["sqlite"]
-type = "@any"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.8 The json_extract() function (https://www.sqlite.org/json1.html#jex)"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html#jex"
 reasoning = "With one path, `json_extract` gives the SQL value of the element (INTEGER, REAL or TEXT), and NULL for a missing path or a JSON null; with more, the text of a JSON array."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.jsonb-extract"
-function = "JSONB_EXTRACT"
+signatures = ["JSONB_EXTRACT(_...) -> @any"]
 dialects = ["sqlite"]
-type = "@any"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.9 The jsonb_extract() function (https://www.sqlite.org/json1.html#jbex)"
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html#jexb"
 reasoning = "`jsonb_extract` gives what `json_extract` does, but an array or object as a JSONB blob; a missing path or a JSON null gives NULL."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.bigint"
-functions = ["JSON_ARRAY_LENGTH", "JSON_VALID", "JSON_ERROR_POSITION"]
+signatures = [
+    "JSON_ARRAY_LENGTH(_, @absent, _...) -> BIGINT",
+    "JSON_VALID | JSON_ERROR_POSITION(_...) -> BIGINT",
+]
 dialects = ["sqlite"]
-type = "BIGINT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns an integer."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.blob"
-functions = ["JSONB", "JSONB_SET", "JSONB_INSERT", "JSONB_REPLACE", "JSONB_REMOVE", "JSONB_PATCH", "JSONB_ARRAY_INSERT"]
+signatures = ["JSONB | JSONB_PATCH(_...) -> BLOB"]
 dialects = ["sqlite"]
-type = "BLOB"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.2 The jsonb() function; 4.12 The jsonb_insert(), jsonb_replace, and jsonb_set() functions; 4.16 The jsonb_patch() function (https://www.sqlite.org/json1.html)"
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html"
 reasoning = "The `jsonb` variants work as their `json` ones, returning the result in the binary JSONB format, a BLOB, and NULL for a NULL document."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.blob-non-null"
-functions = ["JSONB_ARRAY", "JSONB_OBJECT"]
+signatures = ["JSONB_ARRAY | JSONB_OBJECT(_...) -> BLOB"]
 dialects = ["sqlite"]
-type = "BLOB"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.4 The jsonb_array() function; 4.14 The jsonb_object() function (https://www.sqlite.org/json1.html)"
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html"
 reasoning = "Each builds a JSONB array or object, a BLOB; a NULL argument becomes a JSON null in it."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.text"
-functions = ["JSON", "JSON_SET", "JSON_INSERT", "JSON_ARRAY_INSERT", "JSON_REPLACE", "JSON_REMOVE", "JSON_PATCH", "JSON_PRETTY", "JSON_QUOTE", "JSON_TYPE"]
+signatures = ["JSON_TYPE(_, @absent, _...) -> TEXT", "JSON | JSON_PATCH(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns text."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.text-non-null"
-functions = ["JSON_OBJECT", "JSON_ARRAY"]
+signatures = ["JSON_OBJECT | JSON_ARRAY | JSON_QUOTE(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns text. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.aggregate-text"
-functions = ["JSON_GROUP_ARRAY", "JSON_GROUP_OBJECT"]
+signatures = ["JSON_GROUP_ARRAY | JSON_GROUP_OBJECT(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.23 Array and object aggregate functions (https://www.sqlite.org/json1.html#jgrouparray)"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
 reasoning = "Each of these returns text, an empty array or object over no rows."
 
-[[function]]
+[[rule]]
 id = "sqlite.json.aggregate-blob"
-functions = ["JSONB_GROUP_ARRAY", "JSONB_GROUP_OBJECT"]
+signatures = ["JSONB_GROUP_ARRAY | JSONB_GROUP_OBJECT(_...) -> BLOB"]
 dialects = ["sqlite"]
-type = "BLOB"
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.23 Array and object aggregate functions (https://www.sqlite.org/json1.html#jgrouparray)"
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html"
 reasoning = "The `jsonb_` variants return the array or object in the binary JSONB format, a BLOB, an empty one over no rows."
+
+[[rule]]
+id = "sqlite.json.document"
+signatures = ["JSON_SET | JSON_INSERT | JSON_ARRAY_INSERT | JSON_REPLACE | JSON_PRETTY(_...) -> TEXT"]
+dialects = ["sqlite"]
+nullability = "leading(1)"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=0"
+docs.sqlite = "json1.html"
+reasoning = "The document as text, unchanged for a NULL path, and NULL only for a NULL document."
+
+[[rule]]
+id = "sqlite.json.blob-document"
+signatures = ["JSONB_SET | JSONB_INSERT | JSONB_ARRAY_INSERT | JSONB_REPLACE(_...) -> BLOB"]
+dialects = ["sqlite"]
+nullability = "leading(1)"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=3.45"
+docs.sqlite = "json1.html"
+reasoning = "The document in the binary JSONB format, unchanged for a NULL path, and NULL only for a NULL document."
+
+[[rule]]
+id = "sqlite.json.path-bigint"
+signatures = ["JSON_ARRAY_LENGTH(_...) -> BIGINT"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=0"
+docs.sqlite = "json1.html"
+reasoning = "The length of the array at a path, NULL where the document has nothing there."
+
+[[rule]]
+id = "sqlite.json.path-text"
+signatures = ["JSON_TYPE | JSON_REMOVE(_...) -> TEXT"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=0"
+docs.sqlite = "json1.html"
+reasoning = "The type at a path, NULL where the document has nothing there, or the document without its paths, NULL when one is the whole document."
+
+[[rule]]
+id = "sqlite.json.path-blob"
+signatures = ["JSONB_REMOVE(_...) -> BLOB"]
+dialects = ["sqlite"]
+nullability = "nullable"
+reference.sqlite = "SQLite documentation, JSON Functions And Operators"
+versions.sqlite = ">=3.45"
+docs.sqlite = "json1.html"
+reasoning = "The document without its paths in the binary JSONB format, NULL when one is the whole document."

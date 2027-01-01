@@ -1,9 +1,8 @@
 # Every dialect's mathematical functions.
 
-[[function]]
+[[rule]]
 id = "common.math.argument-type"
-function = "ABS"
-type = "@argument-type(0)"
+signatures = ["ABS(_...) -> @argument-type(0)"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
 versions.postgres = ">=0"
@@ -16,10 +15,9 @@ versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html#abs"
 reasoning = "Every dialect gives the absolute value the argument's type."
 
-[[function]]
+[[rule]]
 id = "common.math.double"
-functions = ["ACOS", "ASIN", "ATAN", "ATAN2", "COS", "DEGREES", "PI", "RADIANS", "SIN", "TAN"]
-type = "DOUBLE"
+signatures = ["ACOS | ASIN | ATAN | ATAN2 | COS | DEGREES | PI | RADIANS | SIN | TAN(_...) -> DOUBLE"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions, Table 9.7 Trigonometric Functions"
 versions.postgres = ">=0"
@@ -31,3 +29,15 @@ reference.sqlite = "SQLite documentation, Built-In Mathematical SQL Functions"
 versions.sqlite = ">=3.35"
 docs.sqlite = "lang_mathfunc.html"
 reasoning = "Every dialect returns a double precision number."
+
+[[rule]]
+id = "common.math.rounded"
+signatures = ["CEIL | FLOOR(_...) -> @real"]
+nullability = "strict"
+reference.postgres = "PostgreSQL 17 documentation, 9.3 Mathematical Functions and Operators, Table 9.5 Mathematical Functions"
+reference.duckdb = "DuckDB 2.0 documentation, Numeric Functions, ceil(x), floor(x)"
+versions.postgres = ">=0"
+versions.duckdb = ">=0"
+docs.postgres = "functions-math.html#FUNCTIONS-MATH-FUNC-TABLE"
+docs.duckdb = "numeric.html"
+reasoning = "Floating-point and integer input give a `DOUBLE`, and a `DECIMAL` stays one."
