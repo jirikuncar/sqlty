@@ -300,6 +300,12 @@ fn discriminates(check: &Expr) -> bool {
     values && nulls
 }
 
+pub(super) fn proves(check: &Expr, columns: &[RawColumn], dialect: SqlDialect) -> bool {
+    !nonnull_groups(check, dialect).is_empty()
+        || discriminating(check).is_some()
+        || !checked(columns, check, dialect).is_empty()
+}
+
 pub(super) fn add_proofs(table: &mut RawTable, check: &Expr, dialect: SqlDialect) {
     table.nonnull_groups.extend(nonnull_groups(check, dialect));
     table.checks.extend(discriminating(check));

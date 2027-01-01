@@ -1270,7 +1270,8 @@ impl<'a> Analyzer<'a> {
             }
             _ => match self
                 .schema
-                .function_strict(&table_key(&func.name, self.dialect), args.len())
+                .overloads(&table_key(&func.name, self.dialect), args.len())
+                .strict
             {
                 Some(true) => any_nullable(args.iter().map(|arg| of(arg))),
                 Some(false) => null_over_first(),

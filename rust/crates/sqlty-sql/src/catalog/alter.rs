@@ -151,8 +151,9 @@ impl Loader {
                 [only] => format!("{schema}.{only}"),
                 _ => self.new_key(&new_name, path),
             };
-            self.cache = None;
             self.move_relation(&key, new_key.clone());
+            self.refresh_relation(key.clone());
+            self.refresh_relation(new_key.clone());
             if self.inherited.contains(&key) {
                 self.inherited.insert(new_key.clone());
                 for rel in self.relations.values_mut() {
@@ -334,13 +335,10 @@ impl Loader {
 
     pub(super) fn alter_composite(&mut self, alter: &AlterTable, path: &[String]) -> bool {
         let dialect = self.dialect;
-        let found = self
-            .lookup(&self.types, &parts(&alter.name, dialect), path)
-            .and_then(|key| self.types.get_mut(&key));
-        let Some(def) = found else {
+        let Some(key) = self.lookup(&self.types, &parts(&alter.name, self.dialect), path) else {
             return false;
         };
-        self.cache = None;
+        let def = (self.types.entry(key.clone())).or_insert(TypeDef::Unknown);
         let applied = match def {
             TypeDef::Composite(fields) => alter
                 .operations
@@ -353,17 +351,15 @@ impl Loader {
             self.skipped
                 .push(("type", parts(&alter.name, dialect).join(".")));
         }
+        self.refresh_type(&key);
         true
     }
 
     pub(super) fn alter_type(&mut self, alter: &AlterType, path: &[String]) -> bool {
-        let found = self
-            .lookup(&self.types, &parts(&alter.name, self.dialect), path)
-            .and_then(|key| Some((self.types.get_mut(&key)?, key)));
-        let Some((def, key)) = found else {
+        let Some(key) = self.lookup(&self.types, &parts(&alter.name, self.dialect), path) else {
             return false;
         };
-        self.cache = None;
+        let def = (self.types.entry(key.clone())).or_insert(TypeDef::Unknown);
         if !matches!(alter.operation, AlterTypeOperation::AddValue(_)) {
             self.enum_labels.remove(&key);
         }
@@ -372,7 +368,7 @@ impl Loader {
                 let value = add.value.value.clone();
                 let new = if labels.len() > LARGE_ENUM {
                     self.enum_labels
-                        .entry(key)
+                        .entry(key.clone())
                         .or_insert_with(|| labels.iter().cloned().collect())
                         .insert(value.clone())
                 } else {
@@ -409,14 +405,16 @@ impl Loader {
                     }
                 }
                 self.type_aliases.remove(&new_key);
-                self.type_aliases.insert(key, new_key.clone());
+                self.type_aliases.insert(key.clone(), new_key.clone());
                 self.types.insert(new_key, def);
+                self.cache = None;
             }
             (_, def) => {
                 *def = TypeDef::Unknown;
                 self.skipped.push(("type", alter.name.to_string()));
             }
         }
+        self.refresh_type(&key);
         true
     }
 }
@@ -796,7 +794,10 @@ fn forget_every_check(table: &mut RawTable) {
 
 fn forget_checks(table: &mut RawTable, dropped: &[Arc<NamedCheck>], dialect: SqlDialect) {
     for check in dropped {
-        forget_proofs(table, &check.expr, dialect);
+        check
+            .proof
+            .iter()
+            .for_each(|proof| forget_proofs(table, proof, dialect));
     }
     let kept = table.named_checks.iter().flat_map(|named| &named.checks);
     let kept: Vec<&Arc<NamedCheck>> = kept.collect();
@@ -804,8 +805,9 @@ fn forget_checks(table: &mut RawTable, dropped: &[Arc<NamedCheck>], dialect: Sql
     for column in table.columns.iter_mut().filter(read) {
         column.values = None;
         let name = &column.name;
-        for check in kept.iter().filter(|check| check.reads.contains(name)) {
-            let found = values::check_values(&check.expr, &|ident| fold(ident, dialect) == *name);
+        let kept = kept.iter().filter(|check| check.reads.contains(name));
+        for proof in kept.filter_map(|check| check.proof.as_deref()) {
+            let found = values::check_values(proof, &|ident| fold(ident, dialect) == *name);
             add_values(&mut column.values, found);
         }
     }
@@ -829,10 +831,13 @@ fn rename_in_checks(table: &mut RawTable, old: &str, new: &str, dialect: SqlDial
     };
     for check in named.checks.iter_mut().filter(|c| c.reads.contains(old)) {
         let check = Arc::make_mut(check);
-        forget_proofs(table, &check.expr, dialect);
-        policies::rename_read(&mut check.expr, old, new, dialect);
-        check.reads = columns_read(&check.expr, dialect, &|root| table.has_column(root));
-        add_proofs(table, &check.expr, dialect);
+        check.reads.remove(old);
+        check.reads.insert(new.to_string());
+        if let Some(proof) = check.proof.as_deref_mut() {
+            forget_proofs(table, proof, dialect);
+            policies::rename_read(proof, old, new, dialect);
+            add_proofs(table, proof, dialect);
+        }
     }
     table.named_checks = Some(named);
 }

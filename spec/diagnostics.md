@@ -143,6 +143,12 @@ A suggestion or fix MUST be offered only when it is unambiguous: a tie between c
 names offers none ([adr/0014](../adr/0014-diagnostics-rules-and-fixes.md)).
 Verified by: tests/test_name_rules.py
 
+r[diagnostics.rules.named-tables]
+A message that a column is in none, or in several, of the tables in `FROM` MUST name at most
+five of them, in `FROM` order, and count the rest; its related locations MUST be those of the
+tables it names.
+Verified by: tests/mdtest/check/names/ambiguity.md
+
 r[diagnostics.rules.select-star]
 `select-star`, and `select-star-no-schema` without a schema, MUST report every star of the
 outer `SELECT` (each arm of a set operation) and of every `RETURNING`. In the `SELECT` of a

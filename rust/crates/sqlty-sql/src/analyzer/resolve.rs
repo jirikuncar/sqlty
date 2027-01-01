@@ -12,7 +12,7 @@ use crate::diagnostics::{NameDiagnostic, Related, Rule, NO_HOST_TYPE};
 use crate::highlight::Highlight;
 use crate::signatures::{set_returning, signatures};
 
-use super::context::Analyzer;
+use super::context::{Analyzer, Rows};
 use super::dialect::SqlDialect;
 use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
@@ -251,10 +251,11 @@ impl<'a> Analyzer<'a> {
                 local: true,
             });
         }
-        if let Some(found) = self.virtual_column(table, column) {
-            return found.map(|column| ColumnRef::Virtual {
-                column,
-                local: self.virtuals.contains_key(table),
+        if let Some(columns) = self.schema.view(table) {
+            let found = self.view_column(table, columns, column)?;
+            return Some(ColumnRef::Virtual {
+                column: found,
+                local: false,
             });
         }
         match self.schema.column(table, column)? {
@@ -334,9 +335,8 @@ impl<'a> Analyzer<'a> {
             Some(qualifier) => scope.find(&lowercase(&qualifier.value)).is_some(),
             None => {
                 let column = folded(column, self.dialect);
-                scope
-                    .iter()
-                    .any(|source| self.source_column(source, &column).is_some())
+                let mut holders = self.holders(scope, &column);
+                holders.any(|source| self.source_column(source, &column).is_some())
             }
         }
     }
@@ -358,16 +358,22 @@ impl<'a> Analyzer<'a> {
             .then_some(at)
     }
 
+    fn knows_source(&self, source: &Source) -> bool {
+        let table = source.table.named();
+        self.source_columns(source).is_some()
+            || table.is_some_and(|table| self.schema.table(table).is_some())
+    }
+
     pub(super) fn reads_columns(&self, source: &Source) -> bool {
-        (source.table.named())
-            .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
+        self.knows_source(source) && !self.has_unknown_star(source)
     }
 
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
         let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
-                let (source, read) = sources(scope, &self.outer)
+                let (source, read) = (self.holders(scope, &column))
+                    .chain(self.holders(&self.outer, &column))
                     .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
                 if let Some((merges, merged)) = self.merged_from(source, &column) {
                     let kept = self.key(merged.keys.first()?, &merges.sources)?;
@@ -435,6 +441,42 @@ impl<'a> Analyzer<'a> {
         self.own_key(&merged, sources)
     }
 
+    fn holders<'s>(&self, scope: &'s Scope, column: &str) -> impl Iterator<Item = &'s Source> {
+        let indexed = match self.system_column(column) {
+            Some(_) => None,
+            None => scope.holders(
+                column,
+                |source| self.source_width(source),
+                |source| self.source_names(source),
+            ),
+        };
+        let scanned: &[Source] = if indexed.is_some() { &[] } else { scope };
+        let indexed = indexed.into_iter().flatten();
+        (scanned.iter()).chain(indexed.filter_map(|at| scope.get(at)))
+    }
+
+    pub(super) fn source_columns<'s>(&'s self, source: &'s Source) -> Option<&'s [Column]> {
+        let rows = source.rows.as_ref().map(Rows::columns);
+        rows.or_else(|| self.schema.view(source.table.named()?))
+    }
+
+    fn source_width(&self, source: &Source) -> usize {
+        let listed = self.source_columns(source).map(<[_]>::len);
+        let declared = || Some(self.schema.table(source.table.named()?)?.len());
+        listed.or_else(declared).unwrap_or(0)
+    }
+
+    fn source_names(&self, source: &Source) -> Vec<String> {
+        let renames = source.renames.iter().flat_map(|renames| renames.iter());
+        let aliases = renames.map(|name| name.alias.as_str());
+        let listed = self.source_columns(source).into_iter().flatten();
+        let table = source.table.named().filter(|_| source.rows.is_none());
+        let declared = table.and_then(|table| self.schema.table(table));
+        let declared = declared.into_iter().flatten().map(|column| &*column.name);
+        let names = aliases.chain(listed.map(|column| &*column.name));
+        names.chain(declared).map(str::to_lowercase).collect()
+    }
+
     pub(super) fn source_column<'r>(
         &'r self,
         source: &'r Source,
@@ -485,7 +527,7 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn checked_values(&self, expr: &Expr, scope: &Scope) -> Option<ValueSet> {
         match self.find_reference(expr, scope)?.found {
-            ColumnRef::Schema(column) => column.checked.clone(),
+            ColumnRef::Schema(column) => column.checked.as_deref().cloned(),
             _ => None,
         }
     }
@@ -619,8 +661,7 @@ impl<'a> Analyzer<'a> {
         {
             return;
         }
-        let mut having: Vec<&Source> = scope
-            .iter()
+        let mut having: Vec<&Source> = (self.holders(scope, &column))
             .filter(|source| self.source_column(source, &column).is_some())
             .collect();
         having.dedup_by(|a, b| a.reference == b.reference);
@@ -635,8 +676,7 @@ impl<'a> Analyzer<'a> {
                     list(&references)
                 ),
                 Some(&ident.value),
-                having
-                    .iter()
+                (having.iter().take(NAMED_TABLES))
                     .map(|source| Related::new(source.span, here.clone()))
                     .collect(),
             );
@@ -845,7 +885,7 @@ impl<'a> Analyzer<'a> {
         for source in candidates {
             let table = source.table.named()?;
             let start = names.len();
-            if let Some(columns) = self.virtual_columns(table) {
+            if let Some(columns) = self.source_columns(source) {
                 names.extend(columns.iter().map(|col| {
                     let name = col.name.as_str();
                     (name, plain(name).then_some(name))
@@ -879,8 +919,8 @@ impl<'a> Analyzer<'a> {
             .filter_map(|source| Some((source, source.table.named()?)));
         for (source, table) in named {
             let reference = &source.reference;
-            if let Some(columns) = self.virtual_columns(table) {
-                let view = (!self.virtuals.contains_key(table))
+            if let Some(columns) = self.source_columns(source) {
+                let view = (source.rows.is_none())
                     .then(|| self.schema.source(table))
                     .flatten();
                 found.extend(
@@ -977,9 +1017,10 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() {
             return;
         }
+        let sources = scope.star_sources(reference);
         let reference = reference.map(str::to_lowercase);
-        let tables = scope.star_tables(reference.as_deref());
-        if let Some(description) = tables.iter().find_map(Table::opaque_description) {
+        let opaque = |source: &Source| source.table.opaque_description().map(str::to_string);
+        if let Some(description) = sources.iter().find_map(opaque) {
             return self.diag.record(
                 Rule::UnsupportedSyntax,
                 format!("`*` reads {description}, which sqlty does not read the columns of"),
@@ -998,18 +1039,10 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        if tables
-            .iter()
-            .any(|table| table.named().is_none_or(|table| !self.knows_table(table)))
-            || scope.is_empty()
-        {
+        if sources.iter().any(|source| !self.knows_source(source)) || scope.is_empty() {
             return self.diag.explain_silently();
         }
-        if tables
-            .iter()
-            .filter_map(Table::named)
-            .any(|table| self.has_unknown_star(table))
-        {
+        if sources.iter().any(|source| self.has_unknown_star(source)) {
             return self.explain_view_star(reference.as_deref(), scope);
         }
         self.diag.record(
@@ -1019,15 +1052,21 @@ impl<'a> Analyzer<'a> {
     }
 }
 
+const NAMED_TABLES: usize = 5;
+
 fn list(names: &[&str]) -> String {
-    let names: Vec<String> = names
-        .iter()
+    let named: Vec<String> = (names.iter())
+        .take(NAMED_TABLES)
         .map(|name| match *name {
             "" => "the subquery".to_string(),
             name => format!("`{name}`"),
         })
         .collect();
-    names.join(", ")
+    let named = named.join(", ");
+    match names.len().saturating_sub(NAMED_TABLES) {
+        0 => named,
+        more => format!("{named} and {more} more"),
+    }
 }
 
 fn untyped_column_message(column: &str, sql_type: &str) -> String {

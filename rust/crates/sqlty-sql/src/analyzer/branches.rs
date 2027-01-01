@@ -173,8 +173,11 @@ impl Analyzer<'_> {
 
     fn arm_nulls(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         let nullability = self.nullability(result, scope, facts);
+        if nullability.is_non_null() {
+            return nullability;
+        }
         let checked = self.checked(vec![Learned::default()], scope, facts);
-        if nullability.is_non_null() || checked.len() < 2 {
+        if checked.len() < 2 {
             return nullability;
         }
         let arms = checked

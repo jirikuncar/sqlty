@@ -26,6 +26,7 @@ KNOWN_DIFFERENCES: dict[str, str] = {
     "mysql:tests/mdtest/mysql/functions.md:579": "MySQL predicates are `int`; sqlty types `XOR` like `AND`",
     "mysql:tests/mdtest/mysql/functions.md:707": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
     "mysql:tests/mdtest/type_inference/query_shapes.md:396": "MySQL predicates are `int`; sqlty types `!x` like `NOT x`",
+    "mysql:tests/mdtest/type_inference/syntax.md:171": "MySQL predicates are `int`; sqlty types `RLIKE` like `LIKE`",
     "sqlite:tests/mdtest/sqlite/types.md:60": "`INT[]` has INTEGER affinity, but the JSON text ORMs store stays text",
     "sqlite:tests/mdtest/type_inference/query_shapes.md:567": "sqlty does not read the columns of a table function",
 }

@@ -150,27 +150,29 @@ CREATE TABLE t (i INT NOT NULL, x TEXT, tx TEXT NOT NULL, ts DATETIME NOT NULL, 
 ```
 
 ```sql
-SELECT extract(YEAR FROM d) AS a, _utf8mb4'a' AS b, _binary'a' AS c, position('a' IN tx) AS d, i MEMBER OF (j) AS e FROM t
+SELECT extract(YEAR FROM d) AS a, _utf8mb4'a' AS b, _binary'a' AS c, position('a' IN tx) AS d FROM t
 -- rules: a: mysql.syntax.extract / mysql.syntax.extract
 -- rules: b: mysql.syntax.introducer / mysql.syntax.introducer
 -- rules: c: mysql.syntax.binary-introducer / mysql.syntax.binary-introducer
 -- rules: d: mysql.string.bigint-2 / mysql.string.bigint-2
--- rules: e: common.syntax.member-of / common.syntax.member-of
 -- columns: a: int | None (BIGINT)
 -- columns: b: str (TEXT)
 -- columns: c: bytes (VARBINARY)
 -- columns: d: int (BIGINT)
--- columns: e: bool (BOOLEAN)
 
-SELECT MATCH (x) AGAINST ('a') AS a, tx RLIKE 'a' AS b, ceil(n) AS c, trim(x) AS d FROM t
+SELECT MATCH (x) AGAINST ('a') AS a, ceil(n) AS b, trim(x) AS c FROM t
 -- rules: a: common.syntax.match-against / common.syntax.match-against
--- rules: b: common.syntax.pattern / common.syntax.pattern
--- rules: c: mysql.math.integral / mysql.math.integral
--- rules: d: common.string.part / common.string.part
+-- rules: b: mysql.math.integral / mysql.math.integral
+-- rules: c: common.string.part / common.string.part
 -- columns: a: float (DOUBLE)
+-- columns: b: int (BIGINT)
+-- columns: c: str | None (TEXT)
+
+SELECT i MEMBER OF (j) AS a, tx RLIKE 'a' AS b FROM t
+-- rules: a: common.syntax.member-of / common.syntax.member-of
+-- rules: b: common.syntax.pattern / common.syntax.pattern
+-- columns: a: bool (BOOLEAN)
 -- columns: b: bool (BOOLEAN)
--- columns: c: int (BIGINT)
--- columns: d: str | None (TEXT)
 ```
 
 ## SQLite

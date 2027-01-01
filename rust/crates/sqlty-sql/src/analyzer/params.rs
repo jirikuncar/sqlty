@@ -1166,7 +1166,7 @@ impl<'a> Analyzer<'a> {
             return self.argument_params(rules, &args, scope, out);
         }
         let key = table_key(name, self.dialect);
-        let Some(types) = self.schema.function_args(&key, args.len()) else {
+        let Some(types) = self.schema.overloads(&key, args.len()).args else {
             return;
         };
         for (arg, typed) in args.iter().zip(types) {

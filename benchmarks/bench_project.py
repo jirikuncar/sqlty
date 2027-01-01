@@ -375,6 +375,7 @@ def scaling_queries(parts: int) -> dict[str, str]:
         "proven": f"SELECT {proven} FROM wide WHERE ({proven}) IS NOT NULL",
         "placeholders": f"SELECT c0 {shifted} AS v FROM wide",
         "literals": f"SELECT c0{" + '1'" * parts} AS v FROM wide",
+        "invalid_literals": f"SELECT c0{" + 'x'" * parts} AS v FROM wide",
         "likes": f"SELECT c0{" LIKE 'a'" * parts} AS v FROM wide",
         "locks": f"SELECT c0 FROM wide{' FOR UPDATE' * parts}",
         "unknown": f"SELECT missing FROM {', '.join(terms('chain t#', range(parts)))}",

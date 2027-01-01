@@ -11,6 +11,7 @@ use super::dialect::SqlDialect;
 use super::functions::{arg_list, positional_args};
 use super::memo::{first_column, Reporting};
 use super::names::object_name;
+use super::resolve::ColumnRef;
 use super::sources::Scope;
 
 use super::inference::TypeName;
@@ -514,13 +515,12 @@ impl<'a> Analyzer<'a> {
     }
 
     fn column_shape(&self, expr: &Expr, scope: &Scope) -> JsonShape {
-        let Some((_, table, column)) = self.locate_column(expr, scope) else {
-            return JsonShape::Any;
+        let found = self.resolve_reference(expr, scope).map(|found| found.found);
+        let shape = match found {
+            Some(ColumnRef::Virtual { column, .. }) => column.json.clone(),
+            _ => None,
         };
-        self.virtual_column(&table, &column)
-            .flatten()
-            .and_then(|col| col.json.clone())
-            .unwrap_or(JsonShape::Any)
+        shape.unwrap_or(JsonShape::Any)
     }
 
     fn column_shape_of(&self, col: &Column) -> JsonShape {
