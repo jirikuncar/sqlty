@@ -17,7 +17,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn function_rows(&self, name: &ObjectName, args: usize) -> Option<Vec<Column>> {
         let column = |name: String, typed: Typed| Column::from_typed(name, typed, Nulls::UNKNOWN);
         Some(
-            match self.schema.function(&table_key(name, self.dialect), args)? {
+            match (self.schema.overloads(&table_key(name, self.dialect), args)).returns? {
                 FunctionReturn::Rows(columns) | FunctionReturn::Row(_, columns) => columns
                     .iter()
                     .map(|col| col.column(self.dialect, Nulls::declared(col.not_null)))

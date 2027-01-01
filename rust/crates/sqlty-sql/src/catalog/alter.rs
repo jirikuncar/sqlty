@@ -151,8 +151,9 @@ impl Loader {
                 [only] => format!("{schema}.{only}"),
                 _ => self.new_key(&new_name, path),
             };
-            self.cache = None;
             self.move_relation(&key, new_key.clone());
+            self.refresh_relation(key.clone());
+            self.refresh_relation(new_key.clone());
             if self.inherited.contains(&key) {
                 self.inherited.insert(new_key.clone());
                 for rel in self.relations.values_mut() {
@@ -336,11 +337,10 @@ impl Loader {
         let dialect = self.dialect;
         let found = self
             .lookup(&self.types, &parts(&alter.name, dialect), path)
-            .and_then(|key| self.types.get_mut(&key));
-        let Some(def) = found else {
+            .and_then(|key| Some((self.types.get_mut(&key)?, key)));
+        let Some((def, key)) = found else {
             return false;
         };
-        self.cache = None;
         let applied = match def {
             TypeDef::Composite(fields) => alter
                 .operations
@@ -353,6 +353,7 @@ impl Loader {
             self.skipped
                 .push(("type", parts(&alter.name, dialect).join(".")));
         }
+        self.refresh_type(&key);
         true
     }
 
@@ -363,7 +364,7 @@ impl Loader {
         let Some((def, key)) = found else {
             return false;
         };
-        self.cache = None;
+        let changed = key.clone();
         if !matches!(alter.operation, AlterTypeOperation::AddValue(_)) {
             self.enum_labels.remove(&key);
         }
@@ -411,12 +412,14 @@ impl Loader {
                 self.type_aliases.remove(&new_key);
                 self.type_aliases.insert(key, new_key.clone());
                 self.types.insert(new_key, def);
+                self.cache = None;
             }
             (_, def) => {
                 *def = TypeDef::Unknown;
                 self.skipped.push(("type", alter.name.to_string()));
             }
         }
+        self.refresh_type(&changed);
         true
     }
 }

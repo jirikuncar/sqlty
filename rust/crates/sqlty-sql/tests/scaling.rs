@@ -526,6 +526,22 @@ fn literal_chains(n: usize) -> Measured {
     measured
 }
 
+fn word_operators(n: usize) -> Measured {
+    let matched = chain("name", " GLOB 'a' LIKE 'b' REGEXP 'c'", n);
+    let divided = chain("id", " DIV 2 * 3", n);
+    let mut measured = checked_in("sqlite", &format!("SELECT {matched} FROM t"));
+    measured.extend(checked_in("mysql", &format!("SELECT {divided} FROM t")));
+    measured
+}
+
+fn cases_over_checks(n: usize) -> Measured {
+    let each = |part: fn(usize) -> String, by: &str| (0..n).map(part).collect::<Vec<_>>().join(by);
+    let columns = each(|i| format!("c{i} TEXT CHECK (c{i} IN ('a', 'b'))"), ", ");
+    let (schema, _) = load_schema_with_skipped(&format!("CREATE TABLE w ({columns})"), "postgres");
+    let whens = each(|i| format!("WHEN c{i} = 'a' THEN 0"), " ");
+    checked(&format!("SELECT CASE {whens} END FROM w"), &schema)
+}
+
 fn sqlite_rewrites(n: usize) -> Measured {
     let is = vec!["id IS 1"; n].join(", ");
     let hex = vec!["0x1F"; n].join(", ");
@@ -541,15 +557,24 @@ fn repeated_locks(n: usize) -> Measured {
     )
 }
 
-fn overloads(n: usize) -> Measured {
-    let functions: String = (0..n)
+fn overloaded(n: usize) -> String {
+    (0..n)
         .map(|i| format!("CREATE FUNCTION f(a t{i}) RETURNS INT LANGUAGE sql AS 'SELECT 1';"))
-        .collect();
-    loaded(&functions)
+        .collect()
+}
+
+fn overloads(n: usize) -> Measured {
+    loaded(&overloaded(n))
+}
+
+fn calls_of_overloads(n: usize) -> Measured {
+    let (schema, _) = load_schema_with_skipped(&overloaded(n), "postgres");
+    let calls: Vec<String> = (0..n).map(|i| format!("f({i})")).collect();
+    checked(&format!("SELECT {}", calls.join(", ")), &schema)
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 33] = [
+const CASES: [Case; 36] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -582,7 +607,10 @@ const CASES: [Case; 33] = [
     Case { name: "literal chains", small: 32, large: 512, measure: literal_chains },
     Case { name: "sqlite rewrites", small: 512, large: 8192, measure: sqlite_rewrites },
     Case { name: "repeated locks", small: 256, large: 4096, measure: repeated_locks },
-    Case { name: "overloads", small: 64, large: 1024, measure: overloads },
+    Case { name: "word operators", small: 20, large: 320, measure: word_operators },
+    Case { name: "overloads", small: 1000, large: 16_000, measure: overloads },
+    Case { name: "calls of overloads", small: 128, large: 2048, measure: calls_of_overloads },
+    Case { name: "cases over checks", small: 64, large: 1024, measure: cases_over_checks },
 ];
 
 fn over_bound(case: &Case) -> Vec<String> {

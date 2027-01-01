@@ -11,6 +11,7 @@ mod losses;
 mod names;
 mod policies;
 mod read;
+mod readers;
 mod resolve;
 mod state;
 #[cfg(test)]
@@ -120,6 +121,48 @@ pub(crate) enum Aggregates {
     Never,
     Maybe,
     Always,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Overloads<'a> {
+    pub returns: Option<&'a FunctionReturn>,
+    pub args: Option<&'a [Typed]>,
+    pub strict: Option<bool>,
+    pub aggregates: Aggregates,
+}
+
+impl<'a> Overloads<'a> {
+    const NONE: Self = Overloads {
+        returns: None,
+        args: None,
+        strict: None,
+        aggregates: Aggregates::Never,
+    };
+
+    fn of(function: &'a Function) -> Self {
+        Overloads {
+            returns: Some(&function.returns),
+            args: Some(&function.args),
+            strict: Some(function.strict),
+            aggregates: match function.aggregate {
+                true => Aggregates::Always,
+                false => Aggregates::Never,
+            },
+        }
+    }
+
+    fn or(self, function: &'a Function) -> Self {
+        let other = Self::of(function);
+        Overloads {
+            returns: (self.returns).filter(|returns| same_return(returns, &function.returns)),
+            args: self.args.filter(|_| self.args == other.args),
+            strict: self.strict.map(|strict| strict && function.strict),
+            aggregates: match self.aggregates == other.aggregates {
+                true => self.aggregates,
+                false => Aggregates::Maybe,
+            },
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -901,14 +944,14 @@ impl Catalog {
             .map(Vec::as_slice)
     }
 
-    pub(crate) fn function(&self, name: &str, args: usize) -> Option<&FunctionReturn> {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
-        let mut fits = self.functions[key]
-            .iter()
-            .filter(|f| f.required <= args && args <= f.max);
-        let first = fits.next()?;
-        fits.all(|f| same_return(&f.returns, &first.returns))
-            .then_some(&first.returns)
+    fn overloads(&self, name: &str, args: usize) -> Overloads<'_> {
+        let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
+        let overloads = key.and_then(|key| self.functions.get(key));
+        let mut fits =
+            (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
+        fits.next().map_or(Overloads::NONE, |first| {
+            fits.fold(Overloads::of(first), Overloads::or)
+        })
     }
 
     pub(crate) fn returns_rows(&self, key: &str) -> bool {
@@ -917,38 +960,6 @@ impl Catalog {
                 .iter()
                 .any(|f| !matches!(f.returns, FunctionReturn::Scalar(_)))
         })
-    }
-
-    pub(crate) fn function_args(&self, name: &str, args: usize) -> Option<&[Typed]> {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
-        let mut fits = self.functions[key]
-            .iter()
-            .filter(|f| f.required <= args && args <= f.max);
-        let first = fits.next()?;
-        fits.all(|f| f.args == first.args)
-            .then_some(first.args.as_slice())
-    }
-
-    pub(crate) fn function_strict(&self, name: &str, args: usize) -> Option<bool> {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name))?;
-        let mut fits = self.functions[key]
-            .iter()
-            .filter(|f| f.required <= args && args <= f.max)
-            .peekable();
-        fits.peek()?;
-        Some(fits.all(|f| f.strict))
-    }
-
-    pub(crate) fn aggregates(&self, name: &str, args: usize) -> Aggregates {
-        let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
-        let overloads = key.and_then(|key| self.functions.get(key));
-        let fits =
-            || (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
-        match (fits().any(|f| f.aggregate), fits().all(|f| f.aggregate)) {
-            (false, _) => Aggregates::Never,
-            (true, false) => Aggregates::Maybe,
-            (true, true) => Aggregates::Always,
-        }
     }
 
     pub(crate) fn defines_function(&self, name: &str) -> bool {
@@ -1173,6 +1184,77 @@ mod tests {
             resolve::FUNCTIONS_RESOLVED.with(std::cell::Cell::get),
             2 * (200 + builtin)
         );
+    }
+
+    #[test]
+    fn test_type_index_and_path_changes_do_not_rebuild_the_catalog() {
+        let _ = pg("");
+        let builds = |step: &str, n: usize| {
+            let steps: String = (0..n)
+                .map(|i| {
+                    step.replace('#', &i.to_string())
+                        + &format!("CREATE VIEW v{i} AS SELECT id FROM t;")
+                })
+                .collect();
+            resolve::BUILDS.with(|count| count.set(0));
+            let _ = pg(&format!(
+                "CREATE TYPE mood AS ENUM ('a'); CREATE TABLE t (id int, m mood); CREATE VIEW v AS SELECT id FROM t; {steps} SET search_path TO public;"
+            ));
+            resolve::BUILDS.with(std::cell::Cell::get)
+        };
+        for step in [
+            "CREATE TYPE pair# AS (l int, r text);",
+            "CREATE DOMAIN d# AS text; DROP DOMAIN d#;",
+            "ALTER TYPE mood ADD VALUE 'v#';",
+            "CREATE SCHEMA s#; SET search_path TO s#, public;",
+            "CREATE INDEX i# ON t (id); DROP INDEX i#;",
+            "CREATE TABLE a# (id int); ALTER TABLE a# RENAME TO b#;",
+            "DROP SEQUENCE IF EXISTS q#;",
+            "DROP EXTENSION IF EXISTS q#;",
+        ] {
+            assert_eq!(builds(step, 2), builds(step, 16), "{step}");
+        }
+    }
+
+    #[test]
+    fn test_a_view_sees_the_types_of_its_place_in_the_script() {
+        let script = |steps: &[(&str, &str)]| {
+            let mut sql = String::from(
+                "CREATE SCHEMA s; CREATE TABLE t (a dom); CREATE VIEW first AS SELECT a FROM t;",
+            );
+            sql += "CREATE FUNCTION f() RETURNS dom LANGUAGE sql AS 'select 1';";
+            sql += "CREATE FUNCTION g(x dom) RETURNS TABLE (b dom) LANGUAGE sql AS 'select 1';";
+            for (i, (step, _)) in steps.iter().enumerate() {
+                sql += &format!("{step}; CREATE VIEW public.v{i} AS SELECT a, f() AS f FROM t;");
+                sql += &format!("CREATE VIEW public.w{i} AS SELECT b FROM g(NULL);");
+            }
+            let c = pg(&sql);
+            for (i, (step, expected)) in steps.iter().enumerate() {
+                let found = view_cols(&c, &format!("v{i}"));
+                let columns = [format!("a:{expected}"), format!("f:{expected}")];
+                assert_eq!(found, columns, "{step}");
+                let found = view_cols(&c, &format!("w{i}"));
+                assert_eq!(found, [format!("b:{expected}")], "{step}");
+            }
+        };
+        script(&[
+            ("SELECT 1", "DOM"),
+            ("CREATE DOMAIN dom AS int", "INT"),
+            ("DROP DOMAIN dom", "DOM"),
+            ("CREATE DOMAIN s.dom AS text", "DOM"),
+            ("SET search_path TO s, public", "TEXT"),
+            ("CREATE DOMAIN public.dom AS int", "TEXT"),
+            ("SET search_path TO public", "INT"),
+            ("SET search_path TO pg_catalog, s, public", "TEXT"),
+        ]);
+        script(&[
+            ("CREATE DOMAIN base AS int", "DOM"),
+            ("CREATE DOMAIN dom AS base", "INT"),
+            ("DROP DOMAIN base", "BASE"),
+            ("CREATE TYPE base AS (l int)", "BASE"),
+            ("ALTER TYPE base RENAME TO other", "BASE"),
+            ("CREATE DOMAIN base AS text", "TEXT"),
+        ]);
     }
 
     #[test]

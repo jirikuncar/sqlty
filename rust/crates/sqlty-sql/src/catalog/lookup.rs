@@ -3,12 +3,13 @@ use std::ops::Deref;
 
 use rustc_hash::FxHashMap;
 
-use super::{Catalog, Relation, SchemaColumn, TableRelation};
+use super::{Catalog, Overloads, Relation, SchemaColumn, TableRelation};
 use crate::column::Column;
 
 pub(crate) struct Lookup<'a> {
     catalog: &'a Catalog,
     found: RefCell<FxHashMap<Box<str>, Option<&'a Relation>>>,
+    functions: RefCell<FxHashMap<Box<str>, FxHashMap<usize, Overloads<'a>>>>,
 }
 
 impl<'a> Lookup<'a> {
@@ -16,6 +17,7 @@ impl<'a> Lookup<'a> {
         Self {
             catalog,
             found: RefCell::default(),
+            functions: RefCell::default(),
         }
     }
 
@@ -33,6 +35,20 @@ impl<'a> Lookup<'a> {
         }
         let found = self.catalog.find(name);
         self.found.borrow_mut().insert(name.into(), found);
+        found
+    }
+
+    pub(crate) fn overloads(&self, name: &str, args: usize) -> Overloads<'a> {
+        if self.catalog.functions.is_empty() {
+            return Overloads::NONE;
+        }
+        let mut functions = self.functions.borrow_mut();
+        if let Some(found) = functions.get(name).and_then(|counts| counts.get(&args)) {
+            return *found;
+        }
+        let found = self.catalog.overloads(name, args);
+        let counts = functions.entry(name.into()).or_default();
+        counts.insert(args, found);
         found
     }
 

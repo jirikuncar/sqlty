@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ use super::columns::RawColumn;
 use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
+use super::readers::TypeReaders;
 use super::view_writes::ViewKind;
 use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 
@@ -192,7 +194,37 @@ pub(super) struct RawFunction {
     pub(super) returns: RawReturn,
     pub(super) strict: bool,
     pub(super) aggregate: bool,
-    pub(super) signature: Box<str>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct RawOverloads {
+    in_order: BTreeMap<usize, RawFunction>,
+    by_signature: FxHashMap<Box<str>, usize>,
+}
+
+impl RawOverloads {
+    pub(super) fn add(&mut self, signature: Box<str>, function: RawFunction) {
+        let last = self.in_order.last_key_value();
+        let at = last.map_or(0, |(last, _)| last + 1);
+        if let Some(replaced) = self.by_signature.insert(signature, at) {
+            self.in_order.remove(&replaced);
+        }
+        self.in_order.insert(at, function);
+    }
+
+    pub(super) fn remove(&mut self, signature: &str) {
+        if let Some(at) = self.by_signature.remove(signature) {
+            self.in_order.remove(&at);
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.in_order.is_empty()
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = &RawFunction> {
+        self.in_order.values()
+    }
 }
 
 #[derive(Clone)]
@@ -278,7 +310,7 @@ pub(super) struct Loader {
     pub(super) relations: FxHashMap<String, Rel>,
     pub(super) types: FxHashMap<String, TypeDef>,
     pub(super) enum_labels: FxHashMap<String, FxHashSet<String>>,
-    pub(super) functions: FxHashMap<String, Vec<RawFunction>>,
+    pub(super) functions: FxHashMap<String, RawOverloads>,
     pub(super) unknown_functions: FxHashSet<String>,
     pub(super) extensions: FxHashMap<String, String>,
     pub(super) search_path: Vec<String>,
@@ -289,6 +321,7 @@ pub(super) struct Loader {
     pub(super) skipped: Vec<SkippedObject>,
     pub(super) overrides: Arc<TypeOverrides>,
     pub(super) returned_by: FxHashMap<String, FxHashSet<String>>,
+    pub(super) readers: TypeReaders,
     pub(super) inherited: FxHashSet<String>,
     pub(super) held: usize,
     pub(super) numbered: u32,
@@ -330,6 +363,7 @@ impl Loader {
             type_aliases: FxHashMap::default(),
             returned_by: FxHashMap::default(),
             overrides: Arc::default(),
+            readers: TypeReaders::default(),
             inherited: FxHashSet::default(),
             held: 0,
             numbered: 0,
@@ -363,6 +397,7 @@ impl Loader {
             skipped: self.skipped.clone(),
             overrides: Arc::clone(&self.overrides),
             returned_by: self.returned_by.clone(),
+            readers: TypeReaders::default(),
             inherited: self.inherited.clone(),
             held: self.held,
             numbered: self.numbered,
@@ -478,10 +513,11 @@ impl Loader {
         });
         self.defined
             .extend(moved.map(|defined| (to.clone(), defined)));
-        let replaced = self
-            .relations
-            .remove(from)
-            .and_then(|moved| self.relations.insert(to, moved));
+        let moved = self.relations.remove(from);
+        if let Some(Rel::Table(table)) = &moved {
+            self.readers.table(&to, table, self.dialect);
+        }
+        let replaced = moved.and_then(|moved| self.relations.insert(to, moved));
         self.held = self
             .held
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
@@ -546,6 +582,9 @@ impl Loader {
                     }
                 }
                 let rel = self.within_limits(&key, rel);
+                if let Rel::Table(table) = &rel {
+                    self.readers.table(&key, table, self.dialect);
+                }
                 self.relations.insert(key.clone(), rel);
             }
             None => {
@@ -558,6 +597,10 @@ impl Loader {
                 self.instead.remove(&key);
             }
         }
+        self.refresh_relation(key);
+    }
+
+    pub(super) fn refresh_relation(&mut self, key: String) {
         if self.cache.is_none() {
             return;
         }
@@ -628,10 +671,10 @@ impl Loader {
             },
             Taint::Type => match self.lookup(&self.types, name, path) {
                 Some(key) => {
-                    self.cache = None;
                     self.skipped.push(("type", name.join(".")));
                     self.enum_labels.remove(&key);
-                    self.types.insert(key, TypeDef::Unknown);
+                    self.types.insert(key.clone(), TypeDef::Unknown);
+                    self.refresh_type(&key);
                     true
                 }
                 None => false,

@@ -33,7 +33,8 @@ impl Analyzer<'_> {
         let args = arg_list(&func.args).len();
         let defined = self
             .schema
-            .aggregates(&table_key(&func.name, self.dialect), args);
+            .overloads(&table_key(&func.name, self.dialect), args)
+            .aggregates;
         let builtin = || signatures(self.dialect, &self.builtin_name(&func.name));
         match defined {
             Aggregates::Always if builtin().iter().any(|s| s.accepts(args)) => Aggregates::Maybe,
