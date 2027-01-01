@@ -88,7 +88,7 @@ fn head<'e>(node: &'e Expr, ctx: &'e Context<'_>) -> Option<&'e str> {
     match node {
         Expr::Name(name) => {
             let id = name.id.as_str();
-            Some(ctx.aliases.get(id).map_or(id, String::as_str))
+            Some(ctx.aliases.get(id).unwrap_or(id))
         }
         Expr::Attribute(attr) => Some(attr.attr.as_str()),
         _ => None,

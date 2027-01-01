@@ -29,7 +29,10 @@ use crate::types::ty::Ty;
 fn target(source: &Source, dotted: &str) -> Option<(String, String)> {
     let (functions, modules) = source.targets();
     match dotted.rsplit_once('.') {
-        None => functions.get(dotted).cloned(),
+        None => {
+            let (module, name) = functions.get(dotted)?;
+            Some((module.to_string(), name.to_string()))
+        }
         Some((prefix, name)) => Some((module_of(prefix, modules), name.to_string())),
     }
 }
@@ -517,9 +520,9 @@ impl Builder {
                         .0
                         .iter()
                         .filter(|(local, (_, original))| {
-                            names.contains(original) && !names.contains(*local)
+                            names.contains(original.as_str()) && !names.contains(local.as_str())
                         })
-                        .map(|(local, _)| local.clone()),
+                        .map(|(local, _)| local.to_string()),
                 );
             }
             names.extend(renamed.iter().cloned());
@@ -680,7 +683,7 @@ impl HelperIndex {
         let (module, name) = match dotted.rsplit_once('.') {
             None => functions
                 .get(dotted)
-                .map(|(m, o)| (m.clone(), o.as_str()))?,
+                .map(|(m, o)| (m.to_string(), o.as_str()))?,
             Some((prefix, name)) => (module_of(prefix, modules), name),
         };
         self.tree.value(&module, name, Source::function, 0)

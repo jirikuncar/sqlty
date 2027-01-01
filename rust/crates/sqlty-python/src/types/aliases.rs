@@ -1,5 +1,6 @@
-use foldhash::{HashMap, HashMapExt};
 use std::sync::LazyLock;
+
+use ruff_python_ast::name::Name;
 
 use crate::frozen::{Frozen, Table};
 use crate::imports::{Import, TYPING_MODULES};
@@ -24,7 +25,7 @@ const TYPING_ALL: &str =
 static TYPING: LazyLock<Table> = LazyLock::new(|| {
     TYPING_ALL
         .split_whitespace()
-        .map(|name| (name.to_string(), name.to_string()))
+        .map(|name| (Name::new_static(name), Name::new_static(name)))
         .collect()
 });
 
@@ -33,14 +34,14 @@ static TYPING: LazyLock<Table> = LazyLock::new(|| {
 /// an import from another module hides the name.
 #[derive(Clone, Debug, Default)]
 pub struct TypingAliases {
-    names: Frozen<Option<String>>,
+    names: Frozen<Option<Name>>,
     star: bool,
 }
 
 impl TypingAliases {
     /// The aliases the imports `entries`, in order, bind.
     pub fn of(entries: &[Import]) -> Self {
-        let mut names: HashMap<String, Option<String>> = HashMap::new();
+        let mut names: Vec<(Name, Option<Name>)> = Vec::with_capacity(entries.len());
         let mut star = false;
         for entry in entries {
             let typing = match &entry.module {
@@ -50,26 +51,29 @@ impl TypingAliases {
             match (typing, entry.original.as_str()) {
                 (true, "*") if entry.module.is_some() => {
                     star = true;
-                    names.retain(|name, _| TYPING.get(name).is_none());
+                    names.retain(|(name, _)| TYPING.get(name).is_none());
                 }
                 (true, _) => {
-                    names.insert(entry.local.clone(), Some(entry.original.clone()));
+                    names.push((entry.local.clone(), Some(entry.original.clone())));
                 }
                 (false, "*") => {}
                 (false, _) => {
-                    let bound = entry.local.split('.').next().unwrap_or_default();
-                    names.insert(bound.to_string(), None);
+                    let bound = match entry.local.split_once('.') {
+                        Some((root, _)) => Name::new(root),
+                        None => entry.local.clone(),
+                    };
+                    names.push((bound, None));
                 }
             }
         }
         Self {
-            names: names.into(),
+            names: names.into_iter().collect(),
             star,
         }
     }
 
     /// The aliases of `(local, original)` pairs, a later pair winning.
-    pub fn pairs(pairs: &[(String, String)]) -> Self {
+    pub fn pairs(pairs: &[(Name, Name)]) -> Self {
         Self {
             names: pairs
                 .iter()
@@ -85,10 +89,10 @@ impl TypingAliases {
     }
 
     /// The `typing` member or module `name` stands for.
-    pub fn get(&self, name: &str) -> Option<&String> {
+    pub fn get(&self, name: &str) -> Option<&str> {
         match self.names.get(name) {
-            Some(found) => found.as_ref(),
-            None if self.star => TYPING.get(name),
+            Some(found) => found.as_deref(),
+            None if self.star => TYPING.get(name).map(Name::as_str),
             None => None,
         }
     }

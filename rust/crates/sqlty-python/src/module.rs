@@ -8,6 +8,7 @@
 //! - [`Facts::typing_aliases`]: local names of `typing` objects, a later pair wins.
 //! - [`Facts::driver_calls`]: see [`crate::drivers`].
 
+use ruff_python_ast::name::Name;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, ExprCall};
 use ruff_text_size::Ranged;
@@ -32,7 +33,7 @@ pub struct Facts {
     /// `(offset, callee)` of each `X[T](...)` whose `T` is `typing.Any`.
     pub any_calls: Vec<(usize, String)>,
     /// `(local, original)` names of `typing` and its members, a later pair wins.
-    pub typing_aliases: Vec<(String, String)>,
+    pub typing_aliases: Vec<(Name, Name)>,
     /// Driver calls running a known query, by the offset of the query.
     pub driver_calls: Vec<DriverCall>,
 }
@@ -46,7 +47,7 @@ pub struct Facts {
 ///
 /// let found = facts("from typing import Any as A\nfrom m import run as r\nr(SQL[A]('x'))\n", (3, 14)).unwrap();
 /// assert_eq!(found.names, ["r"]);
-/// assert_eq!(found.typing_aliases, [("A".to_string(), "Any".to_string())]);
+/// assert_eq!(found.typing_aliases, [("A".into(), "Any".into())]);
 /// assert_eq!(found.any_calls, [(53, "SQL".to_string())]);
 /// ```
 pub fn facts(source: &str, version: Version) -> Option<Facts> {
@@ -98,7 +99,7 @@ struct Aliases<'p>(&'p TypingAliases);
 
 impl Aliases<'_> {
     fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+        self.0.get(name)
     }
 
     fn member<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {

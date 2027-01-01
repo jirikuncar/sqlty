@@ -1,14 +1,14 @@
 //! Maps read after they are built, kept as sorted slices: every module holds its tables for
 //! the whole run, and a hash table would hold its spare capacity for each of them.
 
-use std::collections::HashMap;
+use ruff_python_ast::name::Name;
 
 /// Entries sorted by key, one per key.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frozen<V>(Box<[(String, V)]>);
+pub struct Frozen<V>(Box<[(Name, V)]>);
 
 /// Local names to dotted names.
-pub type Table = Frozen<String>;
+pub type Table = Frozen<Name>;
 
 impl<V> Default for Frozen<V> {
     fn default() -> Self {
@@ -29,12 +29,12 @@ impl<V> Frozen<V> {
     }
 
     /// The entries, by key.
-    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&String, &V)> {
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&Name, &V)> {
         self.0.iter().map(|(key, value)| (key, value))
     }
 
     /// The keys, in order.
-    pub fn keys(&self) -> impl ExactSizeIterator<Item = &String> {
+    pub fn keys(&self) -> impl ExactSizeIterator<Item = &Name> {
         self.0.iter().map(|(key, _)| key)
     }
 
@@ -44,17 +44,9 @@ impl<V> Frozen<V> {
     }
 }
 
-impl<V, S> From<HashMap<String, V, S>> for Frozen<V> {
-    fn from(map: HashMap<String, V, S>) -> Self {
-        let mut entries: Vec<(String, V)> = map.into_iter().collect();
-        entries.sort_unstable_by(|(a, _), (b, _)| a.cmp(b));
-        Self(entries.into_boxed_slice())
-    }
-}
-
-impl<V> FromIterator<(String, V)> for Frozen<V> {
-    fn from_iter<I: IntoIterator<Item = (String, V)>>(pairs: I) -> Self {
-        let mut entries: Vec<(String, V)> = pairs.into_iter().collect();
+impl<V> FromIterator<(Name, V)> for Frozen<V> {
+    fn from_iter<I: IntoIterator<Item = (Name, V)>>(pairs: I) -> Self {
+        let mut entries: Vec<(Name, V)> = pairs.into_iter().collect();
         entries.reverse();
         entries.sort_by(|(a, _), (b, _)| a.cmp(b));
         entries.dedup_by(|earlier, later| earlier.0 == later.0);

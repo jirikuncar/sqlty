@@ -168,7 +168,7 @@ pub(crate) fn string_at(source: &str, pos: usize) -> Option<usize> {
 
 pub(crate) fn tokenize(source: &str) -> Vec<Token> {
     let bytes = source.as_bytes();
-    let mut tokens = Vec::new();
+    let mut tokens = Vec::with_capacity(source.len() / 6);
     let (mut i, mut depth) = (0, 0usize);
     while i < bytes.len() {
         match bytes[i] {
