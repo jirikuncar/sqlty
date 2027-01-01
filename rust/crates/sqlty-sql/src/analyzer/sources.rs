@@ -1,4 +1,4 @@
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -75,6 +75,14 @@ pub(super) struct Scope {
     sources: Vec<Source>,
     index: OnceCell<FxHashMap<Box<str>, usize>>,
     correlated: OnceCell<(Rc<Scope>, Rc<Scope>)>,
+    holders: RefCell<Holders>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Holders {
+    read: usize,
+    named: FxHashMap<String, Vec<usize>>,
+    unlisted: Vec<usize>,
 }
 
 const SCANNED: usize = 8;
@@ -98,6 +106,35 @@ impl Scope {
         self.sources.rotate_left(1);
         self.index = OnceCell::new();
         self.correlated = OnceCell::new();
+        self.holders = RefCell::default();
+    }
+
+    pub(super) fn holders(
+        &self,
+        column: &str,
+        listed: impl Fn(&Source) -> Option<Vec<String>>,
+    ) -> Option<Vec<usize>> {
+        if self.sources.len() <= SCANNED {
+            return None;
+        }
+        let mut holders = self.holders.borrow_mut();
+        let read = std::mem::replace(&mut holders.read, self.sources.len());
+        for (at, source) in self.sources.iter().enumerate().skip(read) {
+            match listed(source) {
+                Some(names) => {
+                    for name in names {
+                        holders.named.entry(name).or_default().push(at);
+                    }
+                }
+                None => holders.unlisted.push(at),
+            }
+        }
+        let named = holders.named.get(&column.to_lowercase());
+        let mut found = named.cloned().unwrap_or_default();
+        found.extend(&holders.unlisted);
+        found.sort_unstable();
+        found.dedup();
+        Some(found)
     }
 
     pub(super) fn with_outer(&self, outer: &Rc<Scope>) -> Rc<Scope> {
@@ -160,6 +197,7 @@ impl From<Vec<Source>> for Scope {
             sources,
             index: OnceCell::new(),
             correlated: OnceCell::new(),
+            holders: RefCell::default(),
         }
     }
 }

@@ -557,6 +557,19 @@ fn repeated_locks(n: usize) -> Measured {
     )
 }
 
+fn bare_names_over_joins(n: usize) -> Measured {
+    let tables: String = (0..n)
+        .map(|i| format!("CREATE TABLE j{i} (k{i} INT, v{i} TEXT);"))
+        .collect();
+    let (schema, _) = load_schema_with_skipped(&tables, "postgres");
+    let names: Vec<String> = (0..n).map(|i| format!("k{i}")).collect();
+    let joins: String = (1..n).map(|i| format!(" JOIN j{i} ON true")).collect();
+    checked(
+        &format!("SELECT {} FROM j0{joins}", names.join(", ")),
+        &schema,
+    )
+}
+
 fn overloaded(n: usize) -> String {
     (0..n)
         .map(|i| format!("CREATE FUNCTION f(a t{i}) RETURNS INT LANGUAGE sql AS 'SELECT 1';"))
@@ -574,7 +587,7 @@ fn calls_of_overloads(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 36] = [
+const CASES: [Case; 37] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -608,6 +621,7 @@ const CASES: [Case; 36] = [
     Case { name: "sqlite rewrites", small: 512, large: 8192, measure: sqlite_rewrites },
     Case { name: "repeated locks", small: 256, large: 4096, measure: repeated_locks },
     Case { name: "word operators", small: 20, large: 320, measure: word_operators },
+    Case { name: "bare names over joins", small: 64, large: 1024, measure: bare_names_over_joins },
     Case { name: "overloads", small: 1000, large: 16_000, measure: overloads },
     Case { name: "calls of overloads", small: 128, large: 2048, measure: calls_of_overloads },
     Case { name: "cases over checks", small: 64, large: 1024, measure: cases_over_checks },

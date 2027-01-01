@@ -12,7 +12,7 @@ use crate::diagnostics::{NameDiagnostic, Related, Rule, NO_HOST_TYPE};
 use crate::highlight::Highlight;
 use crate::signatures::{set_returning, signatures};
 
-use super::context::Analyzer;
+use super::context::{Analyzer, Rows};
 use super::dialect::SqlDialect;
 use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
@@ -338,9 +338,8 @@ impl<'a> Analyzer<'a> {
             Some(qualifier) => scope.find(&lowercase(&qualifier.value)).is_some(),
             None => {
                 let column = folded(column, self.dialect);
-                scope
-                    .iter()
-                    .any(|source| self.source_column(source, &column).is_some())
+                let mut holders = self.holders(scope, &column);
+                holders.any(|source| self.source_column(source, &column).is_some())
             }
         }
     }
@@ -371,7 +370,8 @@ impl<'a> Analyzer<'a> {
         let (source, column, parts, (table, original, found)) = match expr {
             Expr::Identifier(ident) => {
                 let column = folded(ident, self.dialect);
-                let (source, read) = sources(scope, &self.outer)
+                let (source, read) = (self.holders(scope, &column))
+                    .chain(self.holders(&self.outer, &column))
                     .find_map(|source| Some((source, self.source_column(source, &column)?)))?;
                 if let Some((merges, merged)) = self.merged_from(source, &column) {
                     let kept = self.key(merged.keys.first()?, &merges.sources)?;
@@ -437,6 +437,35 @@ impl<'a> Analyzer<'a> {
     pub(super) fn merged_key(&self, expr: &Expr, scope: &Scope) -> Option<AnyOf> {
         let (sources, merged) = self.merged_reference(expr, scope)?;
         self.own_key(&merged, sources)
+    }
+
+    fn holders<'s>(&self, scope: &'s Scope, column: &str) -> impl Iterator<Item = &'s Source> {
+        let indexed = match self.system_column(column) {
+            Some(_) => None,
+            None => scope.holders(column, |source| self.source_names(source)),
+        };
+        let scanned: &[Source] = if indexed.is_some() { &[] } else { scope };
+        let indexed = indexed.into_iter().flatten();
+        (scanned.iter()).chain(indexed.filter_map(|at| scope.get(at)))
+    }
+
+    fn source_names(&self, source: &Source) -> Option<Vec<String>> {
+        let Some(table) = source.table.named() else {
+            return Some(Vec::new());
+        };
+        if source.rows.is_none() && self.virtuals.contains_key(table) {
+            return None;
+        }
+        let renames = source.renames.iter().flat_map(|renames| renames.iter());
+        let aliases = renames.map(|name| name.alias.as_str());
+        let rows = source.rows.iter().flat_map(Rows::names);
+        let read = source.rows.is_none().then_some(table);
+        let view = read.and_then(|table| self.schema.view(table));
+        let view = view.into_iter().flatten().map(|column| &*column.name);
+        let columns = read.and_then(|table| self.schema.table(table));
+        let columns = columns.into_iter().flatten().map(|column| &*column.name);
+        let names = aliases.chain(rows).chain(view).chain(columns);
+        Some(names.map(str::to_lowercase).collect())
     }
 
     pub(super) fn source_column<'r>(
@@ -630,8 +659,7 @@ impl<'a> Analyzer<'a> {
         {
             return;
         }
-        let mut having: Vec<&Source> = scope
-            .iter()
+        let mut having: Vec<&Source> = (self.holders(scope, &column))
             .filter(|source| self.source_column(source, &column).is_some())
             .collect();
         having.dedup_by(|a, b| a.reference == b.reference);

@@ -279,6 +279,10 @@ pub(super) struct Rows {
 }
 
 impl Rows {
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.columns.iter().map(|column| column.name.as_str())
+    }
+
     pub(super) fn find(&self, column: &str, same: impl Fn(&str) -> bool) -> Option<&Column> {
         match &self.names {
             Some(index) => index.find(&self.columns, column, same),
