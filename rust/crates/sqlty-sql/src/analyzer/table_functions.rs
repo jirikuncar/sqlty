@@ -9,7 +9,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
-use super::functions::{arg_list, function_name, is_aggregate_call};
+use super::functions::{arg_list, function_name};
 use super::inference::{rows_rules, RowShape, RowsRule};
 use super::misplaced_calls::any_call;
 use super::names::{rename_columns, table_key};
@@ -207,7 +207,7 @@ impl Analyzer<'_> {
                     over: None,
                     within_group: Vec::new(),
                 });
-                if is_aggregate_call(&call, self.dialect)
+                if self.is_aggregate(&call)
                     || self
                         .function_rule(&name.to_uppercase(), args, scope)?
                         .is_none()

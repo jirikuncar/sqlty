@@ -112,6 +112,14 @@ pub(crate) struct Function {
     pub returns: FunctionReturn,
     /// `STRICT`: NULL exactly when an argument is. Any other function may return NULL.
     pub strict: bool,
+    pub aggregate: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Aggregates {
+    Never,
+    Maybe,
+    Always,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -929,6 +937,18 @@ impl Catalog {
             .peekable();
         fits.peek()?;
         Some(fits.all(|f| f.strict))
+    }
+
+    pub(crate) fn aggregates(&self, name: &str, args: usize) -> Aggregates {
+        let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
+        let overloads = key.and_then(|key| self.functions.get(key));
+        let fits =
+            || (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
+        match (fits().any(|f| f.aggregate), fits().all(|f| f.aggregate)) {
+            (false, _) => Aggregates::Never,
+            (true, false) => Aggregates::Maybe,
+            (true, true) => Aggregates::Always,
+        }
     }
 
     pub(crate) fn defines_function(&self, name: &str) -> bool {

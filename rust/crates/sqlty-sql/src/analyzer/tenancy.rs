@@ -14,7 +14,6 @@ use sqlparser::ast::{
 
 use super::ast::{conjuncts, strip};
 use super::context::{Analyzer, Branch, Carried, TenantSink, Unpinned};
-use super::grouping::has_aggregate;
 use super::names::{object_name, table_key};
 use super::sources::{any_merging_join, relation_name, Scope};
 use super::writes::{assigned_values, written_rows};
@@ -212,7 +211,7 @@ impl Analyzer<'_> {
             || !matches!(&select.group_by, GroupByExpr::Expressions(keys, _) if keys.is_empty())
             || select.projection.iter().any(|item| {
                 matches!(item, SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. }
-                    if has_aggregate(expr, self.dialect))
+                    if self.has_aggregate(expr))
             });
         let mut passed = Vec::new();
         for item in &select.projection {

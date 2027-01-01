@@ -436,10 +436,13 @@ impl<'a> Analyzer<'a> {
         {
             return self.function_type(Returns::FirstKnown, &args, scope);
         }
+        if self.is_undecided_aggregate(func) {
+            return Ok(Typed::UNKNOWN);
+        }
         let arg = args.first().copied();
         if let Some((rule, typed)) = self.function_rule(&name, &args, scope)? {
             return match rule.result {
-                FunctionType::Ordered | FunctionType::OrderedMean => {
+                FunctionType::Ordered | FunctionType::OrderedMean | FunctionType::OrderedMedian => {
                     self.ordered_typed(rule.result, func, arg, scope)
                 }
                 _ => self.ruled_typed(rule, &typed, &args, scope),
@@ -463,9 +466,10 @@ impl<'a> Analyzer<'a> {
             FunctionType::ArgumentAs(sql) => at(0).with_sql(sql, self.dialect),
             FunctionType::Code => self.sum(at(0), args.first().copied(), scope)?,
             FunctionType::Returns(returns) => self.function_type_of(returns, args, typed, scope)?,
-            FunctionType::Unknown | FunctionType::Ordered | FunctionType::OrderedMean => {
-                Typed::UNKNOWN
-            }
+            FunctionType::Unknown
+            | FunctionType::Ordered
+            | FunctionType::OrderedMean
+            | FunctionType::OrderedMedian => Typed::UNKNOWN,
         })
     }
 
@@ -480,7 +484,10 @@ impl<'a> Analyzer<'a> {
         let Some(value) = within.or(arg) else {
             return Ok(Typed::UNKNOWN);
         };
-        let ordered = self.expr(value, scope)?;
+        let ordered = match result {
+            FunctionType::OrderedMedian => self.median(value, scope)?,
+            _ => self.expr(value, scope)?,
+        };
         let typed = match (result, operand_type(&ordered)) {
             (FunctionType::OrderedMean, Some(TypeName::Interval)) => ordered,
             (FunctionType::OrderedMean, _) => from_sql_type("DOUBLE", self.dialect),
@@ -492,6 +499,13 @@ impl<'a> Analyzer<'a> {
             (true, None) => Typed::UNKNOWN,
             (false, _) => typed,
         })
+    }
+
+    fn median(&self, value: &Expr, scope: &Scope) -> Inferred<Typed> {
+        match self.applied_rule(function_rules("MEDIAN"), &[value], scope)? {
+            Some((rule, typed)) => self.ruled_typed(rule, &typed, &[value], scope),
+            None => Ok(Typed::UNKNOWN),
+        }
     }
 
     fn user_call_typed(&self, func: &Function) -> Typed {

@@ -9,7 +9,6 @@ use sqlparser::ast::{
 
 use super::context::{Analyzer, Barred};
 use super::dialect::SqlDialect;
-use super::functions::is_aggregate_call;
 use super::sources::Scope;
 use crate::diagnostics::Rule;
 use crate::signatures::signatures;
@@ -296,8 +295,10 @@ impl Analyzer<'_> {
             FunctionArguments::List(list) => list.args.len(),
             _ => 0,
         };
-        let (mut accepted, mut window, mut aggregate) =
-            (false, true, is_aggregate_call(call, self.dialect));
+        if func.over.is_none() && self.defines_aggregate(func) {
+            return Some(Call::Aggregate);
+        }
+        let (mut accepted, mut window, mut aggregate) = (false, true, self.is_aggregate(call));
         for signature in signatures(self.dialect, &name.value) {
             if signature.accepts(count) {
                 let page = signature.page();

@@ -29,6 +29,7 @@ use super::inference::{
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
 use super::operand_types;
+use super::operators::takes_other_type;
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
@@ -949,6 +950,11 @@ impl<'a> Analyzer<'a> {
             }
             (Some(Parameter::Type(sql)), _) => {
                 out.add(index, self.param_typed(sql), Nullability::Unknown);
+            }
+            (None, _) if takes_other_type(op) => {
+                if let Some((_, read)) = self.beside_untyped(op, &typed, left) {
+                    out.add(index, strip(read), Nullability::Unknown);
+                }
             }
             (None, _) => {}
         }

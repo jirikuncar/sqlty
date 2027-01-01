@@ -355,11 +355,14 @@ pub(super) fn rule_argument(arg: Option<&Expr>, typed: &Typed) -> Option<Operand
     }
 }
 
-fn is_untyped(expr: &Expr) -> bool {
+pub(super) fn is_untyped(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => is_untyped(inner),
         Expr::Value(value) => {
-            matches!(value.value, Value::SingleQuotedString(_) | Value::Null)
+            matches!(
+                value.value,
+                Value::SingleQuotedString(_) | Value::Null | Value::Placeholder(_)
+            )
         }
         _ => false,
     }
@@ -390,7 +393,11 @@ pub(crate) fn is_aggregate_call(expr: &Expr, dialect: SqlDialect) -> bool {
         return false;
     };
     let name = function_name(func);
-    let scalar_min_max =
-        matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
-    func.over.is_none() && !scalar_min_max && aggregate(&name, dialect).is_some()
+    func.over.is_none()
+        && !is_scalar_min_max(&name, positional_args(&func.args).len(), dialect)
+        && aggregate(&name, dialect).is_some()
+}
+
+pub(super) fn is_scalar_min_max(name: &str, args: usize, dialect: SqlDialect) -> bool {
+    matches!(name, "MIN" | "MAX") && args >= 2 && dialect != SqlDialect::Other("duckdb")
 }

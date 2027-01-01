@@ -1,6 +1,18 @@
 # PostgreSQL `||`: JSONB, then arrays, then the common rules (text).
 
 [[rule]]
+id = "postgres.concat.text-jsonb"
+signatures = [
+    "StringConcat(@text, JSONB) -> TEXT",
+    "StringConcat(JSONB, @text) -> TEXT",
+]
+dialects = ["postgres"]
+reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (text || anynonarray → text)"
+versions.postgres = ">=0"
+docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
+reasoning = "A `text` value turns the other side into text. A literal has no type yet, so it is read as jsonb."
+
+[[rule]]
 id = "postgres.concat.jsonb"
 signatures = ["StringConcat(JSONB, _) -> JSONB"]
 dialects = ["postgres"]
@@ -31,21 +43,21 @@ reasoning = "Two arrays concatenate into an array of their common element type."
 
 [[rule]]
 id = "postgres.concat.array"
-signatures = ["StringConcat(@array, _) -> @left"]
+signatures = ["StringConcat(@array, _) -> @appended"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.19, Table 9.54 Array Operators (anycompatiblearray || anycompatible → anycompatiblearray)"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-OPERATORS-TABLE"
-reasoning = "Appending an element keeps the array's type."
+reasoning = "The elements and the appended value get their common type."
 
 [[rule]]
 id = "postgres.concat.array-right"
-signatures = ["StringConcat(_, @array) -> @right"]
+signatures = ["StringConcat(_, @array) -> @appended"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.19, Table 9.54 Array Operators (anycompatible || anycompatiblearray → anycompatiblearray)"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-OPERATORS-TABLE"
-reasoning = "Prepending an element keeps the array's type."
+reasoning = "The prepended value and the elements get their common type."
 
 [[rule]]
 id = "postgres.concat.bytea"

@@ -188,7 +188,7 @@ Verified by: tests/mdtest/postgres/schema/order_independence.md, tests/test_sche
 
 r[sql.schema.statements]
 `CREATE TABLE`, `ALTER TABLE`, `CREATE VIEW`, `CREATE TYPE` (enum, composite), `CREATE
-DOMAIN`, `CREATE FUNCTION`, `CREATE EXTENSION`, table inheritance and `search_path` MUST
+DOMAIN`, `CREATE FUNCTION`, `CREATE AGGREGATE`, `CREATE EXTENSION`, table inheritance and `search_path` MUST
 change the catalog as the database would. A statement that cannot be applied MUST leave
 the rest of the schema loaded.
 Verified by: tests/mdtest/postgres/schema/alter_table.md, tests/mdtest/postgres/schema/functions.md, tests/mdtest/postgres/schema/inheritance.md, tests/mdtest/postgres/schema/search_path.md, tests/mdtest/postgres/schema/unsupported_syntax.md

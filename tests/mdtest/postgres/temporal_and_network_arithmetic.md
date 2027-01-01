@@ -109,3 +109,98 @@ SELECT x ^ n AS a, n ^ x AS b, x ^ x AS c, n ^ n AS e FROM t
 -- columns: c: decimal.Decimal (DECIMAL)
 -- columns: e: float (DOUBLE)
 ```
+
+## A time of day is read as an interval
+
+PostgreSQL has no minus, sum or average of a `time`, and adds one to a timestamp as an interval.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (tm TIME NOT NULL, tz TIMETZ NOT NULL, iv INTERVAL NOT NULL, d DATE NOT NULL, ts TIMESTAMP NOT NULL, tt TIMESTAMPTZ NOT NULL);
+```
+
+```sql
+SELECT -tm AS a, sum(tm) AS b, avg(tm) AS c FROM t
+-- columns: a: datetime.timedelta (INTERVAL)
+-- columns: b: datetime.timedelta | None (INTERVAL)
+-- columns: c: datetime.timedelta | None (INTERVAL)
+-- rules: a: postgres.datetime.negated-time / postgres.datetime.negated-time
+-- rules: b: postgres.aggregate.times / postgres.aggregate.times
+-- rules: c: postgres.aggregate.times / postgres.aggregate.times
+
+SELECT ts + tm AS a, tm + tt AS b, tz - tm AS c, d - tm AS d, iv - tm AS e, ts - tt AS f, tt - ts AS g FROM t
+-- columns: a: datetime.datetime (TIMESTAMP)
+-- columns: b: datetime.datetime (TIMESTAMPTZ)
+-- columns: c: datetime.time (TIMETZ)
+-- columns: d: datetime.datetime (TIMESTAMP)
+-- columns: e: datetime.timedelta (INTERVAL)
+-- columns: f: datetime.timedelta (INTERVAL)
+-- columns: g: datetime.timedelta (INTERVAL)
+```
+
+## A literal takes the type of the other operand
+
+PostgreSQL first reads a string literal as the type beside it, when an operator takes that type
+twice: `ts - '2024-01-01'` is an interval and `jb || '{}'` is `jsonb`. A `text` value beside
+`jsonb` makes `||` concatenate text.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (i INT NOT NULL, tx TEXT NOT NULL, jb JSONB NOT NULL, ba BYTEA NOT NULL, d DATE NOT NULL, ts TIMESTAMP NOT NULL, ia INT[] NOT NULL);
+```
+
+```sql
+SELECT jb || '{}' AS a, '{}' || jb AS b, jb || tx AS c, tx || jb AS d, ba || 'x' AS e, ts - '2024-01-01' AS f, d - '2024-01-01' AS g, i * '2' AS h, i || 'x' AS i, ia || '{1}' AS j FROM t
+-- columns: a: typing.Any (JSONB)
+-- columns: b: typing.Any (JSONB)
+-- columns: c: str (TEXT)
+-- columns: d: str (TEXT)
+-- columns: e: bytes (VARBINARY)
+-- columns: f: datetime.timedelta (INTERVAL)
+-- columns: g: int (INT)
+-- columns: h: int (INT)
+-- columns: i: str (TEXT)
+-- columns: j: list[int] (ARRAY<INT>)
+```
+
+## NULL and a placeholder take the type of the other operand
+
+When no operator takes the type beside it twice, PostgreSQL prefers text for `||`, an interval
+added to a timestamp and a number that scales an interval.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (i INT NOT NULL, bi BIGINT NOT NULL, n NUMERIC NOT NULL, tm TIME NOT NULL, tz TIMETZ NOT NULL, iv INTERVAL NOT NULL, d DATE NOT NULL, ts TIMESTAMP NOT NULL, jb JSONB NOT NULL, ba BYTEA NOT NULL, ia INT[] NOT NULL);
+```
+
+```sql
+SELECT i || NULL AS a, NULL || ba AS b, ts + '1 day' AS c, NULL + tm AS d, tz - '1 day' AS e, iv * '2' AS f, iv / NULL AS g, tm * 2 AS h, n ^ NULL AS i, bi << NULL AS j, d + NULL AS k FROM t
+-- columns: a: str | None (TEXT)
+-- columns: b: bytes | None (VARBINARY)
+-- columns: c: datetime.datetime (TIMESTAMP)
+-- columns: d: datetime.time | None (TIME)
+-- columns: e: datetime.time (TIMETZ)
+-- columns: f: datetime.timedelta (INTERVAL)
+-- columns: g: datetime.timedelta | None (INTERVAL)
+-- columns: h: datetime.timedelta (INTERVAL)
+-- columns: i: decimal.Decimal | None (DECIMAL)
+-- columns: j: int | None (BIGINT)
+-- columns: k: None (None)
+
+SELECT bi || ia AS a, ia || n AS b, ia || NULL AS c, ia || i AS d FROM t
+-- columns: a: list[int] (ARRAY<BIGINT>)
+-- columns: b: list[decimal.Decimal] (ARRAY<DECIMAL>)
+-- columns: c: list[int] | None (ARRAY<INT>)
+-- columns: d: list[int] (ARRAY<INT>)
+
+SELECT i || $1 AS a, $2 || jb AS b, bi & $3 AS c, bi << $4 AS d, ba || $5 AS e, ts + $6 AS f FROM t
+-- params: 1: str (TEXT)
+-- params: 2: typing.Any (JSONB)
+-- params: 3: int (BIGINT)
+-- params: 4: int (INT)
+-- params: 5: bytes (VARBINARY)
+-- params: 6: datetime.timedelta (INTERVAL)
+```

@@ -14,7 +14,7 @@ reasoning = "The result has the type of the second argument."
 id = "postgres.datetime.at-zone"
 signatures = [
     "TIMEZONE(_: TEXT, TIMESTAMP, _...) -> TIMESTAMPTZ",
-    "TIMEZONE(_: TEXT, TIMESTAMPTZ | DATE | @untyped, _...) -> TIMESTAMP",
+    "TIMEZONE(_: TEXT, TIMESTAMPTZ | DATE | @untyped: TIMESTAMPTZ, _...) -> TIMESTAMP",
     "TIMEZONE(_: TEXT, TIME | TIMETZ, _...) -> TIMETZ",
 ]
 dialects = ["postgres"]
@@ -22,7 +22,7 @@ nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9.4 AT TIME ZONE and AT LOCAL, timezone(zone, timestamp)"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT"
-reasoning = "Converting between time zones swaps the two timestamp types, and a time gains a zone. A date or an untyped literal is read as a `timestamptz`."
+reasoning = "Converting between time zones swaps the two timestamp types, and a time gains a zone. A date, an untyped literal or a placeholder is read as a `timestamptz`."
 
 [[rule]]
 id = "postgres.datetime.boolean"
@@ -150,7 +150,7 @@ reasoning = "Each of these returns `void`, which the driver reads as None."
 id = "postgres.datetime.at-local"
 signatures = [
     "TIMEZONE(TIMESTAMP, @absent, _...) -> TIMESTAMPTZ",
-    "TIMEZONE(TIMESTAMPTZ | DATE | @untyped, @absent, _...) -> TIMESTAMP",
+    "TIMEZONE(TIMESTAMPTZ | DATE | @untyped: TIMESTAMPTZ, @absent, _...) -> TIMESTAMP",
     "TIMEZONE(TIME | TIMETZ, @absent, _...) -> TIMETZ",
 ]
 dialects = ["postgres"]
@@ -158,4 +158,4 @@ nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9.4 AT TIME ZONE and AT LOCAL, timezone(timestamp)"
 versions.postgres = ">=17"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT"
-reasoning = "Without a zone the session's applies. A date or an untyped literal is read as a `timestamptz`."
+reasoning = "Without a zone the session's applies. A date, an untyped literal or a placeholder is read as a `timestamptz`."

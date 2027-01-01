@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    AccessExpr, AlterTable, AlterType, CreateFunction, CreateTable, CreateView, DataType, Expr,
-    ForeignKeyConstraint, Ident, ObjectName, Statement, Visit, Visitor,
+    AccessExpr, AlterTable, AlterType, CreateAggregate, CreateFunction, CreateTable, CreateView,
+    DataType, Expr, ForeignKeyConstraint, Ident, ObjectName, Statement, Visit, Visitor,
 };
 
 use crate::analyzer::ast::strip;
@@ -191,6 +191,7 @@ pub(super) struct RawFunction {
     pub(super) variadic: bool,
     pub(super) returns: RawReturn,
     pub(super) strict: bool,
+    pub(super) aggregate: bool,
 }
 
 #[derive(Clone)]
@@ -213,6 +214,7 @@ pub(super) enum OpKind {
     AlterComposite(Box<AlterTable>),
     Drop(Box<Statement>),
     Function(Box<CreateFunction>),
+    Aggregate(Box<CreateAggregate>),
     RowTrigger(RowTrigger),
     InsteadOf(InsteadOf),
     UniqueIndex(Vec<String>, RawUnique),

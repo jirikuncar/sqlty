@@ -92,11 +92,12 @@ const RELATIONS: [(&str, &str); 2] = [
     ("ComparedType", "COMPARED_TYPE"),
 ];
 
-const RESULTS: [(&str, &str); 8] = [
+const RESULTS: [(&str, &str); 9] = [
     ("@any", "RuleType::Any"),
     ("@unknown", "RuleType::Unknown"),
     ("@left", "RuleType::Left"),
     ("@right", "RuleType::Right"),
+    ("@appended", "RuleType::Appended"),
     ("@common", "RuleType::Common"),
     ("@promote", "RuleType::Promote"),
     ("@promote-decimal", "RuleType::PromoteToDecimal"),
@@ -111,12 +112,13 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 33] = [
+const FUNCTION_RESULTS: [(&str, &str); 34] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
     ("@ordered", "FunctionType::Ordered"),
     ("@ordered-mean", "FunctionType::OrderedMean"),
+    ("@ordered-median", "FunctionType::OrderedMedian"),
     ("@argument", "FunctionType::Argument(0)"),
     ("@argument(k)", "FunctionType::Argument({})"),
     ("@void", "FunctionType::Returns(Returns::Void)"),

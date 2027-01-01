@@ -102,13 +102,13 @@ reasoning = "The median of any other type is a value of that type."
 
 [[rule]]
 id = "duckdb.aggregate.percentile"
-signatures = ["PERCENTILE_CONT(_...) -> @ordered-mean"]
+signatures = ["PERCENTILE_CONT(_...) -> @ordered-median"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0 documentation, Ordered Set Aggregate Functions"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html#ordered-set-aggregate-functions"
-reasoning = "An interpolated value is a double."
+reasoning = "An interpolated value has the type `MEDIAN` gives it."
 
 [[rule]]
 id = "duckdb.aggregate.ordered"
@@ -119,3 +119,43 @@ reference.duckdb = "DuckDB 2.0 documentation, Ordered Set Aggregate Functions"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html#ordered-set-aggregate-functions"
 reasoning = "The result is one of the values, which `WITHIN GROUP` or the argument gives."
+
+[[rule]]
+id = "duckdb.aggregate.one-value"
+signatures = ["FIRST | LAST | ARBITRARY | ANY_VALUE(_...) -> @same(0)"]
+dialects = ["duckdb"]
+nullability = "aggregate"
+reference.duckdb = "DuckDB documentation, Aggregate Functions, General Aggregate Functions (any_value, arbitrary, first, last)"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The result is one of the values."
+
+[[rule]]
+id = "duckdb.aggregate.min-max"
+signatures = ["MIN | MAX(_, @absent, _...) -> @argument"]
+dialects = ["duckdb"]
+nullability = "aggregate"
+reference.duckdb = "DuckDB documentation, Aggregate Functions, General Aggregate Functions (min(arg), max(arg))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The result is one of the values, so it keeps the argument's type and value set."
+
+[[rule]]
+id = "duckdb.aggregate.min-max-list"
+signatures = ["MIN | MAX(_...) -> @array(0)"]
+dialects = ["duckdb"]
+nullability = "aggregate"
+reference.duckdb = "DuckDB documentation, Aggregate Functions, General Aggregate Functions (min(arg, n), max(arg, n))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "With a count, the result is a list of that many values, NULL over no values."
+
+[[rule]]
+id = "duckdb.aggregate.sum-floats"
+signatures = ["SUM(REAL | FLOAT, _...) -> DOUBLE"]
+dialects = ["duckdb"]
+nullability = "aggregate"
+reference.duckdb = "DuckDB documentation, Aggregate Functions, General Aggregate Functions (sum(arg))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "Floating-point numbers are summed as doubles."

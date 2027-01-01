@@ -83,8 +83,8 @@ FROM t
 
 -- Network addresses, bits and ranges
 SELECT ip - ip AS difference, ip + 1 AS "offset", 1 + ip AS offset_left,
-    ip << cn AS address_shift, '10.0.0.0/8' >> ip AS address_shift_right,
-    ip & ip AS address_mask, '255.0.0.0' & ip AS address_mask_right, i4 & i8 AS integers,
+    ip << cn AS address_shift, mystery(1) >> ip AS address_shift_right,
+    ip & ip AS address_mask, mystery(1) & ip AS address_mask_right, i4 & i8 AS integers,
     i4 << 2 AS shift, ip <<= cn AS contained_or_equal, rg -|- rg AS adjacency,
     rg + rg AS set_operations, ~i4 AS "not", @ i4 AS absolute
 FROM t
@@ -115,11 +115,12 @@ FROM t
 -- rules: network_overlap: postgres.network.overlap / postgres.network.overlap
 
 -- Concatenation
-SELECT jb || jb AS jsonb, '{}' || jb AS jsonb_right, ia || ia AS arrays, ia || 1 AS array,
+SELECT jb || jb AS jsonb, mystery(1) || jb AS jsonb_right, tx || jb AS jsonb_text, ia || ia AS arrays, ia || 1 AS array,
     1 || ia AS array_right, bt || bt AS bytea, tx || i4 AS text, i4 || tx AS text_right
 FROM t
 -- rules: jsonb: postgres.concat.jsonb / postgres.concat.jsonb
 -- rules: jsonb_right: postgres.concat.jsonb-right-operand / postgres.concat.jsonb-right-operand
+-- rules: jsonb_text: postgres.concat.text-jsonb / postgres.concat.text-jsonb
 -- rules: arrays: postgres.concat.arrays / postgres.concat.arrays
 -- rules: array: postgres.concat.array / postgres.concat.array
 -- rules: array_right: postgres.concat.array-right / postgres.concat.array-right

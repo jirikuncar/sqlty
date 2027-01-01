@@ -88,6 +88,7 @@ reasoning = "`->` on a jsonb value gives jsonb; a missing member or element give
 | `@unknown` | Untyped |
 | `@left`, `@right` | The type of that operand |
 | `@common` | The common type of both operands, as `CASE` and `UNION` unify them |
+| `@appended` | An array of the common type of the elements and the other operand (PostgreSQL's `||`) |
 | `@promote` | The wider number: `SMALLINT` < `INT` < `BIGINT` < `DECIMAL` < `REAL` < `DOUBLE` |
 | `@promote-decimal` | `@promote`, and at least `DECIMAL` |
 | `@promote-left` | The canonical type of the left number's rank |
@@ -154,6 +155,7 @@ argument `k`, counting from 0:
 | `@code` | `SUM` of what no rule types keeps its schema lookup |
 | `@ordered` | The type of the `WITHIN GROUP` value, else of argument 0; an array of it for an array of fractions (`PERCENTILE_DISC`) |
 | `@ordered-mean` | `@ordered`, but `DOUBLE` for anything except an interval (`PERCENTILE_CONT`) |
+| `@ordered-median` | `@ordered`, as the type `MEDIAN` gives it (DuckDB's `PERCENTILE_CONT`) |
 | `@argument`, `@argument(k)` | The type of argument 0 or `k` (0 or 1), value set included, as `MIN` and `MAX` return one of the values |
 | `@argument-as TYPE` | The first argument's Python type under another SQL type |
 | `@argument-type(k)` | The type of argument `k`, whatever value it computes (`ABS`) |
@@ -204,7 +206,7 @@ Two states of an argument of a function or of syntax are no SQL type:
 
 | Operand | Admits |
 |---------|--------|
-| `@untyped` | A string literal or `NULL`, which takes its type from the call: `timezone('UTC', '2024-01-01')` |
+| `@untyped` | A string literal, `NULL` or a placeholder, which takes its type from the call: `timezone('UTC', '2024-01-01')` |
 | `@absent` | An argument the call does not have |
 
 ### Common types

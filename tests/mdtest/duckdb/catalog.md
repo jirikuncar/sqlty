@@ -13,10 +13,6 @@ SELECT acosh(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.acosh / duckdb.catalog.acosh
 SELECT age(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) AS r
 -- rules: r: duckdb.catalog.age / duckdb.catalog.age
-SELECT any_value(CAST(1 AS DECIMAL)) AS r
--- rules: r: duckdb.catalog.any-value / duckdb.catalog.any-value
-SELECT arbitrary(CAST(1 AS DECIMAL)) AS r
--- rules: r: duckdb.catalog.arbitrary / duckdb.catalog.arbitrary
 SELECT array_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) AS r
 -- rules: r: duckdb.catalog.array-extract / duckdb.catalog.array-extract
 SELECT ascii(CAST('a' AS VARCHAR)) AS r
@@ -173,8 +169,6 @@ SELECT factorial(CAST(1 AS INTEGER)) AS r
 -- rules: r: duckdb.catalog.factorial / duckdb.catalog.factorial
 SELECT favg(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.favg / duckdb.catalog.favg
-SELECT first(CAST(1 AS DECIMAL)) AS r
--- rules: r: duckdb.catalog.first / duckdb.catalog.first
 SELECT format_bytes(CAST(1 AS BIGINT)) AS r
 -- rules: r: duckdb.catalog.format-bytes / duckdb.catalog.format-bytes
 SELECT from_base64(CAST('a' AS VARCHAR)) AS r
@@ -353,8 +347,6 @@ SELECT kurtosis(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.kurtosis / duckdb.catalog.kurtosis
 SELECT kurtosis_pop(CAST(1 AS DOUBLE)) AS r
 -- rules: r: duckdb.catalog.kurtosis-pop / duckdb.catalog.kurtosis-pop
-SELECT last(CAST(1 AS DECIMAL)) AS r
--- rules: r: duckdb.catalog.last / duckdb.catalog.last
 SELECT last_day(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) AS r
 -- rules: r: duckdb.catalog.last-day / duckdb.catalog.last-day
 SELECT lcase(CAST('a' AS VARCHAR)) AS r

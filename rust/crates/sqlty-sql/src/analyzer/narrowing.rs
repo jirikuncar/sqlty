@@ -10,12 +10,11 @@ use super::ast::{row_items, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::facts::{merge, restrict, restricted, shown, ColumnValues, Facts, Learned};
-use super::functions::{function_name, is_aggregate_call, positional_args};
+use super::functions::{function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{Aggregate, FunctionNullability};
 use super::json::is_null_literal;
 use super::kind::Kind;
-use super::nullability::rows_pass_where;
 use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
@@ -192,7 +191,7 @@ impl<'a> Analyzer<'a> {
         let plain = select.from.len() == 1
             && select.from[0].joins.is_empty()
             && select.distinct.is_none()
-            && rows_pass_where(select, self.dialect)
+            && self.rows_pass_where(select)
             && matches!(&select.group_by, sqlparser::ast::GroupByExpr::Expressions(by, _) if by.is_empty());
         let projected = projected.filter(|_| plain)?;
         let (mut analyzer, scope) = self.scope_of(&select.from).ok()?;
@@ -583,7 +582,7 @@ impl<'a> Analyzer<'a> {
         let Some(selection) = select
             .selection
             .as_ref()
-            .filter(|_| rows_pass_where(select, self.dialect))
+            .filter(|_| self.rows_pass_where(select))
         else {
             return Learned::default();
         };
@@ -697,7 +696,7 @@ impl<'a> Analyzer<'a> {
             Expr::Function(func) => {
                 learned.exprs.insert(ExprKey::of(expr));
                 let args = positional_args(&func.args);
-                let of_rows = self.per_group && is_aggregate_call(expr, self.dialect);
+                let of_rows = self.per_group && self.is_aggregate(expr);
                 if func.over.is_none()
                     && !of_rows
                     && self.is_strict_call(&function_name(func), &args, scope)

@@ -39,7 +39,7 @@ reasoning = "Division gives the wider type; a zero divisor raises an error rathe
 
 [[rule]]
 id = "postgres.datetime.date-interval"
-signatures = ["Plus | Minus(DATE, INTERVAL) -> TIMESTAMP"]
+signatures = ["Plus | Minus(DATE, INTERVAL) -> TIMESTAMP", "Minus(DATE, TIME) -> TIMESTAMP"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (date + interval → timestamp, date - interval → timestamp)"
 versions.postgres = ">=0"
@@ -50,13 +50,15 @@ reasoning = "A date moved by an interval can land within a day, so it becomes a 
 id = "postgres.datetime.timestamp-interval"
 signatures = [
     "Plus(TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ, INTERVAL: INTERVAL) -> @left",
+    "Plus(TIMESTAMP | TIMESTAMPTZ | TIMETZ, TIME) -> @left",
     "Minus(TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ, INTERVAL) -> @left",
+    "Minus(TIMESTAMP | TIMESTAMPTZ | TIMETZ, TIME) -> @left",
 ]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp + interval → timestamp, time with time zone + interval → time with time zone)"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
-reasoning = "A timestamp or time moved by an interval keeps its type."
+reasoning = "A timestamp or time moved by an interval, or by a time of day read as one, keeps its type."
 
 [[rule]]
 id = "postgres.datetime.interval-date"
@@ -69,7 +71,10 @@ reasoning = "An interval added to a date gives a timestamp."
 
 [[rule]]
 id = "postgres.datetime.interval-timestamp"
-signatures = ["Plus(INTERVAL: INTERVAL, TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ) -> @right"]
+signatures = [
+    "Plus(INTERVAL: INTERVAL, TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ) -> @right",
+    "Plus(TIME, TIMESTAMP | TIMESTAMPTZ | TIMETZ) -> @right",
+]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp + interval → timestamp; + is commutative)"
 versions.postgres = ">=0"
@@ -150,7 +155,7 @@ reasoning = "Subtracting times of day gives an interval."
 
 [[rule]]
 id = "postgres.datetime.timestamp-difference"
-signatures = ["Minus(TIMESTAMP, TIMESTAMP) -> INTERVAL"]
+signatures = ["Minus(TIMESTAMP, TIMESTAMP | TIMESTAMPTZ) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp - timestamp → interval)"
 versions.postgres = ">=0"
@@ -159,7 +164,7 @@ reasoning = "Subtracting timestamps gives an interval."
 
 [[rule]]
 id = "postgres.datetime.timestamptz-difference"
-signatures = ["Minus(TIMESTAMPTZ, TIMESTAMPTZ) -> INTERVAL"]
+signatures = ["Minus(TIMESTAMPTZ, TIMESTAMP | TIMESTAMPTZ) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp - timestamp → interval)"
 versions.postgres = ">=0"
@@ -189,6 +194,7 @@ id = "postgres.datetime.intervals"
 signatures = [
     "Plus(INTERVAL: @common, INTERVAL: @common) -> INTERVAL",
     "Minus(INTERVAL: @common, INTERVAL: INTERVAL) -> INTERVAL",
+    "Minus(INTERVAL, TIME) -> INTERVAL",
 ]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval + interval → interval, interval - interval → interval)"
@@ -198,7 +204,7 @@ reasoning = "Adding or subtracting intervals gives an interval."
 
 [[rule]]
 id = "postgres.datetime.interval-scaled"
-signatures = ["Multiply | Divide(INTERVAL, @numeric: DOUBLE) -> INTERVAL"]
+signatures = ["Multiply | Divide(INTERVAL | TIME, @numeric: DOUBLE) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval * double precision → interval, interval / double precision → interval)"
 versions.postgres = ">=0"
@@ -207,7 +213,7 @@ reasoning = "Scaling an interval by a number gives an interval."
 
 [[rule]]
 id = "postgres.datetime.scaled-interval"
-signatures = ["Multiply(@numeric: DOUBLE, INTERVAL) -> INTERVAL"]
+signatures = ["Multiply(@numeric: DOUBLE, INTERVAL | TIME) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (double precision * interval → interval)"
 versions.postgres = ">=0"
@@ -444,7 +450,7 @@ reasoning = "Bitwise operators on integers give the wider integer type."
 
 [[rule]]
 id = "postgres.bitwise.shift"
-signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@integer, @integer) -> @promote-left"]
+signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@integer, @integer: INT) -> @promote-left"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators (integral_type << integer → integral_type)"
 versions.postgres = ">=0"
@@ -498,3 +504,12 @@ reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical O
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
 reasoning = "`@` is the absolute value, of the operand's type."
+
+[[rule]]
+id = "postgres.datetime.negated-time"
+signatures = ["Prefix:Minus(TIME) -> INTERVAL"]
+dialects = ["postgres"]
+reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.32 Date/Time Operators (- interval → interval)"
+versions.postgres = ">=0"
+docs.postgres = "functions-datetime.html#OPERATORS-DATETIME-TABLE"
+reasoning = "Only an interval has a minus sign, so the time of day is read as one."

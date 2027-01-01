@@ -299,6 +299,53 @@ SELECT k, mean(x) AS m, kurtosis(x) AS w, skewness(x) AS s FROM t GROUP BY k
 -- columns: s: float | None (DOUBLE)
 ```
 
+## DuckDB aggregates that return one of the values, or a list of them
+
+`max(x, n)` is the list of the `n` greatest values, not the greater of two.
+
+```toml
+[tool.sqlty]
+dialect = "duckdb"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (i INTEGER NOT NULL, r REAL NOT NULL, n DECIMAL(10, 2) NOT NULL, d DATE NOT NULL, ts TIMESTAMP NOT NULL);
+```
+
+```sql
+SELECT max(i, 2) AS a, min(d, 3) AS b, max(i) AS c, first(i) AS d, last(d) AS e, arbitrary(n) AS f, any_value(ts) AS g, sum(r) AS h FROM t
+-- columns: a: list[int] | None (ARRAY<INT>)
+-- columns: b: list[datetime.date] | None (ARRAY<DATE>)
+-- columns: c: int | None (INT)
+-- columns: d: int | None (INT)
+-- columns: e: datetime.date | None (DATE)
+-- columns: f: decimal.Decimal | None (DECIMAL(10, 2))
+-- columns: g: datetime.datetime | None (TIMESTAMP)
+-- columns: h: float | None (DOUBLE)
+-- rules: a: duckdb.aggregate.min-max-list / duckdb.aggregate.min-max-list
+-- rules: b: duckdb.aggregate.min-max-list / duckdb.aggregate.min-max-list
+-- rules: c: duckdb.aggregate.min-max / duckdb.aggregate.min-max
+-- rules: d: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: e: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: f: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: g: duckdb.aggregate.one-value / duckdb.aggregate.one-value
+-- rules: h: duckdb.aggregate.sum-floats / duckdb.aggregate.sum-floats
+
+SELECT i, max(r, 2) AS a, first(d) AS b FROM t GROUP BY i
+-- columns: i: int (INT)
+-- columns: a: list[float] (ARRAY<FLOAT>)
+-- columns: b: datetime.date (DATE)
+
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS a, percentile_cont(0.5) WITHIN GROUP (ORDER BY n) AS b, percentile_cont(0.5) WITHIN GROUP (ORDER BY d) AS c, percentile_cont(0.5) WITHIN GROUP (ORDER BY ts) AS d, percentile_cont([0.2, 0.5]) WITHIN GROUP (ORDER BY d) AS e FROM t
+-- columns: a: float | None (DOUBLE)
+-- columns: b: decimal.Decimal | None (DECIMAL(10, 2))
+-- columns: c: datetime.datetime | None (TIMESTAMP)
+-- columns: d: datetime.datetime | None (TIMESTAMP)
+-- columns: e: list[datetime.datetime] | None (ARRAY<TIMESTAMP>)
+```
+
 ## A name another dialect aggregates is a plain function
 
 `schema.sql`:

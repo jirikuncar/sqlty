@@ -24,9 +24,11 @@ reasoning = "Without arguments the result is `double precision`; with bounds it 
 id = "postgres.math.real"
 signatures = [
     "CEIL | CEILING | FLOOR | SQRT | EXP | LN | LOG10 | SIGN(_: DOUBLE, _...) -> @real",
-    "POWER(DECIMAL | NUMERIC, _: DECIMAL, _...) -> @real",
-    "POWER(_: DECIMAL, DECIMAL | NUMERIC, _...) -> @real",
-    "POWER(_: DOUBLE, _: DOUBLE, _...) -> @real",
+    "POWER | POW(REAL | FLOAT | DOUBLE, DECIMAL | NUMERIC, _...) -> DOUBLE",
+    "POWER | POW(DECIMAL | NUMERIC, REAL | FLOAT | DOUBLE, _...) -> DOUBLE",
+    "POWER | POW(DECIMAL | NUMERIC, _: DECIMAL, _...) -> DECIMAL",
+    "POWER | POW(_: DECIMAL, DECIMAL | NUMERIC, _...) -> DECIMAL",
+    "POWER | POW(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE",
 ]
 dialects = ["postgres"]
 nullability = "strict"

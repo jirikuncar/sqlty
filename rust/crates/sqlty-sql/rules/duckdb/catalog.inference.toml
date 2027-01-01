@@ -22,26 +22,6 @@ docs.duckdb = "overview.html"
 reasoning = "DuckDB describes age(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE), CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WITH TIME ZONE)) as INTERVAL."
 
 [[rule]]
-id = "duckdb.catalog.any-value"
-signatures = ["ANY_VALUE(DECIMAL, _...) -> DECIMAL"]
-dialects = ["duckdb"]
-nullability = "aggregate"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): any_value"
-versions.duckdb = ">=0"
-docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes any_value(CAST(1 AS DECIMAL)) as DECIMAL."
-
-[[rule]]
-id = "duckdb.catalog.arbitrary"
-signatures = ["ARBITRARY(DECIMAL, _...) -> DECIMAL"]
-dialects = ["duckdb"]
-nullability = "aggregate"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): arbitrary"
-versions.duckdb = ">=0"
-docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes arbitrary(CAST(1 AS DECIMAL)) as DECIMAL."
-
-[[rule]]
 id = "duckdb.catalog.array-extract"
 signatures = ["ARRAY_EXTRACT(@text, _...) -> VARCHAR"]
 dialects = ["duckdb"]
@@ -820,16 +800,6 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): favg"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes favg(CAST(1 AS DOUBLE)) as DOUBLE."
-
-[[rule]]
-id = "duckdb.catalog.first"
-signatures = ["FIRST(DECIMAL, _...) -> DECIMAL"]
-dialects = ["duckdb"]
-nullability = "aggregate"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): first"
-versions.duckdb = ">=0"
-docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes first(CAST(1 AS DECIMAL)) as DECIMAL."
 
 [[rule]]
 id = "duckdb.catalog.format-bytes"
@@ -1720,16 +1690,6 @@ reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis_pop"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "DuckDB describes kurtosis_pop(CAST(1 AS DOUBLE)) as DOUBLE."
-
-[[rule]]
-id = "duckdb.catalog.last"
-signatures = ["LAST(DECIMAL, _...) -> DECIMAL"]
-dialects = ["duckdb"]
-nullability = "aggregate"
-reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): last"
-versions.duckdb = ">=0"
-docs.duckdb = "aggregates.html"
-reasoning = "DuckDB describes last(CAST(1 AS DECIMAL)) as DECIMAL."
 
 [[rule]]
 id = "duckdb.catalog.last-day"

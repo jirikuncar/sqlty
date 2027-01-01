@@ -3,8 +3,9 @@ use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
+use super::functions::is_untyped;
 use super::inference::{prefix_symbol, symbol, BinaryRule, RuleType};
-use super::operand_types::reads_unknown;
+use super::operand_types::{reads_unknown, untyped_string};
 use super::sources::Scope;
 use super::type_algebra::{is_arithmetic, mysql_date_add, rule_operand, ruled, strip};
 use super::typed::Typed;
@@ -37,7 +38,10 @@ impl Analyzer<'_> {
             }
         }
         let (rule, operands) = self.binary_lookup(left, op, right, typed)?;
-        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown);
+        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown)
+            || [left, right]
+                .into_iter()
+                .any(|side| untyped_string(side).is_some());
         if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
             self.check_operands((left, l), op, (right, r), || {
                 !reads_unknown(left) && !reads_unknown(right)
@@ -139,6 +143,29 @@ impl Analyzer<'_> {
         Ok(rule.map(|rule| (rule, operands)))
     }
 
+    pub(super) fn beside_untyped(
+        &self,
+        op: &BinaryOperator,
+        typed: &Typed,
+        left: bool,
+    ) -> Option<(&'static BinaryRule, Typed)> {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
+            return None;
+        }
+        let server = (self.dialect, self.schema.server());
+        let preferred = preferred_operand(op, typed).map(|sql| from_sql_type(sql, self.dialect));
+        std::iter::once(typed.clone())
+            .chain(preferred)
+            .find_map(|read| {
+                let (l, r) = match left {
+                    true => (rule_operand(&read), rule_operand(typed)),
+                    false => (rule_operand(typed), rule_operand(&read)),
+                };
+                let rule = symbol(op)?.rule(server, l, r)?;
+                (rule.result != RuleType::Unknown).then_some((rule, read))
+            })
+    }
+
     fn binary_lookup(
         &self,
         left: &Expr,
@@ -153,6 +180,18 @@ impl Analyzer<'_> {
         let server = (self.dialect, self.schema.server());
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
             let operands = self.rule_operands(left, op, right, typed)?;
+            let beside = match (is_untyped(left), is_untyped(right)) {
+                (true, false) => self
+                    .beside_untyped(op, &operands.1, true)
+                    .map(|(rule, read)| (rule, (read, operands.1.clone()))),
+                (false, true) => self
+                    .beside_untyped(op, &operands.0, false)
+                    .map(|(rule, read)| (rule, (operands.0.clone(), read))),
+                _ => None,
+            };
+            if let Some((rule, operands)) = beside {
+                return Ok((Some(rule), Some(operands)));
+            }
             let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
             return Ok((symbol.rule(server, l, r), Some(operands)));
         }
@@ -165,6 +204,31 @@ impl Analyzer<'_> {
             r.as_ref().and_then(rule_operand),
         );
         Ok((symbol.rule(server, l, r), None))
+    }
+}
+
+pub(super) fn takes_other_type(op: &BinaryOperator) -> bool {
+    use BinaryOperator::*;
+    matches!(
+        op,
+        StringConcat
+            | BitwiseAnd
+            | BitwiseOr
+            | PGBitwiseXor
+            | PGBitwiseShiftLeft
+            | PGBitwiseShiftRight
+    )
+}
+
+fn preferred_operand(op: &BinaryOperator, other: &Typed) -> Option<&'static str> {
+    use BinaryOperator::*;
+    match (op, other.sql()) {
+        (StringConcat, _) => Some("TEXT"),
+        (PGBitwiseShiftLeft | PGBitwiseShiftRight, _) => Some("INT"),
+        (Multiply | Divide, _) => Some("DOUBLE"),
+        (Plus, Some("DATE")) => None,
+        (Plus, _) | (Minus, Some("TIMETZ")) => Some("INTERVAL"),
+        _ => None,
     }
 }
 
