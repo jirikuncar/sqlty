@@ -1,7 +1,7 @@
 # Inference rules
 
 The result type and nullability of SQL operators and built-in functions are declared here, in
-`*.inference.toml` files, instead of in `match` arms of the analyzer. `build.rs`
+`*.inference.toml` files, as signatures, instead of in `match` arms of the analyzer. `build.rs`
 compiles them into static data (`$OUT_DIR/inference_rules.rs`), so nothing is read or parsed
 at run time. `automata.rs` turns the rules of an operator into one table per dialect: operand
 types that no rule tells apart share a class, and the cell of two classes names the rule to
@@ -11,10 +11,8 @@ use. A cell names several only when a server version or an extension can rule ou
 # rules/postgres/json.inference.toml
 [[rule]]
 id = "postgres.json.arrow-json"
-operator = "Arrow"
+signatures = ["Arrow(JSON, _) -> JSON"]
 dialects = ["postgres"]
-left = ["JSON"]
-type = "JSON"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (json -> text)"
 versions.postgres = ">=0"
@@ -27,18 +25,30 @@ reasoning = "`->` on a json value gives json; a missing member gives NULL."
 | Key | Required | Meaning |
 |-----|----------|---------|
 | `id` | yes | Unique name, `<directory>.<topic>.<name>` |
-| `operator` or `operators` | yes | A sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text (or reads in `OPERATOR(...)`), or `Prefix:DoubleAt` for a sqlparser `UnaryOperator` variant; `operators` lists several that share the rule |
+| `signatures` | yes | One or more [signatures](#signatures), the operand types that choose the rule and its result; each applies on its own, under the same id |
 | `dialects` | in a dialect directory | `postgres`, `mysql`, `sqlite`, `clickhouse`, `duckdb`; a rule in `common/` has none and applies to every dialect |
-| `left`, `right` | no | SQL types the operand may have; absent means any operand |
-| `type` | yes | The result: a canonical SQL type (`TEXT`, `JSONB`, ...) or one of the results below |
-| `nullability` | no | One of the nullabilities below; `operands` by default |
+| `nullability` | for a function | One of the nullabilities below; `operands` by default for an operator |
 | `shadows` | no | Ids of later rules of the same tier this one takes precedence over where both match |
 | `extension` | no | The PostgreSQL extension that defines the function or operator: the rule applies only to a schema that runs `CREATE EXTENSION` for it (see [Extensions](#extensions)) |
-| `left-parameter`, `right-parameter` | no | The SQL type (`TEXT`, `ARRAY<TEXT>`, ...) a placeholder on that side gets when the other operand matches its own `left` or `right` |
 | `reference.postgres`, `reference.mysql`, `reference.sqlite`, `reference.duckdb`, `reference.clickhouse` | one at least | The documentation of that database the rule follows: product, version, section. `--explain` and hover show the configured dialect's, or all of them for a dialect none documents |
 | `versions.<database>` | with each `reference` | The server versions the rule holds for, `>=X` or `>=X,<Y`: the release that added the function or operator, `>=0` when none is known. With `version` set, a rule whose versions do not admit the oldest allowed version types nothing, nor does any rule a function the oldest lacks (the function catalog's last column) |
 | `docs.<database>` | with each `reference` | The page of that documentation the rule follows, relative to the manual (`functions-string.html#FUNCTIONS-STRING-SQL`), or an `https://` URL for documentation outside it (PostGIS, pgvector). Links name the oldest allowed version's manual (`src/docs.rs` lists the published ones) |
 | `reasoning` | yes | Why, in one sentence |
+
+### Signatures
+
+```text
+Names(types: parameter, ...) -> type
+```
+
+| Part | Meaning |
+|------|---------|
+| `Names` | One name, or several joined by `\|`. An upper-case name is a function. Any other is an operator: a sqlparser `BinaryOperator` variant (`LongArrow`, `Plus`, ...), `Custom:<<=` for an operator sqlparser keeps as text (or reads in `OPERATOR(...)`), or `Prefix:DoubleAt` for a `UnaryOperator` variant, which has one operand |
+| `types` | SQL types the operand may have, joined by `\|`; `_` admits any |
+| `: parameter` | The SQL type (`TEXT`, `ARRAY<TEXT>`, ...) a placeholder there gets when the other operand matches |
+| `...` | Any number of further arguments. Every function signature ends with it or a count: the function catalog has the arity |
+| `any T...`, `any T{n}` | At least one of the remaining, or of the next `n`, arguments has type `T` |
+| `-> type` | The result: a canonical SQL type (`TEXT`, `JSONB`, ...) or one of the results below |
 
 Operand types are the canonical names the analyzer gives (`INT`, `BIGINT`,
 `DECIMAL`, `TEXT`, `JSONB`, `TIMESTAMPTZ`, ...; see `SQL_TYPES` in
@@ -50,25 +60,22 @@ placeholder or `NULL` operand takes the other operand's type.
 
 A parameter type types a placeholder operand, as `analyze_params` reports it: in
 `doc -> $1` with a `jsonb` `doc`, the rule below makes `$1` text. Only the other
-operand's predicate is checked, so one rule can give both sides' parameter types
+operand's types are checked, so one rule can give both sides' parameter types
 (`jsonb @> jsonb`). The first rule of the operator that gives a type wins.
 
 ```toml
 [[rule]]
 id = "postgres.json.arrow-jsonb"
-operator = "Arrow"
+signatures = ["Arrow(JSONB, _: TEXT) -> JSONB"]
 dialects = ["postgres"]
-left = ["JSONB"]
-type = "JSONB"
 nullability = "nullable"
-right-parameter = "TEXT"
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.45 json and jsonb Operators (jsonb -> text → jsonb)"
 versions.postgres = ">=0"
 docs.postgres = "functions-json.html#FUNCTIONS-JSON-OP-TABLE"
 reasoning = "`->` on a jsonb value gives jsonb; a missing member or element gives NULL."
 ```
 
-| `type` | Result |
+| Result | Type |
 |--------|--------|
 | a SQL type | That type |
 | `@any` | Any value, `typing.Any` |
@@ -89,16 +96,14 @@ reasoning = "`->` on a jsonb value gives jsonb; a missing member or element give
 
 ### Function rules
 
-A `[[function]]` table types a call of a built-in function by its first two
+A signature of an upper-case name types a call of a built-in function by its first two
 arguments:
 
 ```toml
-[[function]]
+[[rule]]
 id = "postgres.aggregate.sum-integers"
-function = "SUM"
+signatures = ["SUM(SMALLINT | INT, _...) -> BIGINT"]
 dialects = ["postgres"]
-argument = ["SMALLINT", "INT"]
-type = "BIGINT"
 nullability = "aggregate"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( integer ) → bigint)"
 versions.postgres = ">=0"
@@ -106,14 +111,9 @@ docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "Summing small integers widens to bigint so the sum fits."
 ```
 
-`function` or `functions` name upper-case built-ins, and `argument` is an
-operand predicate as above for the first argument; `@known` admits any typed
-argument. `arguments` gives one for each of the first two instead, an empty list
-admitting any: `arguments = [[], ["JSON", "JSONB"]]` matches a JSON second
-argument. `any-argument` matches when at least one argument, at any position, has one of
-its types: `any-argument = ["@binary"]` types MySQL `CONCAT('a', bytes_col)` as a
-binary string. `any-positions` limits it to the arguments from a first position to an
-optional last one, counting from 0: `[1, 3]` reads the strings of
+`@known` admits any typed argument. `TS_HEADLINE(_, JSON | JSONB, _...)` reads the second argument
+only. `CONCAT(any @binary...)` types MySQL `CONCAT('a', bytes_col)` as a binary string, and
+`EXPORT_SET(_, any @binary | BIT{3})` reads the strings of
 `EXPORT_SET(bits, on, off, separator, number_of_bits)`. `nullability` is required:
 
 | `nullability` | NULL when |
@@ -131,10 +131,10 @@ A dialect that differs from `common/` overrides it with its own rule: `common/` 
 `aggregate` narrows `WHERE f(col) IS NOT NULL` to `col`: `lower` of a text column does,
 `lower` of a range, which is `nullable`, does not.
 
-`type` is a SQL type (`TEXT`, `ARRAY<INT>`, ...) or a computed result. A `(k)` names
+The result is a SQL type (`TEXT`, `ARRAY<INT>`, ...) or computed. A `(k)` names
 argument `k`, counting from 0:
 
-| `type` | Result |
+| Result | Type |
 |--------|--------|
 | `@any` | Any value, `typing.Any` |
 | `@unknown` | Untyped |
@@ -192,12 +192,11 @@ operator on a type only the extension defines, such as `hstore -> text`, needs n
 after it, so it needs no `shadows` for them.
 
 ```toml
-[[function]]
+[[rule]]
 id = "postgres.hstore.arrays"
-functions = ["AKEYS", "AVALS", "HSTORE_TO_ARRAY", "SLICE_ARRAY"]
+signatures = ["AKEYS | AVALS | HSTORE_TO_ARRAY | SLICE_ARRAY(_...) -> ARRAY<TEXT>"]
 dialects = ["postgres"]
 extension = "hstore"
-type = "ARRAY<TEXT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, F.17.2 hstore Operators and Functions, hstore Functions (akeys, avals, hstore_to_array → text[])"
 versions.postgres = ">=0"
@@ -234,6 +233,7 @@ own, or an unknown dialect in `extends`, fails the build.
 - an empty `reference` or `reasoning`, a `reference` of another dialect than
   `postgres`, `mysql`, `sqlite`, `duckdb` or `clickhouse`, or a duplicate `id`;
 - an unknown dialect, operand type, result type or nullability;
+- a signature that does not parse, or a function signature without `...` or a count;
 - an operator that is not a variant name (`rustc` then checks the variant
   exists: the generated `match` names it as `BinaryOperator::<name> { .. }`);
 - a rule in `common/` with `dialects`, or a dialect rule without them;
@@ -258,7 +258,7 @@ own, or an unknown dialect in `extends`, fails the build.
 `date ± INTERVAL n unit`, where the unit decides between `DATE` and `DATETIME`.
 It is typed before the rules are tried. `EXTRACT(field FROM x)`, whose type depends on
 the field in ClickHouse and DuckDB, is typed by `extract_type` in `analyzer/functions.rs`. Function results that need code are the
-computed `type`s above: each rule still names the functions it covers. A built-in no
+computed results above: each rule still names the functions it covers. A built-in no
 rule types leaves its column untyped.
 
 ## Adding a rule
@@ -296,7 +296,7 @@ These settle the review of the first proposal in
   `HashLongArrow`, not `Custom("->>")`; `rustc` validates the names. Only
   operators sqlparser keeps as text (`<<=`, `>>=`) use `Custom:`, the one
   string comparison at run time. A prefix operator (`@@ box`) is `Prefix:` and
-  a `UnaryOperator` variant: it has only a `right` operand, its type is a SQL
+  a `UnaryOperator` variant: it has one operand, its type is a SQL
   type or `@right`, and it is NULL when its operand is.
 - **Types are SQL types.** The analyzer works on `Typed` values and derives the
   Python type later, so operand predicates and results are SQL types.

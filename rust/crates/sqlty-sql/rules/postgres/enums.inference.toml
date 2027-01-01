@@ -1,21 +1,19 @@
 # PostgreSQL enum support functions.
 
-[[function]]
+[[rule]]
 id = "postgres.enum.bound"
-functions = ["ENUM_FIRST", "ENUM_LAST"]
+signatures = ["ENUM_FIRST | ENUM_LAST(_...) -> @same(0)"]
 dialects = ["postgres"]
-type = "@same(0)"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.10 Enum Support Functions, Table 9.35 Enum Support Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-enum.html#FUNCTIONS-ENUM-TABLE"
 reasoning = "The result is the first or last value of the argument's enum type, whose value is ignored, so a NULL argument still gives a value."
 
-[[function]]
+[[rule]]
 id = "postgres.enum.range"
-function = "ENUM_RANGE"
+signatures = ["ENUM_RANGE(_...) -> @array(0)"]
 dialects = ["postgres"]
-type = "@array(0)"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.10 Enum Support Functions, Table 9.35 Enum Support Functions"
 versions.postgres = ">=0"

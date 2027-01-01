@@ -825,7 +825,7 @@ impl<'a> Analyzer<'a> {
             analyzer: self,
             scope,
             out,
-            depth: 0,
+            nested: 0,
             hinted: 0,
         };
         let _ = expr.visit(&mut walker);
@@ -1364,7 +1364,7 @@ struct Walker<'x, 'a> {
     analyzer: &'x Analyzer<'a>,
     scope: &'x Scope,
     out: &'x mut Hints,
-    depth: usize,
+    nested: usize,
     hinted: usize,
 }
 
@@ -1372,26 +1372,26 @@ impl Visitor for Walker<'_, '_> {
     type Break = ();
 
     fn pre_visit_query(&mut self, query: &Query) -> ControlFlow<()> {
-        if self.depth == 0 {
+        if self.nested == 0 {
             self.analyzer
                 .correlated(self.scope)
                 .params_query(query, self.out);
         }
-        self.depth += 1;
-        ControlFlow::Continue(())
-    }
-
-    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
-        self.depth -= 1;
+        self.nested += 1;
         ControlFlow::Continue(())
     }
 
     fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
         match self.hinted {
-            _ if self.depth > 0 => {}
+            _ if self.nested > 0 => {}
             0 => self.hinted = self.analyzer.chain_params(expr, self.scope, self.out),
             _ => self.hinted -= 1,
         }
+        ControlFlow::Continue(())
+    }
+
+    fn post_visit_query(&mut self, _: &Query) -> ControlFlow<()> {
+        self.nested -= 1;
         ControlFlow::Continue(())
     }
 }

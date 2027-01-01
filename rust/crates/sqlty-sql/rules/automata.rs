@@ -28,7 +28,7 @@ impl Production<'_> {
     }
 
     fn is_total(&self, dialect: &str) -> bool {
-        self.rule.left.is_none() && self.rule.right.is_none() && !self.is_gated(dialect)
+        self.rule.shape.left.is_none() && self.rule.shape.right.is_none() && !self.is_gated(dialect)
     }
 }
 
@@ -110,20 +110,21 @@ impl Pool {
     fn automaton(&mut self, dialect: &str, productions: &[Production<'_>]) -> usize {
         let live: Vec<&Production<'_>> =
             (productions.iter().filter(|p| p.is_read_in(dialect))).collect();
-        let left = classes(&live, |rule| &rule.left);
-        let right = classes(&live, |rule| &rule.right);
+        let left = classes(&live, |rule| &rule.shape.left);
+        let right = classes(&live, |rule| &rule.shape.right);
         let mut cells = Vec::new();
         for &l in &left.members {
             for &r in &right.members {
-                let fits =
-                    |p: &&&Production<'_>| admits(&p.rule.left, l) && admits(&p.rule.right, r);
+                let fits = |p: &&&Production<'_>| {
+                    admits(&p.rule.shape.left, l) && admits(&p.rule.shape.right, r)
+                };
                 cells.push(self.chain(dialect, live.iter().filter(fits).copied()));
             }
         }
         let given = |side: usize, state: usize| {
             live.iter().copied().filter(move |p| match side {
-                0 => p.rule.def.left_parameter.is_some() && admits(&p.rule.right, state),
-                _ => p.rule.def.right_parameter.is_some() && admits(&p.rule.left, state),
+                0 => p.rule.shape.left_parameter.is_some() && admits(&p.rule.shape.right, state),
+                _ => p.rule.shape.right_parameter.is_some() && admits(&p.rule.shape.left, state),
             })
         };
         let lefts: Vec<usize> = (right.members.iter())
@@ -165,7 +166,7 @@ impl Pool {
 }
 
 fn agreed(dialect: &str, live: &[&Production<'_>]) -> usize {
-    let nullability = |p: &&Production<'_>| p.rule.def.nullability.clone();
+    let nullability = |p: &&Production<'_>| p.rule.shape.nullability.clone();
     let all = live.first().map(nullability);
     match (live.first(), live.last()) {
         (Some(first), Some(last))
@@ -211,8 +212,8 @@ pub(super) fn symbols(
             .collect();
         let symbol = format!(
             "Some(&Symbol {{ reads_left: {}, reads_right: {}, by_dialect: {by_dialect:?} }})",
-            named.iter().any(|(_, rule)| rule.left.is_some()),
-            named.iter().any(|(_, rule)| rule.right.is_some()),
+            named.iter().any(|(_, rule)| rule.shape.left.is_some()),
+            named.iter().any(|(_, rule)| rule.shape.right.is_some()),
         );
         let _ = match (name.strip_prefix("Prefix:"), name.strip_prefix("Custom:")) {
             (Some(op), _) => writeln!(prefix, "        UnaryOperator::{op} => {symbol},"),

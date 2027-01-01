@@ -1,21 +1,19 @@
 # PostgreSQL event trigger functions.
 
-[[function]]
+[[rule]]
 id = "postgres.event.int"
-function = "PG_EVENT_TRIGGER_TABLE_REWRITE_REASON"
+signatures = ["PG_EVENT_TRIGGER_TABLE_REWRITE_REASON(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.30 Event Trigger Functions, Table 9.108 Table Rewrite Information Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-event-triggers.html#FUNCTIONS-EVENT-TRIGGER-TABLE-REWRITE"
 reasoning = "The documentation gives the function an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.event.oid"
-function = "PG_EVENT_TRIGGER_TABLE_REWRITE_OID"
+signatures = ["PG_EVENT_TRIGGER_TABLE_REWRITE_OID(_...) -> OID"]
 dialects = ["postgres"]
-type = "OID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.30 Event Trigger Functions, Table 9.108 Table Rewrite Information Functions"
 versions.postgres = ">=0"

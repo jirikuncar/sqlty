@@ -2,11 +2,8 @@
 
 [[rule]]
 id = "cockroachdb.arithmetic.integer-division"
-operator = "Divide"
+signatures = ["Divide(@integer, @integer) -> DECIMAL"]
 dialects = ["cockroachdb"]
-left = ["@integer"]
-right = ["@integer"]
-type = "DECIMAL"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int / int → decimal)"
 versions.cockroachdb = ">=0"
@@ -15,11 +12,10 @@ reasoning = "CockroachDB divides two integers exactly, into a DECIMAL; `//` is i
 
 [[rule]]
 id = "cockroachdb.arithmetic.integers"
-operators = ["Plus", "Minus", "Multiply", "Modulo", "PGExp", "BitwiseAnd", "BitwiseOr", "PGBitwiseXor"]
+signatures = ["""
+    Plus | Minus | Multiply | Modulo | PGExp | BitwiseAnd | BitwiseOr | PGBitwiseXor(@integer,
+    @integer) -> BIGINT"""]
 dialects = ["cockroachdb"]
-left = ["@integer"]
-right = ["@integer"]
-type = "BIGINT"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int + int → int)"
 versions.cockroachdb = ">=0"
@@ -28,11 +24,8 @@ reasoning = "CockroachDB computes integers of every width as INT8, `^` included,
 
 [[rule]]
 id = "cockroachdb.arithmetic.shifts"
-operators = ["PGBitwiseShiftLeft", "PGBitwiseShiftRight"]
+signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@integer, @integer) -> BIGINT"]
 dialects = ["cockroachdb"]
-left = ["@integer"]
-right = ["@integer"]
-type = "BIGINT"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int << int → int)"
 versions.cockroachdb = ">=0"
@@ -41,11 +34,8 @@ reasoning = "Shifting an INT2 or INT4 gives an INT8."
 
 [[rule]]
 id = "cockroachdb.arithmetic.floats"
-operators = ["Plus", "Minus", "Multiply", "Divide", "Modulo"]
+signatures = ["Plus | Minus | Multiply | Divide | Modulo(FLOAT | DOUBLE, FLOAT | DOUBLE) -> DOUBLE"]
 dialects = ["cockroachdb"]
-left = ["FLOAT", "DOUBLE"]
-right = ["FLOAT", "DOUBLE"]
-type = "DOUBLE"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (float + float → float)"
 versions.cockroachdb = ">=0"
@@ -54,11 +44,8 @@ reasoning = "CockroachDB computes FLOAT4 as FLOAT8."
 
 [[rule]]
 id = "cockroachdb.arithmetic.days"
-operator = "Minus"
+signatures = ["Minus(DATE, DATE) -> BIGINT"]
 dialects = ["cockroachdb"]
-left = ["DATE"]
-right = ["DATE"]
-type = "BIGINT"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (date - date → int)"
 versions.cockroachdb = ">=0"
@@ -67,11 +54,8 @@ reasoning = "The days between two dates are an INT8, where PostgreSQL gives an I
 
 [[rule]]
 id = "cockroachdb.arithmetic.date-days"
-operators = ["Plus", "Minus"]
+signatures = ["Plus | Minus(DATE, @integer) -> DATE"]
 dialects = ["cockroachdb"]
-left = ["DATE"]
-right = ["@integer"]
-type = "DATE"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (date + int → date, date - int → date)"
 versions.cockroachdb = ">=0"
@@ -80,11 +64,8 @@ reasoning = "Whole days of any integer width move a date, where PostgreSQL takes
 
 [[rule]]
 id = "cockroachdb.arithmetic.days-date"
-operator = "Plus"
+signatures = ["Plus(@integer, DATE) -> DATE"]
 dialects = ["cockroachdb"]
-left = ["@integer"]
-right = ["DATE"]
-type = "DATE"
 nullability = "operands"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Operators (int + date → date)"
 versions.cockroachdb = ">=0"

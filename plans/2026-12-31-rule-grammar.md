@@ -1,6 +1,6 @@
 # Typing rules as one grammar
 
-> **Status:** proposed; waits for approval of the requirements and the open questions.
+> **Status:** approved 2027-01-01, as signatures and in all stages; 0, 1 and 3 are built.
 
 Requirements: `r[sql.types.rule-signatures]`, `r[sql.types.rule-agreement]`,
 `r[sql.types.rule-automata]`. They extend `r[sql.types.rules]`; `r[perf.sql]` and
@@ -32,7 +32,7 @@ disagree. Reproduced on main `c111b92`:
 ## The grammar
 
 ```toml
-[[node]]
+[[rule]]
 id = "postgres.node.at-time-zone"
 dialects = ["postgres"]
 signatures = [
@@ -76,7 +76,7 @@ AtTimeZone = "TIMEZONE(1, 0)"
 Position = "POSITION(0, 1)"
 ```
 
-`r[sql.types.rule-agreement]` then holds by construction. `[[node]]` rules stay for syntax with
+`r[sql.types.rule-agreement]` then holds by construction. Rules of its own stay for syntax with
 no twin: `LIKE`, `IN`, `BETWEEN`, `EXISTS`, `NOT`, `CASE`.
 
 ## The automaton
@@ -118,7 +118,7 @@ parameter depends on it. Main has that fault for `id + $1 + $2 + ...` (400 terms
 
 ## Stages
 
-Each is one pull request, green alone, measured with `make bench-ab`.
+Stage 3 is built before stage 2, so that no node is written twice.
 
 | Stage | Content | Results change |
 |-------|---------|----------------|
@@ -131,7 +131,7 @@ Each is one pull request, green alone, measured with `make bench-ab`.
 | 6 | `CASE`, `COALESCE`, `IF`, `NVL` share one shape; narrowing stays a function the shape calls | `IF` and `IIF` nullability |
 | 7 | Table function columns as rules | no |
 
-With the [typed core](2026-12-26-typed-sql-core.md): stage 1 can start now. Stage 2 waits for its
+Stages 0 to 3 build on #2384, merged into this branch. With the [typed core](2026-12-26-typed-sql-core.md): stage 1 can start now. Stage 2 waits for its
 open stage 2 (#2384), which gives untyped literals a type of their own, so there is one definition
 of untyped. Stage 5 waits for its stage 3: the `SqlType` tag is the state, where today a state
 comes from comparing the type's name.
@@ -164,19 +164,3 @@ rule without typing operands where all rules of a node push the same types, and
 - A twin's rules can be wrong where the node's code is right: `timezone(zone, date)` is untyped
   today. Stage 2 fixes the function's rule first.
 - Generated rules (727 of 1,515) come from scripts, which stage 3 changes too.
-
-## Open questions
-
-1. Syntax: signatures, as above, or today's keys extended:
-
-   ```toml
-   node = "AtTimeZone"
-   operands.value = ["TIMESTAMP"]
-   type = "TIMESTAMPTZ"
-   parameter.zone = "TEXT"
-   ```
-
-   Signatures read like the vendor's own tables and put several rows under one reference. Keys
-   need no parser, but take three rules where one has three lines. Recommended: signatures.
-
-2. Scope: all stages, or 0 to 2 first and then decide. Recommended: 0 to 2 first.

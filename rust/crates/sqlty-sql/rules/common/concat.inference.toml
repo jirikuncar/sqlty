@@ -2,9 +2,7 @@
 
 [[rule]]
 id = "common.concat.jsonb"
-operator = "StringConcat"
-left = ["JSONB"]
-type = "JSONB"
+signatures = ["StringConcat(JSONB, _) -> JSONB"]
 shadows = ["common.concat.text-right"]
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb || jsonb → jsonb)"
 versions.postgres = ">=0"
@@ -13,9 +11,7 @@ reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
 id = "common.concat.jsonb-right-operand"
-operator = "StringConcat"
-right = ["JSONB"]
-type = "JSONB"
+signatures = ["StringConcat(_, JSONB) -> JSONB"]
 shadows = ["common.concat.text"]
 reference.postgres = "PostgreSQL 17 documentation, 9.16.1, Table 9.46 Additional jsonb Operators (jsonb || jsonb → jsonb)"
 versions.postgres = ">=0"
@@ -24,9 +20,7 @@ reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
 id = "common.concat.text"
-operator = "StringConcat"
-left = ["@text"]
-type = "TEXT"
+signatures = ["StringConcat(@text, _) -> TEXT"]
 reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (text || anynonarray → text)"
 versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
@@ -37,9 +31,7 @@ reasoning = "`||` with text on either side concatenates into text."
 
 [[rule]]
 id = "common.concat.text-right"
-operator = "StringConcat"
-right = ["@text"]
-type = "TEXT"
+signatures = ["StringConcat(_, @text) -> TEXT"]
 reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (anynonarray || text → text)"
 versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"

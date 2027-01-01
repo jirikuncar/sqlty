@@ -1,120 +1,111 @@
 # SQLite core scalar functions.
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.branches"
-functions = ["IF", "IIF"]
+signatures = ["IF | IIF(_...) -> @first-known(1)"]
 dialects = ["sqlite"]
-type = "@first-known(1)"
 nullability = "code"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (if() is an alias for iif(), since 3.48.0)"
 versions.sqlite = ">=3.32"
 docs.sqlite = "lang_corefunc.html#iif"
 reasoning = "The result is one of the branches, from the second argument on, resolved to their common type. Its nullability depends on the window frame or the condition, which `analyzer/nullability.rs` reads."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.common"
-function = "IFNULL"
+signatures = ["IFNULL(_...) -> @first-known"]
 dialects = ["sqlite"]
-type = "@first-known"
 nullability = "all-arguments"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html#ifnull"
 reasoning = "The arguments resolve to one common type, the first known argument's. It skips NULL arguments, so it is NULL only when every argument is."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.argument"
-functions = ["LIKELIHOOD", "LIKELY", "UNLIKELY"]
+signatures = ["LIKELIHOOD | LIKELY | UNLIKELY(_...) -> @same(0)"]
 dialects = ["sqlite"]
-type = "@same(0)"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "The result is one of the first argument's values, so it keeps its type and values."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.bigint"
-functions = ["GLOB", "LIKE", "INSTR", "UNICODE", "RANDOM", "CHANGES", "TOTAL_CHANGES", "LAST_INSERT_ROWID", "SIGN", "SQLITE_COMPILEOPTION_USED"]
+signatures = ["""
+    GLOB | LIKE | INSTR | UNICODE | RANDOM | CHANGES | TOTAL_CHANGES | LAST_INSERT_ROWID | SIGN
+    | SQLITE_COMPILEOPTION_USED(_...) -> BIGINT"""]
 dialects = ["sqlite"]
-type = "BIGINT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns an integer."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.blob"
-functions = ["ZEROBLOB", "RANDOMBLOB"]
+signatures = ["ZEROBLOB | RANDOMBLOB(_...) -> BLOB"]
 dialects = ["sqlite"]
-type = "BLOB"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns a BLOB."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.blob-nullable"
-function = "UNHEX"
+signatures = ["UNHEX(_...) -> BLOB"]
 dialects = ["sqlite"]
-type = "BLOB"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=3.41"
 docs.sqlite = "lang_corefunc.html#unhex"
 reasoning = "Each of these returns a BLOB. SQLite also returns NULL for a value it cannot read: text that is not a date or not hexadecimal, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.double"
-function = "ROUND"
+signatures = ["ROUND(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-type = "DOUBLE"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html#round"
 reasoning = "The function returns a floating-point value."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.text"
-functions = ["LTRIM", "RTRIM", "HEX", "CHAR", "SOUNDEX", "SQLITE_VERSION", "SQLITE_SOURCE_ID", "UNISTR"]
+signatures = ["LTRIM | RTRIM | HEX | CHAR | SOUNDEX | SQLITE_VERSION | SQLITE_SOURCE_ID | UNISTR(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns text."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.text-nullable"
-functions = ["PRINTF", "SQLITE_COMPILEOPTION_GET"]
+signatures = ["PRINTF | SQLITE_COMPILEOPTION_GET(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns text. SQLite returns NULL for an empty result, such as `printf('%s', '')`, and `sqlite_compileoption_get(N)` for an `N` out of range."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.text-non-null"
-functions = ["TYPEOF", "QUOTE", "UNISTR_QUOTE"]
+signatures = ["TYPEOF | QUOTE | UNISTR_QUOTE(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html"
 reasoning = "Each of these returns text. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "sqlite.scalar.subtype"
-function = "SUBTYPE"
+signatures = ["SUBTYPE(_...) -> BIGINT"]
 dialects = ["sqlite"]
-type = "BIGINT"
 nullability = "non-null"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (subtype(X) returns 0 for a value without a subtype)"
 versions.sqlite = ">=0"

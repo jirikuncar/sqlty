@@ -341,10 +341,8 @@ impl Visitor for Ungrouped<'_, '_> {
         ControlFlow::Continue(())
     }
 
-    fn post_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-        if self.skipping.last() == Some(&(expr as *const Expr)) {
-            self.skipping.pop();
-        }
+    fn post_visit_expr(&mut self, left: &Expr) -> ControlFlow<()> {
+        self.skipping.pop_if(|skipped| std::ptr::eq(*skipped, left));
         ControlFlow::Continue(())
     }
 }

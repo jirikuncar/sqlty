@@ -1,44 +1,39 @@
 # SQLite mathematical functions.
 
-[[function]]
+[[rule]]
 id = "sqlite.math.argument-type"
-functions = ["CEIL", "CEILING", "FLOOR", "TRUNC"]
+signatures = ["CEIL | CEILING | FLOOR | TRUNC(_...) -> @argument-type(0)"]
 dialects = ["sqlite"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Mathematical SQL Functions"
 versions.sqlite = ">=3.35"
 docs.sqlite = "lang_mathfunc.html"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "sqlite.math.double"
-functions = ["EXP", "MOD", "ASINH", "COSH", "SINH", "TANH"]
+signatures = ["EXP | MOD | ASINH | COSH | SINH | TANH(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-type = "DOUBLE"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Mathematical SQL Functions"
 versions.sqlite = ">=3.35"
 docs.sqlite = "lang_mathfunc.html"
 reasoning = "Each of these returns a floating-point value."
 
-[[function]]
+[[rule]]
 id = "sqlite.math.double-nullable"
-functions = ["SQRT", "LN", "LOG", "LOG2", "LOG10", "ACOS", "ASIN", "ACOSH", "ATANH", "POW", "POWER"]
+signatures = ["SQRT | LN | LOG | LOG2 | LOG10 | ACOS | ASIN | ACOSH | ATANH | POW | POWER(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-type = "DOUBLE"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Mathematical SQL Functions"
 versions.sqlite = ">=3.35"
 docs.sqlite = "lang_mathfunc.html"
 reasoning = "Each of these returns a floating-point value. SQLite also returns NULL for a value it cannot read: text that is not a date or not hexadecimal, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "sqlite.math.abs-converted"
-function = "ABS"
+signatures = ["ABS(@text | @binary, _...) -> DOUBLE"]
 dialects = ["sqlite"]
-argument = ["@text", "@binary"]
-type = "DOUBLE"
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (abs(X) returns 0.0 if X is a string or blob that cannot be converted to a numeric value)"
 versions.sqlite = ">=0"

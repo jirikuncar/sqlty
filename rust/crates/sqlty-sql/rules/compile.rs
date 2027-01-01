@@ -1,9 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::rc::Rc;
 
 use serde::Deserialize;
 
 mod automata;
+mod signature;
+
+use signature::{Repeat, Signature, Slot};
 
 const DIALECTS: [(&str, &str); 7] = [
     ("postgres", "SqlDialect::POSTGRES"),
@@ -323,99 +327,13 @@ const FUNCTION_NULLABILITIES: [(&str, &str); 7] = [
 struct RuleFile {
     #[serde(default)]
     rule: Vec<RuleDef>,
-    #[serde(default)]
-    function: Vec<FunctionDef>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FunctionDef {
-    id: String,
-    reference: BTreeMap<String, String>,
-    #[serde(default)]
-    versions: BTreeMap<String, String>,
-    #[serde(default)]
-    docs: BTreeMap<String, String>,
-    reasoning: String,
-    #[serde(default)]
-    function: Option<String>,
-    #[serde(default)]
-    functions: Vec<String>,
-    #[serde(default)]
-    dialects: Vec<String>,
-    #[serde(default)]
-    argument: Vec<String>,
-    #[serde(default)]
-    arguments: Vec<Vec<String>>,
-    #[serde(default, rename = "any-argument")]
-    any_argument: Vec<String>,
-    #[serde(default, rename = "any-positions")]
-    any_positions: Vec<usize>,
-    #[serde(rename = "type")]
-    result: String,
-    nullability: String,
-    #[serde(default)]
-    shadows: Vec<String>,
-    #[serde(default)]
-    extension: Option<String>,
-}
-
-impl FunctionDef {
-    fn into_rule(self, file: &str) -> Result<RuleDef, String> {
-        if !self.argument.is_empty() && !self.arguments.is_empty() {
-            return Err(format!(
-                "rule {} ({file}): give `argument` or `arguments`, not both",
-                self.id
-            ));
-        }
-        let any_to = match self.any_positions[..] {
-            [] => usize::MAX,
-            [_] if !self.any_argument.is_empty() => usize::MAX,
-            [first, last] if !self.any_argument.is_empty() && first <= last => last + 1,
-            _ => {
-                return Err(format!(
-                    "rule {} ({file}): `any-positions` is a first and an optional last \
-                     position of `any-argument`",
-                    self.id
-                ));
-            }
-        };
-        if self.arguments.len() > 2 {
-            return Err(format!(
-                "rule {} ({file}): `arguments` reads the first two arguments only",
-                self.id
-            ));
-        }
-        let mut arguments = self.arguments.into_iter();
-        let left = arguments.next().unwrap_or(self.argument);
-        Ok(RuleDef {
-            id: self.id,
-            reference: self.reference,
-            versions: self.versions,
-            docs: self.docs,
-            reasoning: self.reasoning,
-            operator: self.function,
-            operators: self.functions,
-            dialects: self.dialects,
-            left,
-            right: arguments.next().unwrap_or_default(),
-            any: self.any_argument,
-            any_from: self.any_positions.first().copied().unwrap_or(0),
-            any_to,
-            result: self.result,
-            nullability: self.nullability,
-            shadows: self.shadows,
-            extension: self.extension,
-            left_parameter: None,
-            right_parameter: None,
-        })
-    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RuleDef {
     id: String,
+    signatures: Vec<String>,
     reference: BTreeMap<String, String>,
     #[serde(default)]
     versions: BTreeMap<String, String>,
@@ -423,37 +341,13 @@ struct RuleDef {
     docs: BTreeMap<String, String>,
     reasoning: String,
     #[serde(default)]
-    operator: Option<String>,
-    #[serde(default)]
-    operators: Vec<String>,
-    #[serde(default)]
     dialects: Vec<String>,
     #[serde(default)]
-    left: Vec<String>,
-    #[serde(default)]
-    right: Vec<String>,
-    #[serde(skip)]
-    any: Vec<String>,
-    #[serde(skip)]
-    any_from: usize,
-    #[serde(skip)]
-    any_to: usize,
-    #[serde(rename = "type")]
-    result: String,
-    #[serde(default = "operands")]
-    nullability: String,
+    nullability: Option<String>,
     #[serde(default)]
     shadows: Vec<String>,
     #[serde(default)]
     extension: Option<String>,
-    #[serde(default, rename = "left-parameter")]
-    left_parameter: Option<String>,
-    #[serde(default, rename = "right-parameter")]
-    right_parameter: Option<String>,
-}
-
-fn operands() -> String {
-    "operands".to_string()
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -465,25 +359,24 @@ struct Pred {
 type Types = Option<Pred>;
 
 struct Rule {
-    def: RuleDef,
+    def: Rc<RuleDef>,
     function: bool,
     file: String,
     tier: u8,
     operators: Vec<String>,
     dialects: Vec<&'static str>,
-    left: Types,
-    right: Types,
-    any: Types,
+    shape: Shape,
+    result: String,
     extension: u32,
 }
 
 impl Rule {
     fn outcome(&self) -> (&str, &str, Option<&str>, Option<&str>) {
         (
-            &self.def.result,
-            &self.def.nullability,
-            self.def.left_parameter.as_deref(),
-            self.def.right_parameter.as_deref(),
+            &self.result,
+            &self.shape.nullability,
+            self.shape.left_parameter.as_deref(),
+            self.shape.right_parameter.as_deref(),
         )
     }
 }
@@ -505,27 +398,14 @@ pub fn compile(files: &[(String, String)]) -> Result<String, String> {
     for (file, text) in sorted {
         let parsed: RuleFile = toml::from_str(text).map_err(|e| format!("{file}: {e}"))?;
         let tier = u8::from(file.contains("/common/"));
-        let defs = parsed
-            .rule
-            .into_iter()
-            .map(|def| (def, false))
-            .map(Ok)
-            .chain(
-                parsed
-                    .function
-                    .into_iter()
-                    .map(|def| def.into_rule(file).map(|def| (def, true))),
-            );
-        for def in defs {
-            let (def, function) = def?;
-            let rule = check(def, function, file, tier)?;
-            if let Some(other) = rules.iter().find(|r| r.def.id == rule.def.id) {
+        for def in parsed.rule {
+            if let Some(other) = rules.iter().find(|r| r.def.id == def.id) {
                 return Err(format!(
                     "rule {} ({file}): duplicate id, also in {}",
-                    rule.def.id, other.file
+                    def.id, other.file
                 ));
             }
-            rules.push(rule);
+            rules.extend(check(&Rc::new(def), file, tier)?);
         }
     }
     for rule in &rules {
@@ -668,154 +548,238 @@ fn applies_to(name: &str, rule: &Rule, rules: &[&Rule], extensions: &[Extension]
     dialects.join(", ")
 }
 
-fn check(def: RuleDef, function: bool, file: &str, tier: u8) -> Result<Rule, String> {
-    let fail = |message: String| Err(format!("rule {} ({file}): {message}", def.id));
+fn check(def: &Rc<RuleDef>, file: &str, tier: u8) -> Result<Vec<Rule>, String> {
     if def.id.trim().is_empty() {
         return Err(format!("{file}: a rule has an empty id"));
     }
+    let named = |message: String| format!("rule {} ({file}): {message}", def.id);
+    check_citations(def).map_err(named)?;
+    let dialects = dialects(def, tier).map_err(named)?;
+    let extension = extension(def, file).map_err(named)?;
+    if def.signatures.is_empty() {
+        return Err(named("`signatures` is empty".to_string()));
+    }
+    def.signatures
+        .iter()
+        .map(|text| {
+            let signature = Signature::parse(text).map_err(named)?;
+            let function = signature.is_function();
+            let shape = match function {
+                true => function_shape(def, &signature),
+                false => operator_shape(def, &signature),
+            };
+            let shape = shape.map_err(named)?;
+            Ok(Rule {
+                def: Rc::clone(def),
+                function,
+                file: file.to_string(),
+                tier,
+                operators: signature.names,
+                dialects: dialects.clone(),
+                shape,
+                result: signature.result,
+                extension,
+            })
+        })
+        .collect()
+}
+
+fn check_citations(def: &RuleDef) -> Result<(), String> {
     if def.reference.values().any(|text| text.trim().is_empty())
         || def.reference.is_empty()
         || def.reasoning.trim().is_empty()
     {
-        return fail("`reference` and `reasoning` must not be empty".to_string());
-    }
-    if let Some(dialect) = def
-        .reference
-        .keys()
-        .find(|d| !DOCUMENTED.contains(&d.as_str()))
-    {
-        return fail(format!(
-            "`reference.{dialect}`: cite one of {}",
-            DOCUMENTED.join(", ")
-        ));
+        return Err("`reference` and `reasoning` must not be empty".to_string());
     }
     for dialect in def.reference.keys() {
-        match (def.versions.get(dialect), def.docs.get(dialect)) {
-            (Some(spec), Some(page)) => {
-                if versions(spec).is_none() {
-                    return fail(format!(
-                        "`versions.{dialect}` {spec:?} is not `>=X` or `>=X,<Y`"
-                    ));
-                }
-                if !documentation(page) {
-                    return fail(format!(
-                        "`docs.{dialect}` {page:?} is not a page of the documentation or an https URL"
-                    ));
-                }
-            }
-            _ => {
-                return fail(format!(
-                    "`reference.{dialect}` needs `versions.{dialect}` and `docs.{dialect}`"
-                ))
-            }
-        }
-    }
-    if let Some(dialect) = (def.versions.keys().chain(def.docs.keys()))
-        .find(|dialect| !def.reference.contains_key(*dialect))
-    {
-        return fail(format!(
-            "`{dialect}` has versions or docs but no `reference.{dialect}`"
-        ));
-    }
-    let operators: Vec<String> = def.operator.iter().chain(&def.operators).cloned().collect();
-    let (one, many) = if function {
-        ("function", "functions")
-    } else {
-        ("operator", "operators")
-    };
-    if operators.is_empty() || (def.operator.is_some() && !def.operators.is_empty()) {
-        return fail(format!("give `{one}` or `{many}`, not both"));
-    }
-    if function {
-        let named = |name: &&String| {
-            !name.is_empty()
-                && name
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
-        };
-        if let Some(name) = operators.iter().find(|name| !named(name)) {
-            return fail(format!("function {name:?} is not an upper-case name"));
-        }
-    } else {
-        if let Some(name) = operators.iter().find(|name| !is_operator(name)) {
-            return fail(format!(
-                "operator {name:?} is neither a sqlparser `BinaryOperator` variant, `Custom:<text>` \
-                 nor `Prefix:<UnaryOperator variant>`"
+        if !DOCUMENTED.contains(&dialect.as_str()) {
+            return Err(format!(
+                "`reference.{dialect}`: cite one of {}",
+                DOCUMENTED.join(", ")
             ));
         }
-        if operators.iter().any(|name| name.starts_with("Prefix:")) {
-            if !def.left.is_empty() || def.left_parameter.is_some() {
-                return fail("a prefix operator has no left operand".to_string());
-            }
-            if def.nullability != "operands" {
-                return fail(
-                    "a prefix operator is NULL when its operand is: drop `nullability`".to_string(),
-                );
-            }
-            if def.result.starts_with('@') && def.result != "@right" {
-                return fail("a prefix operator's type is a SQL type or `@right`".to_string());
-            }
+        let (Some(spec), Some(page)) = (def.versions.get(dialect), def.docs.get(dialect)) else {
+            return Err(format!(
+                "`reference.{dialect}` needs `versions.{dialect}` and `docs.{dialect}`"
+            ));
+        };
+        if versions(spec).is_none() {
+            return Err(format!(
+                "`versions.{dialect}` {spec:?} is not `>=X` or `>=X,<Y`"
+            ));
+        }
+        if !documentation(page) {
+            return Err(format!(
+                "`docs.{dialect}` {page:?} is not a page of the documentation or an https URL"
+            ));
         }
     }
-    let mut dialects = Vec::new();
-    for name in &def.dialects {
-        match DIALECTS.iter().find(|(known, _)| known == name) {
-            Some((_, path)) => dialects.push(*path),
-            None => return fail(format!("unknown dialect {name:?}")),
+    let uncited = (def.versions.keys().chain(def.docs.keys()))
+        .find(|dialect| !def.reference.contains_key(*dialect));
+    uncited.map_or(Ok(()), |dialect| {
+        Err(format!(
+            "`{dialect}` has versions or docs but no `reference.{dialect}`"
+        ))
+    })
+}
+
+fn dialects(def: &RuleDef, tier: u8) -> Result<Vec<&'static str>, String> {
+    let dialects: Vec<&'static str> = (def.dialects.iter())
+        .map(|name| {
+            (DIALECTS.iter().find(|(known, _)| known == name))
+                .map(|(_, path)| *path)
+                .ok_or_else(|| format!("unknown dialect {name:?}"))
+        })
+        .collect::<Result<_, _>>()?;
+    match (tier, dialects.is_empty()) {
+        (1, false) => Err("a rule in `common/` applies to every dialect; move it".to_string()),
+        (0, true) => Err("a rule outside `common/` must name its `dialects`".to_string()),
+        _ => Ok(dialects),
+    }
+}
+
+fn extension(def: &RuleDef, file: &str) -> Result<u32, String> {
+    let Some(name) = &def.extension else {
+        return Ok(0);
+    };
+    match PG_EXTENSIONS.iter().position(|known| known == name) {
+        Some(at) if def.dialects == ["postgres"] && file.contains(EXTENSIONS_DIR) => Ok(1 << at),
+        Some(_) => Err(format!(
+            "a rule of extension {name:?} goes in `{EXTENSIONS_DIR}` with `dialects = [\"postgres\"]`"
+        )),
+        None => Err(format!("unknown extension {name:?}")),
+    }
+}
+
+#[derive(Default)]
+struct Shape {
+    left: Types,
+    right: Types,
+    any: Types,
+    any_from: usize,
+    any_to: usize,
+    left_parameter: Option<String>,
+    right_parameter: Option<String>,
+    nullability: String,
+}
+
+fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String> {
+    let Some((last, leading)) = signature.slots.split_last() else {
+        return Err(
+            "a function signature ends with `...`: the function catalog has its arity".to_string(),
+        );
+    };
+    if signature.slots.iter().any(|slot| slot.parameter.is_some()) {
+        return Err("a function signature gives no parameter types".to_string());
+    }
+    let any_to = match last.repeat {
+        Repeat::Rest => usize::MAX,
+        Repeat::Times(times) if last.any && times > 0 => leading.len() + times,
+        _ => {
+            return Err(
+                "a function signature ends with `...`: the function catalog has its arity"
+                    .to_string(),
+            )
         }
-    }
-    if tier == 1 && !dialects.is_empty() {
-        return fail("a rule in `common/` applies to every dialect; move it".to_string());
-    }
-    if tier == 0 && dialects.is_empty() {
-        return fail("a rule outside `common/` must name its `dialects`".to_string());
-    }
-    let extension = match &def.extension {
-        None => 0,
-        Some(name) => match PG_EXTENSIONS.iter().position(|known| known == name) {
-            Some(at) if def.dialects == ["postgres"] && file.contains(EXTENSIONS_DIR) => 1 << at,
-            Some(_) => {
-                return fail(format!(
-                    "a rule of extension {name:?} goes in `{EXTENSIONS_DIR}` with `dialects = [\"postgres\"]`"
-                ))
-            }
-            None => return fail(format!("unknown extension {name:?}")),
+    };
+    let reads = |slot: &Slot| slot.any || !slot.types.is_empty();
+    let shape = match (leading, last.any) {
+        (_, true) if leading.iter().any(reads) || last.types.is_empty() => {
+            return Err("`any` gives types to arguments no other operand does".to_string());
+        }
+        (_, true) => Shape {
+            any: operand_types(&last.types)?,
+            any_from: leading.len(),
+            ..Shape::default()
         },
+        (_, false) if !last.types.is_empty() => {
+            return Err("only an `any` operand repeats its types".to_string());
+        }
+        ([], false) => Shape::default(),
+        ([first], false) => Shape {
+            left: operand_types(&first.types)?,
+            ..Shape::default()
+        },
+        ([first, second], false) => Shape {
+            left: operand_types(&first.types)?,
+            right: operand_types(&second.types)?,
+            ..Shape::default()
+        },
+        _ => return Err("a function rule reads the first two arguments only".to_string()),
     };
-    let left = operand_types(&def.left).map_err(|e| format!("rule {} ({file}): {e}", def.id))?;
-    let right = operand_types(&def.right).map_err(|e| format!("rule {} ({file}): {e}", def.id))?;
-    let any = operand_types(&def.any).map_err(|e| format!("rule {} ({file}): {e}", def.id))?;
-    let known = if function {
-        function_result(&def.result).is_some()
-    } else {
-        RESULTS.iter().any(|(name, _)| *name == def.result) || is_parameter_type(&def.result)
+    if leading.iter().any(|slot| slot.any) {
+        return Err("`any` is for the repeated operand".to_string());
+    }
+    if function_result(&signature.result).is_none() {
+        return Err(format!("unknown result type {:?}", signature.result));
+    }
+    let Some(nullability) = &def.nullability else {
+        return Err("a function rule needs `nullability`".to_string());
     };
-    if !known {
-        return fail(format!("unknown result type {:?}", def.result));
+    if positional(&FUNCTION_NULLABILITIES, nullability).is_none() {
+        return Err(format!("unknown nullability {nullability:?}"));
     }
-    let mut parameters = def.left_parameter.iter().chain(&def.right_parameter);
-    if let Some(parameter) = parameters.find(|ty| !is_parameter_type(ty)) {
-        return fail(format!("unknown parameter type {parameter:?}"));
+    Ok(Shape {
+        any_to,
+        nullability: nullability.clone(),
+        ..shape
+    })
+}
+
+fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String> {
+    if let Some(name) = signature.names.iter().find(|name| !is_operator(name)) {
+        return Err(format!(
+            "{name:?} is neither an upper-case function, a sqlparser `BinaryOperator` variant, `Custom:<text>` \
+             nor `Prefix:<UnaryOperator variant>`"
+        ));
     }
-    let nullabilities: &[(&str, &str)] = if function {
-        &FUNCTION_NULLABILITIES
-    } else {
-        &NULLABILITIES
+    let prefix = signature
+        .names
+        .iter()
+        .any(|name| name.starts_with("Prefix:"));
+    let (left, right) = match signature.slots.as_slice() {
+        [right] if prefix => (&Slot::default(), right),
+        [left, right] if !prefix => (left, right),
+        _ if prefix => return Err("a prefix operator has one operand".to_string()),
+        _ => return Err("an infix operator has two operands".to_string()),
     };
-    if positional(nullabilities, &def.nullability).is_none() {
-        return fail(format!("unknown nullability {:?}", def.nullability));
+    if [left, right]
+        .iter()
+        .any(|slot| slot.any || slot.repeat != Repeat::Once)
+    {
+        return Err("an operand of an operator does not repeat".to_string());
     }
-    Ok(Rule {
-        def,
-        function,
-        file: file.to_string(),
-        tier,
-        operators,
-        dialects,
-        left,
-        right,
-        any,
-        extension,
+    let nullability = def.nullability.as_deref().unwrap_or("operands");
+    if prefix && nullability != "operands" {
+        return Err(
+            "a prefix operator is NULL when its operand is: drop `nullability`".to_string(),
+        );
+    }
+    let result = signature.result.as_str();
+    if prefix && result.starts_with('@') && result != "@right" {
+        return Err("a prefix operator's type is a SQL type or `@right`".to_string());
+    }
+    if !RESULTS.iter().any(|(name, _)| *name == result) && !is_parameter_type(result) {
+        return Err(format!("unknown result type {result:?}"));
+    }
+    let parameters = [&left.parameter, &right.parameter];
+    if let Some(unknown) = parameters
+        .into_iter()
+        .flatten()
+        .find(|ty| !is_parameter_type(ty))
+    {
+        return Err(format!("unknown parameter type {unknown:?}"));
+    }
+    if positional(&NULLABILITIES, nullability).is_none() {
+        return Err(format!("unknown nullability {nullability:?}"));
+    }
+    Ok(Shape {
+        left: operand_types(&left.types)?,
+        right: operand_types(&right.types)?,
+        left_parameter: left.parameter.clone(),
+        right_parameter: right.parameter.clone(),
+        nullability: nullability.to_string(),
+        ..Shape::default()
     })
 }
 
@@ -903,16 +867,25 @@ fn intersect<'r>(a: &'r Rule, b: &'r Rule) -> Option<Region<'r>> {
     };
     Some(Region {
         dialects,
-        left: both(&a.left, &b.left)?,
-        right: both(&a.right, &b.right)?,
-        any: both(&a.any, &b.any)?,
+        left: both(&a.shape.left, &b.shape.left)?,
+        right: both(&a.shape.right, &b.shape.right)?,
+        any: both(&a.shape.any, &b.shape.any)?,
     })
 }
 
+fn whole(rule: &Rule) -> Region<'_> {
+    Region {
+        dialects: rule.dialects.clone(),
+        left: rule.shape.left.clone(),
+        right: rule.shape.right.clone(),
+        any: rule.shape.any.clone(),
+    }
+}
+
 fn covers(rule: &Rule, region: &Region<'_>) -> bool {
-    within(&region.left, &rule.left)
-        && within(&region.right, &rule.right)
-        && within(&region.any, &rule.any)
+    within(&region.left, &rule.shape.left)
+        && within(&region.right, &rule.shape.right)
+        && within(&region.any, &rule.shape.any)
         && (rule.dialects.is_empty()
             || (!region.dialects.is_empty()
                 && region.dialects.iter().all(|d| rule.dialects.contains(d))))
@@ -920,19 +893,14 @@ fn covers(rule: &Rule, region: &Region<'_>) -> bool {
 
 fn check_overlaps(rules: &[Rule]) -> Result<(), String> {
     for (i, later) in rules.iter().enumerate() {
-        let whole = Region {
-            dialects: later.dialects.clone(),
-            left: later.left.clone(),
-            right: later.right.clone(),
-            any: later.any.clone(),
-        };
+        let all = whole(later);
         for operator in &later.operators {
             let shadowing = rules[..i].iter().find(|earlier| {
                 !gates(earlier, later)
                     && earlier.function == later.function
                     && earlier.tier == later.tier
                     && earlier.operators.contains(operator)
-                    && covers(earlier, &whole)
+                    && covers(earlier, &all)
             });
             if let Some(earlier) = shadowing {
                 return Err(format!(
@@ -965,23 +933,7 @@ fn check_overlaps(rules: &[Rule]) -> Result<(), String> {
                         && first.operators.contains(operator)
                         && covers(first, &region)
                 });
-                let narrower = covers(
-                    later,
-                    &Region {
-                        dialects: earlier.dialects.clone(),
-                        left: earlier.left.clone(),
-                        right: earlier.right.clone(),
-                        any: earlier.any.clone(),
-                    },
-                ) && !covers(
-                    earlier,
-                    &Region {
-                        dialects: later.dialects.clone(),
-                        left: later.left.clone(),
-                        right: later.right.clone(),
-                        any: later.any.clone(),
-                    },
-                );
+                let narrower = covers(later, &whole(earlier)) && !covers(earlier, &whole(later));
                 let intended = earlier.def.shadows.contains(&later.def.id);
                 if !(decided || narrower || intended) {
                     return Err(format!(
@@ -1004,9 +956,9 @@ fn gates(earlier: &Rule, later: &Rule) -> bool {
 fn check_inherited(rules: &[Rule]) -> Result<(), String> {
     let same = |a: &Rule, b: &Rule| {
         a.function == b.function
-            && a.left == b.left
-            && a.right == b.right
-            && a.any == b.any
+            && a.shape.left == b.shape.left
+            && a.shape.right == b.shape.right
+            && a.shape.any == b.shape.any
             && a.outcome() == b.outcome()
     };
     for rule in rules
@@ -1102,8 +1054,8 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             _ => ranges.push((name, i, i + 1)),
         }
         let def = &rule.def;
-        let result = function_result(&def.result).unwrap();
-        let nullability = positional(&FUNCTION_NULLABILITIES, &def.nullability).unwrap();
+        let result = function_result(&rule.result).unwrap();
+        let nullability = positional(&FUNCTION_NULLABILITIES, &rule.shape.nullability).unwrap();
         let _ = writeln!(
             out,
             "    // rule {} ({}), {name}\n    FunctionRule {{\n        id: {:?},\n        \
@@ -1116,11 +1068,11 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             references(def),
             def.reasoning.trim(),
             applies_to(name, rule, rules, extensions),
-            operand(&rule.left),
-            operand(&rule.right),
-            operand(&rule.any),
-            def.any_from,
-            match def.any_to {
+            operand(&rule.shape.left),
+            operand(&rule.shape.right),
+            operand(&rule.shape.any),
+            rule.shape.any_from,
+            match rule.shape.any_to {
                 usize::MAX => "usize::MAX".to_string(),
                 to => to.to_string(),
             },
@@ -1159,14 +1111,14 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
         let def = &rule.def;
         let result = RESULTS
             .iter()
-            .find(|(name, _)| *name == def.result)
+            .find(|(name, _)| *name == rule.result)
             .map_or_else(
-                || format!("RuleType::Sql({:?})", def.result),
+                || format!("RuleType::Sql({:?})", rule.result),
                 |(_, path)| (*path).to_string(),
             );
         let nullability = NULLABILITIES
             .iter()
-            .find(|(name, _)| *name == def.nullability)
+            .find(|(name, _)| *name == rule.shape.nullability)
             .unwrap()
             .1;
         let _ = writeln!(
@@ -1177,13 +1129,13 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
              right_parameter: {:?},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
-            type_names(&rule.left),
-            type_names(&rule.right),
+            type_names(&rule.shape.left),
+            type_names(&rule.shape.right),
             def.id,
             references(def),
             def.reasoning.trim(),
-            def.left_parameter,
-            def.right_parameter,
+            rule.shape.left_parameter,
+            rule.shape.right_parameter,
             rule.extension,
         );
     }

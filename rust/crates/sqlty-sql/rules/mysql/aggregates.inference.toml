@@ -1,69 +1,61 @@
 # MySQL aggregate functions.
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.sum-exact"
-function = "SUM"
+signatures = ["""
+    SUM(@integer | DECIMAL | NUMERIC | @unsigned | UDECIMAL | YEAR | BIT | BOOLEAN | @temporal,
+    _...) -> DECIMAL"""]
 dialects = ["mysql"]
-argument = ["@integer", "DECIMAL", "NUMERIC", "@unsigned", "UDECIMAL", "YEAR", "BIT", "BOOLEAN", "@temporal"]
-type = "DECIMAL"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (The SUM() and AVG() functions return a DECIMAL value for exact-value arguments (integer or DECIMAL); The SUM() and AVG() aggregate functions do not work with temporal values. (They convert the values to numbers, losing everything after the first nonnumeric character.))"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html#function_sum"
 reasoning = "SUM of integers or decimals gives an exact DECIMAL, and so does SUM of `YEAR`, `BIT`, `BOOLEAN` or temporal values, which it converts to integers."
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.sum-approximate"
-function = "SUM"
+signatures = ["SUM(FLOAT | REAL | DOUBLE | UDOUBLE | @text | ENUM | SET | JSON, _...) -> DOUBLE"]
 dialects = ["mysql"]
-argument = ["FLOAT", "REAL", "DOUBLE", "UDOUBLE", "@text", "ENUM", "SET", "JSON"]
-type = "DOUBLE"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (a DOUBLE value for approximate-value arguments (FLOAT or DOUBLE)); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary)"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html#function_sum"
 reasoning = "SUM of floating-point values gives a DOUBLE, and so does SUM of strings, which it converts to doubles."
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.avg-approximate"
-function = "AVG"
+signatures = ["AVG(UDOUBLE | @text | ENUM | SET | JSON, _...) -> DOUBLE"]
 dialects = ["mysql"]
-argument = ["UDOUBLE", "@text", "ENUM", "SET", "JSON"]
-type = "DOUBLE"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (a DOUBLE value for approximate-value arguments (FLOAT or DOUBLE)); 14.3 Type Conversion in Expression Evaluation (MySQL automatically converts strings to numbers as necessary)"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html#function_avg"
 reasoning = "The mean of strings, which AVG converts to doubles, is a DOUBLE."
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.double"
-function = "STD"
+signatures = ["STD(_...) -> DOUBLE"]
 dialects = ["mysql"]
-type = "DOUBLE"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html#function_std"
 reasoning = "The manual describes the function as returning a DOUBLE."
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.json"
-functions = ["JSON_ARRAYAGG", "JSON_OBJECTAGG"]
+signatures = ["JSON_ARRAYAGG | JSON_OBJECTAGG(_...) -> JSON"]
 dialects = ["mysql"]
-type = "JSON"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html"
 reasoning = "The manual describes each of these as returning a JSON value."
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.group-concat-binary"
-function = "GROUP_CONCAT"
+signatures = ["GROUP_CONCAT(any @binary | BIT...) -> BLOB"]
 dialects = ["mysql"]
-any-argument = ["@binary", "BIT"]
-type = "BLOB"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (GROUP_CONCAT(): The return value is a nonbinary or binary string, depending on whether the arguments are nonbinary or binary strings. The result type is TEXT or BLOB unless group_concat_max_len is less than or equal to 512)"
 versions.mysql = ">=0"

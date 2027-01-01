@@ -1,131 +1,119 @@
 # MySQL miscellaneous functions.
 
-[[function]]
+[[rule]]
 id = "mysql.misc.argument"
-function = "ANY_VALUE"
+signatures = ["ANY_VALUE(_...) -> @same(0)"]
 dialects = ["mysql"]
-type = "@same(0)"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_any-value"
 reasoning = "The result is one of the first argument's values, so it keeps its type and values."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.bigint"
-function = "SLEEP"
+signatures = ["SLEEP(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_sleep"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.bigint-nullable"
-function = "INET_ATON"
+signatures = ["INET_ATON(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_inet-aton"
 reasoning = "The manual describes each of these as returning an integer. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.int"
-functions = ["IS_IPV4", "IS_IPV6", "IS_IPV4_COMPAT", "IS_IPV4_MAPPED", "IS_UUID"]
+signatures = ["IS_IPV4 | IS_IPV6 | IS_IPV4_COMPAT | IS_IPV4_MAPPED | IS_UUID(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_is-uuid"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.int-non-null"
-function = "GROUPING"
+signatures = ["GROUPING(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_grouping"
 reasoning = "The manual describes each of these as returning an integer. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.text"
-function = "BIN_TO_UUID"
+signatures = ["BIN_TO_UUID(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_bin-to-uuid"
 reasoning = "The manual describes each of these as returning a string."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.text-non-null"
-function = "UUID"
+signatures = ["UUID(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_uuid"
 reasoning = "The manual describes each of these as returning a string. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.text-nullable"
-functions = ["INET_NTOA", "INET6_NTOA"]
+signatures = ["INET_NTOA | INET6_NTOA(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_inet-ntoa"
 reasoning = "The manual describes each of these as returning a string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.ubigint"
-function = "UUID_SHORT"
+signatures = ["UUID_SHORT(_...) -> UBIGINT"]
 dialects = ["mysql"]
-type = "UBIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_uuid-short"
 reasoning = "The manual describes the function as returning an unsigned integer."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.varbinary"
-function = "UUID_TO_BIN"
+signatures = ["UUID_TO_BIN(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_uuid-to-bin"
 reasoning = "The manual describes each of these as returning a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.varbinary-nullable"
-function = "INET6_ATON"
+signatures = ["INET6_ATON(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.23 Miscellaneous Functions"
 versions.mysql = ">=0"
 docs.mysql = "miscellaneous-functions.html#function_inet6-aton"
 reasoning = "The manual describes each of these as returning a binary string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.misc.interval"
-function = "INTERVAL"
+signatures = ["INTERVAL(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.2 Comparison Functions and Operators (INTERVAL(N,N1,N2,N3,...) Returns 0 if N ≤ N1, 1 if N ≤ N2 and so on, or -1 if N is NULL)"
 versions.mysql = ">=0"

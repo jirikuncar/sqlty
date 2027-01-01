@@ -1,153 +1,141 @@
 # PostgreSQL date and time functions.
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.argument-type-1"
-function = "DATE_BIN"
+signatures = ["DATE_BIN(_...) -> @argument-type(1)"]
 dialects = ["postgres"]
-type = "@argument-type(1)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The result has the type of the second argument."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.at-zone"
-function = "TIMEZONE"
+signatures = ["TIMEZONE(_...) -> @at-zone(1)"]
 dialects = ["postgres"]
-type = "@at-zone(1)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9.4 AT TIME ZONE and AT LOCAL, timezone(zone, timestamp), timezone(timestamp)"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-ZONECONVERT"
 reasoning = "Converting the second argument, or the only one for the session time zone, between time zones swaps the two timestamp types, and a time gains a zone."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.boolean"
-function = "ISFINITE"
+signatures = ["ISFINITE(_...) -> BOOLEAN"]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives the function a `boolean` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.date"
-functions = ["MAKE_DATE", "DATE"]
+signatures = ["MAKE_DATE | DATE(_...) -> DATE"]
 dialects = ["postgres"]
-type = "DATE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 4.2.9 Type Casts, the function-like syntax of a cast; 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these a `date` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.double"
-function = "DATE_PART"
+signatures = ["DATE_PART(_...) -> DOUBLE"]
 dialects = ["postgres"]
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives the function a `double precision` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.interval"
-functions = ["JUSTIFY_DAYS", "JUSTIFY_HOURS", "JUSTIFY_INTERVAL", "MAKE_INTERVAL"]
+signatures = ["JUSTIFY_DAYS | JUSTIFY_HOURS | JUSTIFY_INTERVAL | MAKE_INTERVAL(_...) -> INTERVAL"]
 dialects = ["postgres"]
-type = "INTERVAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these an `interval` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.text"
-function = "TIMEOFDAY"
+signatures = ["TIMEOFDAY(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives the function a `text` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.time"
-function = "MAKE_TIME"
+signatures = ["MAKE_TIME(_...) -> TIME"]
 dialects = ["postgres"]
-type = "TIME"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these a `time without time zone` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.time-non-null"
-function = "LOCALTIME"
+signatures = ["LOCALTIME(_...) -> TIME"]
 dialects = ["postgres"]
-type = "TIME"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these a `time without time zone` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.timestamp"
-function = "MAKE_TIMESTAMP"
+signatures = ["MAKE_TIMESTAMP(_...) -> TIMESTAMP"]
 dialects = ["postgres"]
-type = "TIMESTAMP"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these a `timestamp without time zone` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.timestamp-non-null"
-function = "LOCALTIMESTAMP"
+signatures = ["LOCALTIMESTAMP(_...) -> TIMESTAMP"]
 dialects = ["postgres"]
-type = "TIMESTAMP"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "The documentation gives each of these a `timestamp without time zone` result. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.timestamptz"
-functions = ["TRANSACTION_TIMESTAMP", "STATEMENT_TIMESTAMP", "CLOCK_TIMESTAMP", "TO_TIMESTAMP", "MAKE_TIMESTAMPTZ", "DATE_ADD", "DATE_SUBTRACT"]
+signatures = ["""
+    TRANSACTION_TIMESTAMP | STATEMENT_TIMESTAMP | CLOCK_TIMESTAMP | TO_TIMESTAMP |
+    MAKE_TIMESTAMPTZ | DATE_ADD | DATE_SUBTRACT(_...) -> TIMESTAMPTZ"""]
 dialects = ["postgres"]
-type = "TIMESTAMPTZ"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions; 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives each of these a `timestamp with time zone` result."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.truncated"
-function = "DATE_TRUNC"
+signatures = ["DATE_TRUNC(_...) -> @trunc(1)"]
 dialects = ["postgres"]
-type = "@trunc(1)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-datetime.html#FUNCTIONS-DATETIME-TABLE"
 reasoning = "Truncating keeps the second argument's type, an interval's or timestamp's, and a date becomes a timestamp with time zone."
 
-[[function]]
+[[rule]]
 id = "postgres.datetime.void"
-functions = ["PG_SLEEP", "PG_SLEEP_FOR", "PG_SLEEP_UNTIL"]
+signatures = ["PG_SLEEP | PG_SLEEP_FOR | PG_SLEEP_UNTIL(_...) -> @void"]
 dialects = ["postgres"]
-type = "@void"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9.6 Delaying Execution"
 versions.postgres = ">=0"

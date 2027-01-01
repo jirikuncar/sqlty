@@ -1,32 +1,29 @@
 # PostgreSQL conditional expressions.
 
-[[function]]
+[[rule]]
 id = "postgres.conditional.common"
-functions = ["LEAST", "GREATEST"]
+signatures = ["LEAST | GREATEST(_...) -> @first-known"]
 dialects = ["postgres"]
-type = "@first-known"
 nullability = "all-arguments"
 reference.postgres = "PostgreSQL 17 documentation, 9.18.4 GREATEST and LEAST"
 versions.postgres = ">=0"
 docs.postgres = "functions-conditional.html#FUNCTIONS-GREATEST-LEAST"
 reasoning = "The arguments resolve to one common type, the first known argument's. It skips NULL arguments, so it is NULL only when every argument is."
 
-[[function]]
+[[rule]]
 id = "postgres.conditional.nullif"
-function = "NULLIF"
+signatures = ["NULLIF(_...) -> @compared"]
 dialects = ["postgres"]
-type = "@compared"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.18.3 NULLIF (The result has the same type as the first argument, but there is a subtlety. What is actually returned is the first argument of the implied = operator, and in some cases that will have been promoted to match the second argument's type)"
 versions.postgres = ">=0"
 docs.postgres = "functions-conditional.html#FUNCTIONS-NULLIF"
 reasoning = "`NULLIF(1, 2.2)` compares two numerics, so it gives a numeric. It is NULL when the arguments are equal."
 
-[[function]]
+[[rule]]
 id = "postgres.conditional.error-on-null"
-function = "ERROR_ON_NULL"
+signatures = ["ERROR_ON_NULL(_...) -> @argument"]
 dialects = ["postgres"]
-type = "@argument"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 19 documentation, 9.2 Comparison Functions and Operators, Table 9.3 Comparison Functions"
 versions.postgres = ">=19"

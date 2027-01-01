@@ -2,12 +2,8 @@
 
 [[rule]]
 id = "postgres.vector.distance"
-operators = ["LtDashGt", "Spaceship", "Custom:<#>", "Custom:<+>"]
+signatures = ["LtDashGt | Spaceship | Custom:<#> | Custom:<+>(VECTOR: VECTOR, _: VECTOR) -> DOUBLE"]
 dialects = ["postgres"]
-left = ["VECTOR"]
-type = "DOUBLE"
-left-parameter = "VECTOR"
-right-parameter = "VECTOR"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance, <+> taxicab distance), as l2_distance ( vector, vector ) → double precision"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-operators"
@@ -15,12 +11,8 @@ reasoning = "A distance between two vectors is a `double precision`, NULL only f
 
 [[rule]]
 id = "postgres.vector.distance-halfvec"
-operators = ["LtDashGt", "Spaceship", "Custom:<#>", "Custom:<+>"]
+signatures = ["LtDashGt | Spaceship | Custom:<#> | Custom:<+>(HALFVEC: HALFVEC, _: HALFVEC) -> DOUBLE"]
 dialects = ["postgres"]
-left = ["HALFVEC"]
-type = "DOUBLE"
-left-parameter = "HALFVEC"
-right-parameter = "HALFVEC"
 reference.postgres = "pgvector 0.8 README, Reference, Halfvec Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance, <+> taxicab distance), as l2_distance ( halfvec, halfvec ) → double precision"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#halfvec-operators"
@@ -28,12 +20,8 @@ reasoning = "A distance between two vectors is a `double precision`, NULL only f
 
 [[rule]]
 id = "postgres.vector.distance-sparsevec"
-operators = ["LtDashGt", "Spaceship", "Custom:<#>", "Custom:<+>"]
+signatures = ["LtDashGt | Spaceship | Custom:<#> | Custom:<+>(SPARSEVEC: SPARSEVEC, _: SPARSEVEC) -> DOUBLE"]
 dialects = ["postgres"]
-left = ["SPARSEVEC"]
-type = "DOUBLE"
-left-parameter = "SPARSEVEC"
-right-parameter = "SPARSEVEC"
 reference.postgres = "pgvector 0.8 README, Reference, Sparsevec Operators (<-> Euclidean distance, <#> negative inner product, <=> cosine distance, <+> taxicab distance), as l2_distance ( sparsevec, sparsevec ) → double precision"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#sparsevec-operators"
@@ -41,14 +29,9 @@ reasoning = "A distance between two vectors is a `double precision`, NULL only f
 
 [[rule]]
 id = "postgres.vector.bit-distance"
-operators = ["Custom:<~>", "Custom:<%>"]
+signatures = ["Custom:<~> | Custom:<%>(BIT: BIT, BIT: BIT) -> DOUBLE"]
 dialects = ["postgres"]
 extension = "vector"
-left = ["BIT"]
-right = ["BIT"]
-type = "DOUBLE"
-left-parameter = "BIT"
-right-parameter = "BIT"
 reference.postgres = "pgvector 0.8 README, Reference, Bit Operators (<~> Hamming distance, <%> Jaccard distance), as hamming_distance ( bit, bit ) → double precision"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#bit-operators"
@@ -56,11 +39,8 @@ reasoning = "A distance between two bit strings is a `double precision`."
 
 [[rule]]
 id = "postgres.vector.arithmetic"
-operators = ["Plus", "Minus", "Multiply"]
+signatures = ["Plus | Minus | Multiply(VECTOR, VECTOR) -> @left"]
 dialects = ["postgres"]
-left = ["VECTOR"]
-right = ["VECTOR"]
-type = "@left"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Operators (+ element-wise addition, - element-wise subtraction, * element-wise multiplication)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-operators"
@@ -68,11 +48,8 @@ reasoning = "Element-wise arithmetic keeps the vectors' type and dimensions."
 
 [[rule]]
 id = "postgres.vector.concat"
-operator = "StringConcat"
+signatures = ["StringConcat(VECTOR, VECTOR) -> VECTOR"]
 dialects = ["postgres"]
-left = ["VECTOR"]
-right = ["VECTOR"]
-type = "VECTOR"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Operators (|| concatenate)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-operators"
@@ -80,11 +57,8 @@ reasoning = "Two vectors joined are a vector of the same type with the dimension
 
 [[rule]]
 id = "postgres.vector.arithmetic-halfvec"
-operators = ["Plus", "Minus", "Multiply"]
+signatures = ["Plus | Minus | Multiply(HALFVEC, HALFVEC) -> @left"]
 dialects = ["postgres"]
-left = ["HALFVEC"]
-right = ["HALFVEC"]
-type = "@left"
 reference.postgres = "pgvector 0.8 README, Reference, Halfvec Operators (+ element-wise addition, - element-wise subtraction, * element-wise multiplication)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#halfvec-operators"
@@ -92,108 +66,94 @@ reasoning = "Element-wise arithmetic keeps the vectors' type and dimensions."
 
 [[rule]]
 id = "postgres.vector.concat-halfvec"
-operator = "StringConcat"
+signatures = ["StringConcat(HALFVEC, HALFVEC) -> HALFVEC"]
 dialects = ["postgres"]
-left = ["HALFVEC"]
-right = ["HALFVEC"]
-type = "HALFVEC"
 reference.postgres = "pgvector 0.8 README, Reference, Halfvec Operators (|| concatenate)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#halfvec-operators"
 reasoning = "Two vectors joined are a vector of the same type with the dimensions of both."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.average"
-function = "AVG"
+signatures = ["AVG(VECTOR | HALFVEC, _...) -> @argument-type(0)"]
 dialects = ["postgres"]
-argument = ["VECTOR", "HALFVEC"]
-type = "@argument-type(0)"
 nullability = "aggregate"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Aggregate Functions (avg ( vector ) → vector); Halfvec Aggregate Functions (avg ( halfvec ) → halfvec)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The mean of vectors is a vector of the same type, NULL when no row has one."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.distances"
-functions = ["COSINE_DISTANCE", "INNER_PRODUCT", "L1_DISTANCE", "L2_DISTANCE", "VECTOR_NORM", "L2_NORM"]
+signatures = ["COSINE_DISTANCE | INNER_PRODUCT | L1_DISTANCE | L2_DISTANCE | VECTOR_NORM | L2_NORM(_...) -> DOUBLE"]
 dialects = ["postgres"]
 extension = "vector"
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Functions (cosine_distance ( vector, vector ) → double precision, vector_norm ( vector ) → double precision); Halfvec Functions (l2_norm ( halfvec ) → double precision)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-functions"
 reasoning = "Distances and norms are `double precision`, NULL only for a NULL argument."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.bit-distances"
-functions = ["HAMMING_DISTANCE", "JACCARD_DISTANCE"]
+signatures = ["HAMMING_DISTANCE | JACCARD_DISTANCE(_...) -> DOUBLE"]
 dialects = ["postgres"]
 extension = "vector"
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Bit Functions (hamming_distance ( bit, bit ) → double precision, jaccard_distance ( bit, bit ) → double precision)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#bit-functions"
 reasoning = "A distance between bit strings is a `double precision`."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.dimensions"
-function = "VECTOR_DIMS"
+signatures = ["VECTOR_DIMS(_...) -> INT"]
 dialects = ["postgres"]
 extension = "vector"
-type = "INT"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Functions (vector_dims ( vector ) → integer)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-functions"
 reasoning = "The number of dimensions is an `integer`."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.normalized"
-function = "L2_NORMALIZE"
+signatures = ["L2_NORMALIZE(_...) -> @argument"]
 dialects = ["postgres"]
 extension = "vector"
-type = "@argument"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Functions (l2_normalize ( vector ) → vector); Halfvec Functions (l2_normalize ( halfvec ) → halfvec)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-functions"
 reasoning = "A normalized vector keeps its type and dimensions."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.subvector-halfvec"
-function = "SUBVECTOR"
+signatures = ["SUBVECTOR(HALFVEC, _...) -> HALFVEC"]
 dialects = ["postgres"]
 extension = "vector"
-argument = ["HALFVEC"]
-type = "HALFVEC"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Halfvec Functions (subvector ( halfvec, integer, integer ) → halfvec)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#halfvec-functions"
 reasoning = "A part of a `halfvec` is a `halfvec`."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.subvector"
-function = "SUBVECTOR"
+signatures = ["SUBVECTOR(VECTOR, _...) -> VECTOR"]
 dialects = ["postgres"]
 extension = "vector"
-argument = ["VECTOR"]
-type = "VECTOR"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Functions (subvector ( vector, integer, integer ) → vector)"
 versions.postgres = ">=0"
 docs.postgres = "https://github.com/pgvector/pgvector#vector-functions"
 reasoning = "A part of a `vector` is a `vector`."
 
-[[function]]
+[[rule]]
 id = "postgres.vector.quantize"
-function = "BINARY_QUANTIZE"
+signatures = ["BINARY_QUANTIZE(_...) -> BIT"]
 dialects = ["postgres"]
 extension = "vector"
-type = "BIT"
 nullability = "strict"
 reference.postgres = "pgvector 0.8 README, Reference, Vector Functions (binary_quantize ( vector ) → bit)"
 versions.postgres = ">=0"

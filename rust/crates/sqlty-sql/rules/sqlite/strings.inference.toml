@@ -1,10 +1,9 @@
 # SQLite's overrides of `common/strings.inference.toml`.
 
-[[function]]
+[[rule]]
 id = "sqlite.string.format"
-function = "FORMAT"
+signatures = ["FORMAT(_...) -> TEXT"]
 dialects = ["sqlite"]
-type = "TEXT"
 nullability = "nullable"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (concat_ws(), format())"
 versions.sqlite = ">=3.38"

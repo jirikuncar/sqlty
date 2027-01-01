@@ -24,12 +24,12 @@ from __future__ import annotations
 import argparse
 import re
 import sys
-import tomllib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
+from signatures import function_rules
 
 from sqlty import core
 
@@ -109,10 +109,7 @@ def ruled_names() -> set[str]:
     for path in RULES.rglob("*.inference.toml"):
         if path == OUTPUT or path.parent.name not in ("common", "duckdb"):
             continue
-        for table in tomllib.loads(path.read_text()).get("function", []):
-            names.update(
-                n.lower() for n in [table.get("function"), *table.get("functions", [])] if n
-            )
+        names.update(rule.name for rule in function_rules(path))
     return names
 
 
@@ -288,21 +285,10 @@ def toml(rules: list[Rule], version: str) -> str:
         suffix = f"-{counts[rule.name]}" if counts[rule.name] > 1 else ""
         lines += [
             "",
-            "[[function]]",
+            "[[rule]]",
             f'id = "duckdb.catalog.{rule.name.replace("_", "-")}{suffix}"',
-            f'function = "{rule.name.upper()}"',
+            f'signatures = ["{signature(rule)}"]',
             'dialects = ["duckdb"]',
-        ]
-        if rule.by == 1:
-            args = sorted({t for key in rule.keys for t in predicate(key[0])})
-            lines.append(f"argument = {_list(args)}")
-        elif rule.by == 2:
-            if len(rule.keys) > 1:
-                raise ValueError(f"{rule.name}: several argument pairs give {rule.result}")
-            first, second = rule.keys[0]
-            lines.append(f"arguments = [{_list(predicate(first))}, {_list(predicate(second))}]")
-        lines += [
-            f'type = "{rule.result}"',
             f'nullability = "{rule.nullability}"',
             f'reference.duckdb = "DuckDB {version} duckdb_functions(): {rule.name}"',
             'versions.duckdb = ">=0"',
@@ -316,8 +302,18 @@ def _example(rule: Rule) -> str:
     return rule.example.replace('"', "'")
 
 
-def _list(items: list[str]) -> str:
-    return "[" + ", ".join(f'"{item}"' for item in items) + "]"
+def signature(rule: Rule) -> str:
+    match rule.by:
+        case 0:
+            slots = []
+        case 1:
+            slots = [sorted({t for key in rule.keys for t in predicate(key[0])})]
+        case _ if len(rule.keys) > 1:
+            raise ValueError(f"{rule.name}: several argument pairs give {rule.result}")
+        case _:
+            slots = [predicate(key) for key in rule.keys[0]]
+    operands = [*(" | ".join(types) for types in slots), "_..."]
+    return f"{rule.name.upper()}({', '.join(operands)}) -> {rule.result}"
 
 
 def mdtest(rules: list[Rule]) -> str:
@@ -366,7 +362,7 @@ def main() -> int:
     for path, text in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    rules_written = outputs[OUTPUT].count("[[function]]")
+    rules_written = outputs[OUTPUT].count("[[rule]]")
     print(
         f"{rules_written} rules; left out, overloads sqlty cannot tell apart: {', '.join(dropped)}"
     )

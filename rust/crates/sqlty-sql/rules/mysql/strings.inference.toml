@@ -1,313 +1,276 @@
 # MySQL string functions, binary strings first, and the result type of ROUND and TRUNCATE.
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary"
-functions = ["LPAD", "RPAD", "LEFT", "RIGHT", "MID", "REVERSE", "REPEAT", "UPPER", "LOWER", "UCASE", "LCASE", "INSERT", "LTRIM", "RTRIM", "REPLACE", "REGEXP_REPLACE", "SUBSTRING_INDEX"]
+signatures = ["""
+    LPAD | RPAD | LEFT | RIGHT | MID | REVERSE | REPEAT | UPPER | LOWER | UCASE | LCASE | INSERT
+    | LTRIM | RTRIM | REPLACE | REGEXP_REPLACE | SUBSTRING_INDEX(@binary | BIT, _...) ->
+    VARBINARY"""]
 dialects = ["mysql"]
-argument = ["@binary", "BIT"]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html"
 reasoning = "A string function of a binary string, a `BIT` value included, gives a binary string, which MySQL drivers return as bytes."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-nullable"
-function = "REGEXP_SUBSTR"
+signatures = ["REGEXP_SUBSTR(@binary | BIT, _...) -> VARBINARY"]
 dialects = ["mysql"]
-argument = ["@binary", "BIT"]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
 versions.mysql = ">=0"
 docs.mysql = "regexp.html#function_regexp-substr"
 reasoning = "A string function of a binary string gives a binary string, which MySQL drivers return as bytes. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-any-argument"
-function = "CONCAT"
+signatures = ["CONCAT(any @binary...) -> VARBINARY"]
 dialects = ["mysql"]
-any-argument = ["@binary"]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_concat"
 reasoning = "These build their result from all their string arguments, so one binary string makes it a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-later-argument"
-function = "MAKE_SET"
+signatures = ["MAKE_SET(_, any @binary | BIT...) -> VARBINARY"]
 dialects = ["mysql"]
-any-argument = ["@binary", "BIT"]
-any-positions = [1]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (MAKE_SET(bits,str1,str2,...): Returns a set value (a string containing substrings separated by ...)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_make-set"
 reasoning = "The result joins the string arguments after the bits number, so one binary string among them makes it a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-export-set"
-function = "EXPORT_SET"
+signatures = ["EXPORT_SET(_, any @binary | BIT{3}) -> VARBINARY"]
 dialects = ["mysql"]
-any-argument = ["@binary", "BIT"]
-any-positions = [1, 3]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (EXPORT_SET(bits,on,off[,separator[,number_of_bits]]): Returns a string such that for every bit set in the value ...)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_export-set"
 reasoning = "The result joins the on, off and separator strings, so one binary string among them makes it a binary string; bits and number_of_bits are numbers."
 
-[[function]]
+[[rule]]
 id = "mysql.string.bit-any-argument"
-function = "CONCAT"
+signatures = ["CONCAT(any BIT...) -> VARBINARY"]
 dialects = ["mysql"]
-any-argument = ["BIT"]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 11.1.5 Bit-Value Literals (Bit values in result sets are returned as binary values)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_concat"
 reasoning = "A `BIT` value is a binary string, so concatenating one gives a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-any-argument-leading"
-function = "CONCAT_WS"
+signatures = ["CONCAT_WS(any @binary | BIT...) -> VARBINARY"]
 dialects = ["mysql"]
-any-argument = ["@binary", "BIT"]
-type = "VARBINARY"
 nullability = "leading(1)"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_concat-ws"
 reasoning = "These build their result from all their string arguments, so one binary string makes it a binary string. Only a NULL first argument makes it NULL: it skips NULLs among the others."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-any-argument-nullable"
-function = "ELT"
+signatures = ["ELT(_, any @binary | BIT...) -> VARBINARY"]
 dialects = ["mysql"]
-any-argument = ["@binary", "BIT"]
-any-positions = [1]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CONCAT(): if the arguments include any binary strings, the result is a binary string)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_elt"
 reasoning = "The result is one of the string arguments after the index, so one binary string among them makes it a binary string. It is NULL for an index out of range."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-pattern"
-function = "REGEXP_REPLACE"
+signatures = ["REGEXP_REPLACE(_, @binary, _...) -> VARBINARY"]
 dialects = ["mysql"]
-arguments = [[], ["@binary"]]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8.2 Regular Expressions (REGEXP_REPLACE(), REGEXP_SUBSTR())"
 versions.mysql = ">=0"
 docs.mysql = "regexp.html#function_regexp-replace"
 reasoning = "A binary pattern makes the match bytewise and the result a binary string, as a binary subject does."
 
-[[function]]
+[[rule]]
 id = "mysql.string.binary-pattern-nullable"
-function = "REGEXP_SUBSTR"
+signatures = ["REGEXP_SUBSTR(_, @binary, _...) -> VARBINARY"]
 dialects = ["mysql"]
-arguments = [[], ["@binary"]]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8.2 Regular Expressions (REGEXP_REPLACE(), REGEXP_SUBSTR())"
 versions.mysql = ">=0"
 docs.mysql = "regexp.html#function_regexp-substr"
 reasoning = "A binary pattern makes the match bytewise and the result a binary string, as a binary subject does. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "mysql.aggregate.bit-binary"
-functions = ["BIT_AND", "BIT_OR", "BIT_XOR"]
+signatures = ["BIT_AND | BIT_OR | BIT_XOR(@binary, _...) -> VARBINARY"]
 dialects = ["mysql"]
-argument = ["@binary"]
-type = "VARBINARY"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (BIT_AND(): binary-string arguments produce a binary string result)"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html"
 reasoning = "Over binary strings the bit aggregates work bytewise and give a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.numeric.round-integer"
-functions = ["ROUND", "TRUNCATE"]
+signatures = ["ROUND | TRUNCATE(@integer | @unsigned | YEAR | BIT | BOOLEAN, _...) -> BIGINT"]
 dialects = ["mysql"]
-argument = ["@integer", "@unsigned", "YEAR", "BIT", "BOOLEAN"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions (ROUND(): when the first argument is of any integer type, the return type is always BIGINT; TRUNCATE() follows the same rules)"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "Rounding an integer, including an unsigned, `YEAR`, `BIT` or `BOOLEAN` value, gives a BIGINT."
 
-[[function]]
+[[rule]]
 id = "mysql.numeric.round-decimal"
-functions = ["ROUND", "TRUNCATE"]
+signatures = ["ROUND | TRUNCATE(DECIMAL | NUMERIC | UDECIMAL, _...) -> @argument"]
 dialects = ["mysql"]
-argument = ["DECIMAL", "NUMERIC", "UDECIMAL"]
-type = "@argument"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions (ROUND(): when the first argument is a DECIMAL value, the return type is also DECIMAL; TRUNCATE() follows the same rules)"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "Rounding a decimal gives a decimal."
 
-[[function]]
+[[rule]]
 id = "mysql.numeric.round-other"
-functions = ["ROUND", "TRUNCATE"]
+signatures = ["ROUND | TRUNCATE(@known, _...) -> DOUBLE"]
 dialects = ["mysql"]
-argument = ["@known"]
-type = "DOUBLE"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions (ROUND(): when the first argument is of any floating-point type or of any non-numeric type, the return type is always DOUBLE; TRUNCATE() follows the same rules)"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "Rounding a float, a string or a date gives a DOUBLE."
 
-[[function]]
+[[rule]]
 id = "mysql.string.bigint"
-functions = ["BIT_AND", "BIT_OR", "BIT_XOR"]
+signatures = ["BIT_AND | BIT_OR | BIT_XOR(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "aggregate"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.string.argument-type"
-functions = ["ROUND", "TRUNCATE"]
+signatures = ["ROUND | TRUNCATE(_...) -> @argument-type(0)"]
 dialects = ["mysql"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.2 Mathematical Functions"
 versions.mysql = ">=0"
 docs.mysql = "mathematical-functions.html"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "mysql.string.bigint-2"
-functions = ["REGEXP_INSTR", "REGEXP_LIKE", "LOCATE", "INSTR", "ASCII", "ORD", "FIND_IN_SET", "STRCMP"]
+signatures = ["REGEXP_INSTR | REGEXP_LIKE | LOCATE | INSTR | ASCII | ORD | FIND_IN_SET | STRCMP(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8.2 Regular Expressions; 14.8 String Functions and Operators; 14.8.1 String Comparison Functions and Operators"
 versions.mysql = ">=0"
 docs.mysql = "regexp.html"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.string.bigint-2-non-null"
-function = "FIELD"
+signatures = ["FIELD(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8.2 Regular Expressions; 14.8 String Functions and Operators; 14.8.1 String Comparison Functions and Operators"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_field"
 reasoning = "The manual describes each of these as returning an integer. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.string.text"
-functions = ["BIN", "OCT", "REGEXP_REPLACE", "REPEAT", "HEX", "SPACE", "SUBSTRING_INDEX", "INSERT", "SOUNDEX", "TO_BASE64", "EXPORT_SET", "MAKE_SET", "FORMAT", "CONCAT"]
+signatures = ["""
+    BIN | OCT | REGEXP_REPLACE | REPEAT | HEX | SPACE | SUBSTRING_INDEX | INSERT | SOUNDEX |
+    TO_BASE64 | EXPORT_SET | MAKE_SET | FORMAT | CONCAT(_...) -> TEXT"""]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators; 14.8.2 Regular Expressions"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
-[[function]]
+[[rule]]
 id = "mysql.string.text-non-null"
-function = "QUOTE"
+signatures = ["QUOTE(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators; 14.8.2 Regular Expressions"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_quote"
 reasoning = "The manual describes each of these as returning a string. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "mysql.string.text-nullable"
-functions = ["REGEXP_SUBSTR", "ELT"]
+signatures = ["REGEXP_SUBSTR | ELT(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators; 14.8.2 Regular Expressions"
 versions.mysql = ">=0"
 docs.mysql = "regexp.html"
 reasoning = "The manual describes each of these as returning a string. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "mysql.string.varbinary"
-functions = ["UNHEX", "WEIGHT_STRING"]
+signatures = ["UNHEX | WEIGHT_STRING(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html"
 reasoning = "The manual describes each of these as returning a binary string."
 
-[[function]]
+[[rule]]
 id = "mysql.string.varbinary-nullable"
-function = "FROM_BASE64"
+signatures = ["FROM_BASE64(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_from-base64"
 reasoning = "The manual describes each of these as returning a binary string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.string.string"
-functions = ["UPPER", "LOWER", "UCASE", "LCASE", "TRIM", "LTRIM", "RTRIM", "LEFT", "RIGHT", "MID", "LPAD", "RPAD", "REVERSE", "REPLACE"]
+signatures = ["""
+    UPPER | LOWER | UCASE | LCASE | TRIM | LTRIM | RTRIM | LEFT | RIGHT | MID | LPAD | RPAD |
+    REVERSE | REPLACE(_...) -> @text(0)"""]
 dialects = ["mysql"]
-type = "@text(0)"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html"
 reasoning = "A string function of a string gives the first argument's string type, a binary string for a binary one."
 
-[[function]]
+[[rule]]
 id = "mysql.string.char"
-function = "CHAR"
+signatures = ["CHAR(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CHAR(N,... [USING charset_name]): NULL values are skipped. By default, CHAR() returns a binary string)"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_char"
 reasoning = "Without USING, the function returns the characters of its codes as a binary string, skipping NULL codes."
 
-[[function]]
+[[rule]]
 id = "mysql.string.character-length"
-function = "CHARACTER_LENGTH"
+signatures = ["CHARACTER_LENGTH(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (CHARACTER_LENGTH() is a synonym for CHAR_LENGTH())"
 versions.mysql = ">=0"
 docs.mysql = "string-functions.html#function_character-length"
 reasoning = "The function counts characters, as CHAR_LENGTH does."
 
-[[function]]
+[[rule]]
 id = "mysql.string.load-file"
-function = "LOAD_FILE"
+signatures = ["LOAD_FILE(_...) -> VARBINARY"]
 dialects = ["mysql"]
-type = "VARBINARY"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators (LOAD_FILE(): If the file does not exist or cannot be read, the function returns NULL)"
 versions.mysql = ">=0"

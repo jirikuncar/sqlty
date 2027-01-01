@@ -1,21 +1,19 @@
 # PostgreSQL set returning functions.
 
-[[function]]
+[[rule]]
 id = "postgres.series.series"
-function = "GENERATE_SERIES"
+signatures = ["GENERATE_SERIES(_...) -> @series"]
 dialects = ["postgres"]
-type = "@series"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.26 Set Returning Functions, Table 9.67 Series Generating Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-srf.html#FUNCTIONS-SRF-SERIES"
 reasoning = "The series has the type of its bounds: integers, numerics or timestamps."
 
-[[function]]
+[[rule]]
 id = "postgres.series.int"
-function = "GENERATE_SUBSCRIPTS"
+signatures = ["GENERATE_SUBSCRIPTS(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.26 Set Returning Functions, Table 9.68 Subscript Generating Functions"
 versions.postgres = ">=0"

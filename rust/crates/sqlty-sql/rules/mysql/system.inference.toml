@@ -1,142 +1,131 @@
 # MySQL system information functions.
 
-[[function]]
+[[rule]]
 id = "mysql.system.bigint"
-functions = ["LAST_INSERT_ID", "ROW_COUNT", "FOUND_ROWS", "CONNECTION_ID", "BENCHMARK"]
+signatures = ["LAST_INSERT_ID | ROW_COUNT | FOUND_ROWS | CONNECTION_ID | BENCHMARK(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.15 Information Functions"
 versions.mysql = ">=0"
 docs.mysql = "information-functions.html"
 reasoning = "The manual describes each of these as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.system.int"
-function = "COERCIBILITY"
+signatures = ["COERCIBILITY(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.15 Information Functions"
 versions.mysql = ">=0"
 docs.mysql = "information-functions.html#function_coercibility"
 reasoning = "The manual describes the function as returning an integer."
 
-[[function]]
+[[rule]]
 id = "mysql.system.text"
-functions = ["USER", "CURRENT_USER", "SESSION_USER", "SYSTEM_USER", "CURRENT_ROLE", "VERSION", "COLLATION", "CHARSET", "ICU_VERSION"]
+signatures = ["""
+    USER | CURRENT_USER | SESSION_USER | SYSTEM_USER | CURRENT_ROLE | VERSION | COLLATION |
+    CHARSET | ICU_VERSION(_...) -> TEXT"""]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.15 Information Functions"
 versions.mysql = ">=0"
 docs.mysql = "information-functions.html"
 reasoning = "The manual describes each of these as returning a string."
 
-[[function]]
+[[rule]]
 id = "mysql.system.text-nullable"
-functions = ["DATABASE", "SCHEMA"]
+signatures = ["DATABASE | SCHEMA(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.15 Information Functions"
 versions.mysql = ">=0"
 docs.mysql = "information-functions.html"
 reasoning = "The manual describes each of these as returning a string. MySQL also returns NULL for a value it cannot read: a string that is not a valid date or time, an index out of range, or a number outside a math function's domain."
 
-[[function]]
+[[rule]]
 id = "mysql.system.lock"
-functions = ["GET_LOCK", "IS_FREE_LOCK", "RELEASE_LOCK"]
+signatures = ["GET_LOCK | IS_FREE_LOCK | RELEASE_LOCK(_...) -> INT"]
 dialects = ["mysql"]
-type = "INT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.14 Locking Functions"
 versions.mysql = ">=0"
 docs.mysql = "locking-functions.html"
 reasoning = "Each returns 1 or 0, and NULL on an error or, for RELEASE_LOCK, for a lock that does not exist."
 
-[[function]]
+[[rule]]
 id = "mysql.system.lock-owner"
-function = "IS_USED_LOCK"
+signatures = ["IS_USED_LOCK(_...) -> UBIGINT"]
 dialects = ["mysql"]
-type = "UBIGINT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.14 Locking Functions (IS_USED_LOCK(): returns the connection identifier of the client session that holds the lock. Otherwise, it returns NULL)"
 versions.mysql = ">=0"
 docs.mysql = "locking-functions.html#function_is-used-lock"
 reasoning = "The function returns the connection identifier of the lock's holder, and NULL for a free lock."
 
-[[function]]
+[[rule]]
 id = "mysql.system.release-all-locks"
-function = "RELEASE_ALL_LOCKS"
+signatures = ["RELEASE_ALL_LOCKS(_...) -> UBIGINT"]
 dialects = ["mysql"]
-type = "UBIGINT"
 nullability = "non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.14 Locking Functions (RELEASE_ALL_LOCKS(): returns the number of locks released, 0 if there were none)"
 versions.mysql = ">=0"
 docs.mysql = "locking-functions.html#function_release-all-locks"
 reasoning = "The function returns the number of locks it released."
 
-[[function]]
+[[rule]]
 id = "mysql.system.thread-id"
-functions = ["PS_CURRENT_THREAD_ID", "PS_THREAD_ID"]
+signatures = ["PS_CURRENT_THREAD_ID | PS_THREAD_ID(_...) -> UBIGINT"]
 dialects = ["mysql"]
-type = "UBIGINT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.21 Performance Schema Functions (PS_THREAD_ID(): or NULL if no thread ID exists for the connection ID)"
 versions.mysql = ">=0"
 docs.mysql = "performance-schema-functions.html"
 reasoning = "Each returns a Performance Schema thread ID, a BIGINT UNSIGNED, and NULL when there is no such thread."
 
-[[function]]
+[[rule]]
 id = "mysql.system.format"
-functions = ["FORMAT_BYTES", "FORMAT_PICO_TIME"]
+signatures = ["FORMAT_BYTES | FORMAT_PICO_TIME(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.21 Performance Schema Functions"
 versions.mysql = ">=0"
 docs.mysql = "performance-schema-functions.html"
 reasoning = "Each formats a number as a human-readable string, and returns NULL for NULL."
 
-[[function]]
+[[rule]]
 id = "mysql.system.gtid-subset"
-function = "GTID_SUBSET"
+signatures = ["GTID_SUBSET(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.18.2 Functions Used with Global Transaction Identifiers (GTIDs) (GTID_SUBSET(): Returns NULL if set1 or set2 is NULL)"
 versions.mysql = ">=0"
 docs.mysql = "gtid-functions.html#function_gtid-subset"
 reasoning = "The function returns true or false, and NULL for a NULL set."
 
-[[function]]
+[[rule]]
 id = "mysql.system.gtid-subtract"
-function = "GTID_SUBTRACT"
+signatures = ["GTID_SUBTRACT(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.18.2 Functions Used with Global Transaction Identifiers (GTIDs) (GTID_SUBTRACT())"
 versions.mysql = ">=0"
 docs.mysql = "gtid-functions.html#function_gtid-subtract"
 reasoning = "The function returns a GTID set as a string, and NULL for a NULL set."
 
-[[function]]
+[[rule]]
 id = "mysql.system.source-pos-wait"
-functions = ["SOURCE_POS_WAIT", "MASTER_POS_WAIT"]
+signatures = ["SOURCE_POS_WAIT | MASTER_POS_WAIT(_...) -> BIGINT"]
 dialects = ["mysql"]
-type = "BIGINT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.18.4 Position-Based Synchronization Functions (SOURCE_POS_WAIT(): returns NULL if the replication SQL thread is not started)"
 versions.mysql = ">=0"
 docs.mysql = "replication-functions-synchronization.html"
 reasoning = "The function returns the number of log events waited for, and NULL when replication is not running."
 
-[[function]]
+[[rule]]
 id = "mysql.system.roles-graphml"
-function = "ROLES_GRAPHML"
+signatures = ["ROLES_GRAPHML(_...) -> TEXT"]
 dialects = ["mysql"]
-type = "TEXT"
 nullability = "nullable"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.15 Information Functions (ROLES_GRAPHML())"
 versions.mysql = ">=0"

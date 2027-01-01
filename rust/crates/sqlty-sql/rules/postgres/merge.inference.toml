@@ -1,10 +1,9 @@
 # PostgreSQL merge support functions.
 
-[[function]]
+[[rule]]
 id = "postgres.merge.action"
-function = "MERGE_ACTION"
+signatures = ["MERGE_ACTION(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.23 Merge Support Functions, Table 9.66 Merge Support Functions"
 versions.postgres = ">=17"

@@ -1,21 +1,19 @@
 # MySQL conditional expressions.
 
-[[function]]
+[[rule]]
 id = "mysql.conditional.branches"
-function = "IF"
+signatures = ["IF(_...) -> @first-known(1)"]
 dialects = ["mysql"]
-type = "@first-known(1)"
 nullability = "code"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.5 Flow Control Functions"
 versions.mysql = ">=0"
 docs.mysql = "flow-control-functions.html#function_if"
 reasoning = "The result is one of the branches, from the second argument on, resolved to their common type. Its nullability depends on the window frame or the condition, which `analyzer/nullability.rs` reads."
 
-[[function]]
+[[rule]]
 id = "mysql.conditional.common"
-function = "IFNULL"
+signatures = ["IFNULL(_...) -> @first-known"]
 dialects = ["mysql"]
-type = "@first-known"
 nullability = "all-arguments"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.5 Flow Control Functions"
 versions.mysql = ">=0"

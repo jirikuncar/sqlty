@@ -1,10 +1,9 @@
 # DuckDB date and time functions.
 
-[[function]]
+[[rule]]
 id = "duckdb.datetime.date-part"
-function = "DATE_PART"
+signatures = ["DATE_PART(_...) -> @date-part(0)"]
 dialects = ["duckdb"]
-type = "@date-part(0)"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0 documentation, Date Part Functions"
 versions.duckdb = ">=0"

@@ -1,155 +1,139 @@
 # PostgreSQL array functions.
 
-[[function]]
+[[rule]]
 id = "postgres.array.argument-type"
-functions = ["ARRAY_REMOVE", "ARRAY_REPLACE", "TRIM_ARRAY", "ARRAY_SAMPLE", "ARRAY_SHUFFLE"]
+signatures = ["ARRAY_REMOVE | ARRAY_REPLACE | TRIM_ARRAY | ARRAY_SAMPLE | ARRAY_SHUFFLE(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "postgres.array.argument-type-all-arguments"
-function = "ARRAY_CAT"
+signatures = ["ARRAY_CAT(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "all-arguments"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument. It skips NULL arguments, so it is NULL only when every argument is."
 
-[[function]]
+[[rule]]
 id = "postgres.array.argument-type-non-null"
-function = "ARRAY_APPEND"
+signatures = ["ARRAY_APPEND(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.array.argument-type-1"
-function = "ARRAY_PREPEND"
+signatures = ["ARRAY_PREPEND(_...) -> @argument-type(1)"]
 dialects = ["postgres"]
-type = "@argument-type(1)"
 nullability = "non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the second argument. It never returns NULL, even for NULL arguments."
 
-[[function]]
+[[rule]]
 id = "postgres.array.array"
-function = "ARRAY_FILL"
+signatures = ["ARRAY_FILL(_...) -> @array(0)"]
 dialects = ["postgres"]
-type = "@array(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result is an array of the argument's type."
 
-[[function]]
+[[rule]]
 id = "postgres.array.unnested-tsvector"
-function = "UNNEST"
+signatures = ["UNNEST(TSVECTOR, _...) -> RECORD"]
 dialects = ["postgres"]
-argument = ["TSVECTOR"]
-type = "RECORD"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.13 Text Search Functions and Operators, Table 9.43 Text Search Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-textsearch.html#TEXTSEARCH-FUNCTIONS-TABLE"
 reasoning = "Unnesting a `tsvector` gives one `record` of lexeme, positions and weights per lexeme."
 
-[[function]]
+[[rule]]
 id = "postgres.array.unnested-multirange"
-function = "UNNEST"
+signatures = ["UNNEST(@multirange, _...) -> @range(0)"]
 dialects = ["postgres"]
-argument = ["@multirange"]
-type = "@range(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.20 Range/Multirange Functions and Operators, Table 9.59 Multirange Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-range.html#MULTIRANGE-FUNCTIONS-TABLE"
 reasoning = "Unnesting a multirange gives its ranges, of the matching range type."
 
-[[function]]
+[[rule]]
 id = "postgres.array.element"
-function = "UNNEST"
+signatures = ["UNNEST(_...) -> @element(0)"]
 dialects = ["postgres"]
-type = "@element(0)"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The result is an element of the array argument, every dimension unnested. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.array.int-array"
-function = "ARRAY_POSITIONS"
+signatures = ["ARRAY_POSITIONS(_...) -> ARRAY<INT>"]
 dialects = ["postgres"]
-type = "ARRAY<INT>"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function an `integer[]` result."
 
-[[function]]
+[[rule]]
 id = "postgres.array.int"
-functions = ["ARRAY_NDIMS", "CARDINALITY"]
+signatures = ["ARRAY_NDIMS | CARDINALITY(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.array.int-nullable"
-functions = ["ARRAY_LOWER", "ARRAY_UPPER", "ARRAY_LENGTH", "ARRAY_POSITION"]
+signatures = ["ARRAY_LOWER | ARRAY_UPPER | ARRAY_LENGTH | ARRAY_POSITION(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `integer` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.array.text"
-function = "ARRAY_TO_STRING"
+signatures = ["ARRAY_TO_STRING(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "leading(2)"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result. Only a NULL array or separator makes it NULL: it skips NULL elements."
 
-[[function]]
+[[rule]]
 id = "postgres.array.text-nullable"
-function = "ARRAY_DIMS"
+signatures = ["ARRAY_DIMS(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.19 Array Functions and Operators, Table 9.55 Array Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-array.html#ARRAY-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
 
-[[function]]
+[[rule]]
 id = "postgres.array.reordered"
-functions = ["ARRAY_SORT", "ARRAY_REVERSE"]
+signatures = ["ARRAY_SORT | ARRAY_REVERSE(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.20 Array Functions and Operators, Table 9.58 Array Functions"
 versions.postgres = ">=18"

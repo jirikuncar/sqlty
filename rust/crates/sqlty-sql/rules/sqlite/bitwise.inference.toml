@@ -2,9 +2,8 @@
 
 [[rule]]
 id = "sqlite.bitwise"
-operators = ["BitwiseAnd", "BitwiseOr", "PGBitwiseShiftLeft", "PGBitwiseShiftRight"]
+signatures = ["BitwiseAnd | BitwiseOr | PGBitwiseShiftLeft | PGBitwiseShiftRight(_, _) -> BIGINT"]
 dialects = ["sqlite"]
-type = "BIGINT"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators (The result of any binary operator is either a numeric value or NULL)"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"
@@ -12,9 +11,8 @@ reasoning = "`&`, `|`, `<<` and `>>` convert their operands to 64-bit integers, 
 
 [[rule]]
 id = "sqlite.bitwise.not"
-operator = "Prefix:BitwiseNot"
+signatures = ["Prefix:BitwiseNot(_) -> BIGINT"]
 dialects = ["sqlite"]
-type = "BIGINT"
 reference.sqlite = "SQLite documentation, SQL Language Expressions, 2 Operators, and Parse-Affecting Attributes (~ [expr])"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_expr.html#operators_and_parse_affecting_attributes"

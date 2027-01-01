@@ -856,10 +856,9 @@ fn collect_aggregates(expr: &Expr, dialect: SqlDialect, into: &mut Vec<Aggregate
             }
             ControlFlow::Continue(())
         }
-        fn post_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
-            if self.queries == 0 && self.inside > 0 && is_aggregate_call(expr, self.dialect) {
-                self.inside -= 1;
-            }
+        fn post_visit_expr(&mut self, call: &Expr) -> ControlFlow<()> {
+            let leaves = self.queries == 0 && is_aggregate_call(call, self.dialect);
+            self.inside = self.inside.saturating_sub(usize::from(leaves));
             ControlFlow::Continue(())
         }
     }

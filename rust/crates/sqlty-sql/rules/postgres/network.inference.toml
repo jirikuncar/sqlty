@@ -1,76 +1,69 @@
 # PostgreSQL network address functions.
 
-[[function]]
+[[rule]]
 id = "postgres.network.argument-type"
-function = "SET_MASKLEN"
+signatures = ["SET_MASKLEN(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "postgres.network.cidr"
-functions = ["NETWORK", "INET_MERGE"]
+signatures = ["NETWORK | INET_MERGE(_...) -> CIDR"]
 dialects = ["postgres"]
-type = "CIDR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `cidr` result."
 
-[[function]]
+[[rule]]
 id = "postgres.network.inet"
-functions = ["BROADCAST", "HOSTMASK", "NETMASK"]
+signatures = ["BROADCAST | HOSTMASK | NETMASK(_...) -> INET"]
 dialects = ["postgres"]
-type = "INET"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `inet` result."
 
-[[function]]
+[[rule]]
 id = "postgres.network.int"
-functions = ["MASKLEN", "FAMILY"]
+signatures = ["MASKLEN | FAMILY(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.network.text"
-functions = ["HOST", "ABBREV", "TEXT"]
+signatures = ["HOST | ABBREV | TEXT(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives each of these a `text` result."
 
-[[function]]
+[[rule]]
 id = "postgres.network.boolean"
-function = "INET_SAME_FAMILY"
+signatures = ["INET_SAME_FAMILY(_...) -> BOOLEAN"]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.40 IP Address Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#CIDR-INET-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function a `boolean` result."
 
-[[function]]
+[[rule]]
 id = "postgres.network.macaddr8"
-function = "MACADDR8_SET7BIT"
+signatures = ["MACADDR8_SET7BIT(_...) -> MACADDR8"]
 dialects = ["postgres"]
-type = "MACADDR8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.41 MAC Address Functions"
 versions.postgres = ">=0"

@@ -1,769 +1,738 @@
 # Input, output and send functions of PostgreSQL's built-in types.
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-void"
-function = "VOID_IN"
+signatures = ["VOID_IN(_...) -> @void"]
 dialects = ["postgres"]
-type = "@void"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "`void_in` gives `void`, which the driver reads as None."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-aclitem"
-function = "ACLITEMIN"
+signatures = ["ACLITEMIN(_...) -> ACLITEM"]
 dialects = ["postgres"]
-type = "ACLITEM"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-bigint"
-function = "INT8IN"
+signatures = ["INT8IN(_...) -> BIGINT"]
 dialects = ["postgres"]
-type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-bit"
-function = "BIT_IN"
+signatures = ["BIT_IN(_...) -> BIT"]
 dialects = ["postgres"]
-type = "BIT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-boolean"
-function = "BOOLIN"
+signatures = ["BOOLIN(_...) -> BOOLEAN"]
 dialects = ["postgres"]
-type = "BOOLEAN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-box"
-function = "BOX_IN"
+signatures = ["BOX_IN(_...) -> BOX"]
 dialects = ["postgres"]
-type = "BOX"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-char"
-function = "BPCHARIN"
+signatures = ["BPCHARIN(_...) -> CHAR"]
 dialects = ["postgres"]
-type = "CHAR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-cid"
-function = "CIDIN"
+signatures = ["CIDIN(_...) -> CID"]
 dialects = ["postgres"]
-type = "CID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-cidr"
-function = "CIDR_IN"
+signatures = ["CIDR_IN(_...) -> CIDR"]
 dialects = ["postgres"]
-type = "CIDR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-circle"
-function = "CIRCLE_IN"
+signatures = ["CIRCLE_IN(_...) -> CIRCLE"]
 dialects = ["postgres"]
-type = "CIRCLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.output"
-functions = ["ACLITEMOUT", "ANY_OUT", "ANYARRAY_OUT", "ANYCOMPATIBLE_OUT", "ANYCOMPATIBLEARRAY_OUT", "ANYCOMPATIBLEMULTIRANGE_OUT", "ANYCOMPATIBLENONARRAY_OUT", "ANYCOMPATIBLERANGE_OUT", "ANYELEMENT_OUT", "ANYENUM_OUT", "ANYMULTIRANGE_OUT", "ANYNONARRAY_OUT", "ANYRANGE_OUT", "ARRAY_OUT", "BIT_OUT", "BOOLOUT", "BOX_OUT", "BPCHAROUT", "BRIN_BLOOM_SUMMARY_OUT", "BRIN_MINMAX_MULTI_SUMMARY_OUT", "BYTEAOUT", "CASH_OUT", "CHAROUT", "CIDOUT", "CIDR_OUT", "CIRCLE_OUT", "CSTRING_OUT", "DATE_OUT", "ENUM_OUT", "EVENT_TRIGGER_OUT", "FDW_HANDLER_OUT", "FLOAT4OUT", "FLOAT8OUT", "GTSVECTOROUT", "INDEX_AM_HANDLER_OUT", "INET_OUT", "INT2OUT", "INT2VECTOROUT", "INT4OUT", "INT8OUT", "INTERVAL_OUT", "JSON_OUT", "JSONB_OUT", "JSONPATH_OUT", "LANGUAGE_HANDLER_OUT", "LINE_OUT", "LSEG_OUT", "MACADDR8_OUT", "MACADDR_OUT", "MULTIRANGE_OUT", "NAMEOUT", "NUMERIC_OUT", "OID8OUT", "OIDOUT", "OIDVECTOROUT", "PATH_OUT", "PG_DDL_COMMAND_OUT", "PG_DEPENDENCIES_OUT", "PG_LSN_OUT", "PG_MCV_LIST_OUT", "PG_NDISTINCT_OUT", "PG_NODE_TREE_OUT", "PG_SNAPSHOT_OUT", "POINT_OUT", "POLY_OUT", "RANGE_OUT", "RECORD_OUT", "REGCLASSOUT", "REGCOLLATIONOUT", "REGCONFIGOUT", "REGDATABASEOUT", "REGDICTIONARYOUT", "REGNAMESPACEOUT", "REGOPERATOROUT", "REGOPEROUT", "REGPROCEDUREOUT", "REGPROCOUT", "REGROLEOUT", "REGTYPEOUT", "TABLE_AM_HANDLER_OUT", "TEXTOUT", "TIDOUT", "TIME_OUT", "TIMESTAMP_OUT", "TIMESTAMPTZ_OUT", "TIMETZ_OUT", "TRIGGER_OUT", "TSM_HANDLER_OUT", "TSQUERYOUT", "TSVECTOROUT", "TXID_SNAPSHOT_OUT", "UNKNOWNOUT", "UUID_OUT", "VARBIT_OUT", "VARCHAROUT", "VOID_OUT", "XID8OUT", "XIDOUT", "XML_OUT"]
+signatures = ["""
+    ACLITEMOUT | ANY_OUT | ANYARRAY_OUT | ANYCOMPATIBLE_OUT | ANYCOMPATIBLEARRAY_OUT |
+    ANYCOMPATIBLEMULTIRANGE_OUT | ANYCOMPATIBLENONARRAY_OUT | ANYCOMPATIBLERANGE_OUT |
+    ANYELEMENT_OUT | ANYENUM_OUT | ANYMULTIRANGE_OUT | ANYNONARRAY_OUT | ANYRANGE_OUT |
+    ARRAY_OUT | BIT_OUT | BOOLOUT | BOX_OUT | BPCHAROUT | BRIN_BLOOM_SUMMARY_OUT |
+    BRIN_MINMAX_MULTI_SUMMARY_OUT | BYTEAOUT | CASH_OUT | CHAROUT | CIDOUT | CIDR_OUT |
+    CIRCLE_OUT | CSTRING_OUT | DATE_OUT | ENUM_OUT | EVENT_TRIGGER_OUT | FDW_HANDLER_OUT |
+    FLOAT4OUT | FLOAT8OUT | GTSVECTOROUT | INDEX_AM_HANDLER_OUT | INET_OUT | INT2OUT |
+    INT2VECTOROUT | INT4OUT | INT8OUT | INTERVAL_OUT | JSON_OUT | JSONB_OUT | JSONPATH_OUT |
+    LANGUAGE_HANDLER_OUT | LINE_OUT | LSEG_OUT | MACADDR8_OUT | MACADDR_OUT | MULTIRANGE_OUT |
+    NAMEOUT | NUMERIC_OUT | OID8OUT | OIDOUT | OIDVECTOROUT | PATH_OUT | PG_DDL_COMMAND_OUT |
+    PG_DEPENDENCIES_OUT | PG_LSN_OUT | PG_MCV_LIST_OUT | PG_NDISTINCT_OUT | PG_NODE_TREE_OUT |
+    PG_SNAPSHOT_OUT | POINT_OUT | POLY_OUT | RANGE_OUT | RECORD_OUT | REGCLASSOUT |
+    REGCOLLATIONOUT | REGCONFIGOUT | REGDATABASEOUT | REGDICTIONARYOUT | REGNAMESPACEOUT |
+    REGOPERATOROUT | REGOPEROUT | REGPROCEDUREOUT | REGPROCOUT | REGROLEOUT | REGTYPEOUT |
+    TABLE_AM_HANDLER_OUT | TEXTOUT | TIDOUT | TIME_OUT | TIMESTAMP_OUT | TIMESTAMPTZ_OUT |
+    TIMETZ_OUT | TRIGGER_OUT | TSM_HANDLER_OUT | TSQUERYOUT | TSVECTOROUT | TXID_SNAPSHOT_OUT |
+    UNKNOWNOUT | UUID_OUT | VARBIT_OUT | VARCHAROUT | VOID_OUT | XID8OUT | XIDOUT |
+    XML_OUT(_...) -> CSTRING"""]
 dialects = ["postgres"]
-type = "CSTRING"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An output function gives the text form of its argument as `cstring`, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-cstring"
-function = "CSTRING_IN"
+signatures = ["CSTRING_IN(_...) -> CSTRING"]
 dialects = ["postgres"]
-type = "CSTRING"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-date"
-function = "DATE_IN"
+signatures = ["DATE_IN(_...) -> DATE"]
 dialects = ["postgres"]
-type = "DATE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-decimal"
-function = "NUMERIC_IN"
+signatures = ["NUMERIC_IN(_...) -> DECIMAL"]
 dialects = ["postgres"]
-type = "DECIMAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-double"
-function = "FLOAT8IN"
+signatures = ["FLOAT8IN(_...) -> DOUBLE"]
 dialects = ["postgres"]
-type = "DOUBLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-float"
-function = "FLOAT4IN"
+signatures = ["FLOAT4IN(_...) -> FLOAT"]
 dialects = ["postgres"]
-type = "FLOAT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-inet"
-function = "INET_IN"
+signatures = ["INET_IN(_...) -> INET"]
 dialects = ["postgres"]
-type = "INET"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-int"
-function = "INT4IN"
+signatures = ["INT4IN(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-int2vector"
-function = "INT2VECTORIN"
+signatures = ["INT2VECTORIN(_...) -> INT2VECTOR"]
 dialects = ["postgres"]
-type = "INT2VECTOR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-interval"
-function = "INTERVAL_IN"
+signatures = ["INTERVAL_IN(_...) -> INTERVAL"]
 dialects = ["postgres"]
-type = "INTERVAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-json"
-function = "JSON_IN"
+signatures = ["JSON_IN(_...) -> JSON"]
 dialects = ["postgres"]
-type = "JSON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-jsonb"
-function = "JSONB_IN"
+signatures = ["JSONB_IN(_...) -> JSONB"]
 dialects = ["postgres"]
-type = "JSONB"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-line"
-function = "LINE_IN"
+signatures = ["LINE_IN(_...) -> LINE"]
 dialects = ["postgres"]
-type = "LINE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-lseg"
-function = "LSEG_IN"
+signatures = ["LSEG_IN(_...) -> LSEG"]
 dialects = ["postgres"]
-type = "LSEG"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-macaddr"
-function = "MACADDR_IN"
+signatures = ["MACADDR_IN(_...) -> MACADDR"]
 dialects = ["postgres"]
-type = "MACADDR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-macaddr8"
-function = "MACADDR8_IN"
+signatures = ["MACADDR8_IN(_...) -> MACADDR8"]
 dialects = ["postgres"]
-type = "MACADDR8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-money"
-function = "CASH_IN"
+signatures = ["CASH_IN(_...) -> MONEY"]
 dialects = ["postgres"]
-type = "MONEY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-name"
-function = "NAMEIN"
+signatures = ["NAMEIN(_...) -> NAME"]
 dialects = ["postgres"]
-type = "NAME"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-oid"
-function = "OIDIN"
+signatures = ["OIDIN(_...) -> OID"]
 dialects = ["postgres"]
-type = "OID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-oid8"
-function = "OID8IN"
+signatures = ["OID8IN(_...) -> OID8"]
 dialects = ["postgres"]
-type = "OID8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-oidvector"
-function = "OIDVECTORIN"
+signatures = ["OIDVECTORIN(_...) -> OIDVECTOR"]
 dialects = ["postgres"]
-type = "OIDVECTOR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-path"
-function = "PATH_IN"
+signatures = ["PATH_IN(_...) -> PATH"]
 dialects = ["postgres"]
-type = "PATH"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-pg-lsn"
-function = "PG_LSN_IN"
+signatures = ["PG_LSN_IN(_...) -> PG_LSN"]
 dialects = ["postgres"]
-type = "PG_LSN"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-pg-node-tree"
-function = "PG_NODE_TREE_IN"
+signatures = ["PG_NODE_TREE_IN(_...) -> PG_NODE_TREE"]
 dialects = ["postgres"]
-type = "PG_NODE_TREE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-pg-snapshot"
-function = "PG_SNAPSHOT_IN"
+signatures = ["PG_SNAPSHOT_IN(_...) -> PG_SNAPSHOT"]
 dialects = ["postgres"]
-type = "PG_SNAPSHOT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-point"
-function = "POINT_IN"
+signatures = ["POINT_IN(_...) -> POINT"]
 dialects = ["postgres"]
-type = "POINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-polygon"
-function = "POLY_IN"
+signatures = ["POLY_IN(_...) -> POLYGON"]
 dialects = ["postgres"]
-type = "POLYGON"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-record"
-function = "RECORD_IN"
+signatures = ["RECORD_IN(_...) -> RECORD"]
 dialects = ["postgres"]
-type = "RECORD"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regclass"
-function = "REGCLASSIN"
+signatures = ["REGCLASSIN(_...) -> REGCLASS"]
 dialects = ["postgres"]
-type = "REGCLASS"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regcollation"
-function = "REGCOLLATIONIN"
+signatures = ["REGCOLLATIONIN(_...) -> REGCOLLATION"]
 dialects = ["postgres"]
-type = "REGCOLLATION"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regconfig"
-function = "REGCONFIGIN"
+signatures = ["REGCONFIGIN(_...) -> REGCONFIG"]
 dialects = ["postgres"]
-type = "REGCONFIG"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regdatabase"
-function = "REGDATABASEIN"
+signatures = ["REGDATABASEIN(_...) -> REGDATABASE"]
 dialects = ["postgres"]
-type = "REGDATABASE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regdictionary"
-function = "REGDICTIONARYIN"
+signatures = ["REGDICTIONARYIN(_...) -> REGDICTIONARY"]
 dialects = ["postgres"]
-type = "REGDICTIONARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regnamespace"
-function = "REGNAMESPACEIN"
+signatures = ["REGNAMESPACEIN(_...) -> REGNAMESPACE"]
 dialects = ["postgres"]
-type = "REGNAMESPACE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regoper"
-function = "REGOPERIN"
+signatures = ["REGOPERIN(_...) -> REGOPER"]
 dialects = ["postgres"]
-type = "REGOPER"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regoperator"
-function = "REGOPERATORIN"
+signatures = ["REGOPERATORIN(_...) -> REGOPERATOR"]
 dialects = ["postgres"]
-type = "REGOPERATOR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regproc"
-function = "REGPROCIN"
+signatures = ["REGPROCIN(_...) -> REGPROC"]
 dialects = ["postgres"]
-type = "REGPROC"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regprocedure"
-function = "REGPROCEDUREIN"
+signatures = ["REGPROCEDUREIN(_...) -> REGPROCEDURE"]
 dialects = ["postgres"]
-type = "REGPROCEDURE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regrole"
-function = "REGROLEIN"
+signatures = ["REGROLEIN(_...) -> REGROLE"]
 dialects = ["postgres"]
-type = "REGROLE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-regtype"
-function = "REGTYPEIN"
+signatures = ["REGTYPEIN(_...) -> REGTYPE"]
 dialects = ["postgres"]
-type = "REGTYPE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-smallint"
-function = "INT2IN"
+signatures = ["INT2IN(_...) -> SMALLINT"]
 dialects = ["postgres"]
-type = "SMALLINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-char-byte"
-function = "CHARIN"
+signatures = ['CHARIN(_...) -> "CHAR"']
 dialects = ["postgres"]
-type = "\"CHAR\""
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-text"
-function = "TEXTIN"
+signatures = ["TEXTIN(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-tid"
-function = "TIDIN"
+signatures = ["TIDIN(_...) -> TID"]
 dialects = ["postgres"]
-type = "TID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-time"
-function = "TIME_IN"
+signatures = ["TIME_IN(_...) -> TIME"]
 dialects = ["postgres"]
-type = "TIME"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-timestamp"
-function = "TIMESTAMP_IN"
+signatures = ["TIMESTAMP_IN(_...) -> TIMESTAMP"]
 dialects = ["postgres"]
-type = "TIMESTAMP"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-timestamptz"
-function = "TIMESTAMPTZ_IN"
+signatures = ["TIMESTAMPTZ_IN(_...) -> TIMESTAMPTZ"]
 dialects = ["postgres"]
-type = "TIMESTAMPTZ"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-timetz"
-function = "TIMETZ_IN"
+signatures = ["TIMETZ_IN(_...) -> TIMETZ"]
 dialects = ["postgres"]
-type = "TIMETZ"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-tsquery"
-function = "TSQUERYIN"
+signatures = ["TSQUERYIN(_...) -> TSQUERY"]
 dialects = ["postgres"]
-type = "TSQUERY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-tsvector"
-function = "TSVECTORIN"
+signatures = ["TSVECTORIN(_...) -> TSVECTOR"]
 dialects = ["postgres"]
-type = "TSVECTOR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-txid-snapshot"
-function = "TXID_SNAPSHOT_IN"
+signatures = ["TXID_SNAPSHOT_IN(_...) -> TXID_SNAPSHOT"]
 dialects = ["postgres"]
-type = "TXID_SNAPSHOT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-uuid"
-function = "UUID_IN"
+signatures = ["UUID_IN(_...) -> UUID"]
 dialects = ["postgres"]
-type = "UUID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.send"
-functions = ["ANYARRAY_SEND", "ANYCOMPATIBLEARRAY_SEND", "ARRAY_SEND", "BIT_SEND", "BOOLSEND", "BOX_SEND", "BPCHARSEND", "BRIN_BLOOM_SUMMARY_SEND", "BRIN_MINMAX_MULTI_SUMMARY_SEND", "BYTEASEND", "CASH_SEND", "CHARSEND", "CIDR_SEND", "CIDSEND", "CIRCLE_SEND", "CSTRING_SEND", "DATE_SEND", "ENUM_SEND", "FLOAT4SEND", "FLOAT8SEND", "INET_SEND", "INT2SEND", "INT2VECTORSEND", "INT4SEND", "INT8SEND", "INTERVAL_SEND", "JSON_SEND", "JSONB_SEND", "JSONPATH_SEND", "LINE_SEND", "LSEG_SEND", "MACADDR8_SEND", "MACADDR_SEND", "MULTIRANGE_SEND", "NAMESEND", "NUMERIC_SEND", "OID8SEND", "OIDSEND", "OIDVECTORSEND", "PATH_SEND", "PG_DDL_COMMAND_SEND", "PG_DEPENDENCIES_SEND", "PG_LSN_SEND", "PG_MCV_LIST_SEND", "PG_NDISTINCT_SEND", "PG_NODE_TREE_SEND", "PG_SNAPSHOT_SEND", "POINT_SEND", "POLY_SEND", "RANGE_SEND", "RECORD_SEND", "REGCLASSSEND", "REGCOLLATIONSEND", "REGCONFIGSEND", "REGDATABASESEND", "REGDICTIONARYSEND", "REGNAMESPACESEND", "REGOPERATORSEND", "REGOPERSEND", "REGPROCEDURESEND", "REGPROCSEND", "REGROLESEND", "REGTYPESEND", "TEXTSEND", "TIDSEND", "TIME_SEND", "TIMESTAMP_SEND", "TIMESTAMPTZ_SEND", "TIMETZ_SEND", "TSQUERYSEND", "TSVECTORSEND", "TXID_SNAPSHOT_SEND", "UNKNOWNSEND", "UUID_SEND", "VARBIT_SEND", "VARCHARSEND", "VOID_SEND", "XID8SEND", "XIDSEND", "XML_SEND"]
+signatures = ["""
+    ANYARRAY_SEND | ANYCOMPATIBLEARRAY_SEND | ARRAY_SEND | BIT_SEND | BOOLSEND | BOX_SEND |
+    BPCHARSEND | BRIN_BLOOM_SUMMARY_SEND | BRIN_MINMAX_MULTI_SUMMARY_SEND | BYTEASEND |
+    CASH_SEND | CHARSEND | CIDR_SEND | CIDSEND | CIRCLE_SEND | CSTRING_SEND | DATE_SEND |
+    ENUM_SEND | FLOAT4SEND | FLOAT8SEND | INET_SEND | INT2SEND | INT2VECTORSEND | INT4SEND |
+    INT8SEND | INTERVAL_SEND | JSON_SEND | JSONB_SEND | JSONPATH_SEND | LINE_SEND | LSEG_SEND |
+    MACADDR8_SEND | MACADDR_SEND | MULTIRANGE_SEND | NAMESEND | NUMERIC_SEND | OID8SEND |
+    OIDSEND | OIDVECTORSEND | PATH_SEND | PG_DDL_COMMAND_SEND | PG_DEPENDENCIES_SEND |
+    PG_LSN_SEND | PG_MCV_LIST_SEND | PG_NDISTINCT_SEND | PG_NODE_TREE_SEND | PG_SNAPSHOT_SEND |
+    POINT_SEND | POLY_SEND | RANGE_SEND | RECORD_SEND | REGCLASSSEND | REGCOLLATIONSEND |
+    REGCONFIGSEND | REGDATABASESEND | REGDICTIONARYSEND | REGNAMESPACESEND | REGOPERATORSEND |
+    REGOPERSEND | REGPROCEDURESEND | REGPROCSEND | REGROLESEND | REGTYPESEND | TEXTSEND |
+    TIDSEND | TIME_SEND | TIMESTAMP_SEND | TIMESTAMPTZ_SEND | TIMETZ_SEND | TSQUERYSEND |
+    TSVECTORSEND | TXID_SNAPSHOT_SEND | UNKNOWNSEND | UUID_SEND | VARBIT_SEND | VARCHARSEND |
+    VOID_SEND | XID8SEND | XIDSEND | XML_SEND(_...) -> VARBINARY"""]
 dialects = ["postgres"]
-type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "A send function gives the binary form of its argument as `bytea`, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-varbinary"
-function = "BYTEAIN"
+signatures = ["BYTEAIN(_...) -> VARBINARY"]
 dialects = ["postgres"]
-type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-varbit"
-function = "VARBIT_IN"
+signatures = ["VARBIT_IN(_...) -> VARBIT"]
 dialects = ["postgres"]
-type = "VARBIT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-varchar"
-function = "VARCHARIN"
+signatures = ["VARCHARIN(_...) -> VARCHAR"]
 dialects = ["postgres"]
-type = "VARCHAR"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-xid"
-function = "XIDIN"
+signatures = ["XIDIN(_...) -> XID"]
 dialects = ["postgres"]
-type = "XID"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-xid8"
-function = "XID8IN"
+signatures = ["XID8IN(_...) -> XID8"]
 dialects = ["postgres"]
-type = "XID8"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-xml"
-function = "XML_IN"
+signatures = ["XML_IN(_...) -> XML"]
 dialects = ["postgres"]
-type = "XML"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"
 docs.postgres = "xtypes.html"
 reasoning = "An input function gives a value of its type, NULL only for NULL."
 
-[[function]]
+[[rule]]
 id = "postgres.io.input-untyped"
-functions = ["ANY_IN", "ANYARRAY_IN", "ANYCOMPATIBLE_IN", "ANYCOMPATIBLEARRAY_IN", "ANYCOMPATIBLEMULTIRANGE_IN", "ANYCOMPATIBLENONARRAY_IN", "ANYCOMPATIBLERANGE_IN", "ANYELEMENT_IN", "ANYENUM_IN", "ANYMULTIRANGE_IN", "ANYNONARRAY_IN", "ANYRANGE_IN", "ARRAY_IN", "BRIN_BLOOM_SUMMARY_IN", "BRIN_MINMAX_MULTI_SUMMARY_IN", "DOMAIN_IN", "ENUM_IN", "EVENT_TRIGGER_IN", "FDW_HANDLER_IN", "GTSVECTORIN", "INDEX_AM_HANDLER_IN", "JSONPATH_IN", "LANGUAGE_HANDLER_IN", "MULTIRANGE_IN", "PG_DDL_COMMAND_IN", "PG_DEPENDENCIES_IN", "PG_MCV_LIST_IN", "PG_NDISTINCT_IN", "RANGE_IN", "TABLE_AM_HANDLER_IN", "TRIGGER_IN", "TSM_HANDLER_IN", "UNKNOWNIN"]
+signatures = ["""
+    ANY_IN | ANYARRAY_IN | ANYCOMPATIBLE_IN | ANYCOMPATIBLEARRAY_IN | ANYCOMPATIBLEMULTIRANGE_IN
+    | ANYCOMPATIBLENONARRAY_IN | ANYCOMPATIBLERANGE_IN | ANYELEMENT_IN | ANYENUM_IN |
+    ANYMULTIRANGE_IN | ANYNONARRAY_IN | ANYRANGE_IN | ARRAY_IN | BRIN_BLOOM_SUMMARY_IN |
+    BRIN_MINMAX_MULTI_SUMMARY_IN | DOMAIN_IN | ENUM_IN | EVENT_TRIGGER_IN | FDW_HANDLER_IN |
+    GTSVECTORIN | INDEX_AM_HANDLER_IN | JSONPATH_IN | LANGUAGE_HANDLER_IN | MULTIRANGE_IN |
+    PG_DDL_COMMAND_IN | PG_DEPENDENCIES_IN | PG_MCV_LIST_IN | PG_NDISTINCT_IN | RANGE_IN |
+    TABLE_AM_HANDLER_IN | TRIGGER_IN | TSM_HANDLER_IN | UNKNOWNIN(_...) -> @unknown"""]
 dialects = ["postgres"]
-type = "@unknown"
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 36.13 User-Defined Types"
 versions.postgres = ">=0"

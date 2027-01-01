@@ -1,8 +1,7 @@
-[[function]]
+[[rule]]
 id = "duckdb.json.to-json"
-function = "TO_JSON"
+signatures = ["TO_JSON(_...) -> JSON"]
 dialects = ["duckdb"]
-type = "JSON"
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0 documentation, JSON Creation Functions (to_json(any))"
 versions.duckdb = ">=0"

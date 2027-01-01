@@ -41,6 +41,16 @@ pub struct RuleRef {
 }
 
 impl RuleRef {
+    fn new(id: &'static str, reasoning: &'static str, references: References) -> Self {
+        Self {
+            id,
+            reference: references.all,
+            reasoning,
+            references,
+            server: None,
+        }
+    }
+
     pub(crate) fn for_server(self, dialect: SqlDialect, oldest: u32) -> Self {
         Self {
             reference: self
@@ -108,18 +118,12 @@ pub(crate) struct BinaryRule {
 }
 
 impl BinaryRule {
-    pub(crate) fn explained(&self) -> RuleRef {
-        RuleRef {
-            id: self.id,
-            reference: self.references.all,
-            reasoning: self.reasoning,
-            references: self.references,
-            server: None,
-        }
-    }
-
     fn holds(&self, dialect: SqlDialect, server: Server) -> bool {
         server.extensions.admit(self.extension) && self.references.hold(dialect, server.oldest)
+    }
+
+    pub(crate) fn explained(&self) -> RuleRef {
+        RuleRef::new(self.id, self.reasoning, self.references)
     }
 }
 
@@ -193,13 +197,7 @@ pub(crate) struct FunctionRule {
 
 impl FunctionRule {
     pub(crate) fn explained(&self) -> RuleRef {
-        RuleRef {
-            id: self.id,
-            reference: self.references.all,
-            reasoning: self.reasoning,
-            references: self.references,
-            server: None,
-        }
+        RuleRef::new(self.id, self.reasoning, self.references)
     }
 
     pub(crate) fn reads(&self, position: usize) -> bool {

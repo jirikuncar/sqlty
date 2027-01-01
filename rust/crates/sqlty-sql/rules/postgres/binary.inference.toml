@@ -1,77 +1,69 @@
 # PostgreSQL binary string functions.
 
-[[function]]
+[[rule]]
 id = "postgres.binary.argument-type"
-functions = ["SET_BYTE", "SET_BIT"]
+signatures = ["SET_BYTE | SET_BIT(_...) -> @argument-type(0)"]
 dialects = ["postgres"]
-type = "@argument-type(0)"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The result has the type of the first argument."
 
-[[function]]
+[[rule]]
 id = "postgres.binary.bigint"
-function = "BIT_COUNT"
+signatures = ["BIT_COUNT(_...) -> BIGINT"]
 dialects = ["postgres"]
-type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions; 9.6 Bit String Functions and Operators, Table 9.15 Bit String Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives the function a `bigint` result."
 
-[[function]]
+[[rule]]
 id = "postgres.binary.int"
-functions = ["GET_BYTE", "GET_BIT"]
+signatures = ["GET_BYTE | GET_BIT(_...) -> INT"]
 dialects = ["postgres"]
-type = "INT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions; 9.6 Bit String Functions and Operators, Table 9.15 Bit String Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives each of these an `integer` result."
 
-[[function]]
+[[rule]]
 id = "postgres.binary.text"
-functions = ["ENCODE", "CONVERT_FROM"]
+signatures = ["ENCODE | CONVERT_FROM(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.13 Text/Binary String Conversion Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-CONVERSIONS"
 reasoning = "The documentation gives each of these a `text` result."
 
-[[function]]
+[[rule]]
 id = "postgres.binary.varbinary"
-functions = ["SHA224", "SHA256", "SHA384", "SHA512", "DECODE", "CONVERT_TO", "CONVERT"]
+signatures = ["SHA224 | SHA256 | SHA384 | SHA512 | DECODE | CONVERT_TO | CONVERT(_...) -> VARBINARY"]
 dialects = ["postgres"]
-type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions, Table 9.13 Text/Binary String Conversion Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives each of these a `bytea` result."
 
-[[function]]
+[[rule]]
 id = "postgres.binary.crc"
-functions = ["CRC32", "CRC32C"]
+signatures = ["CRC32 | CRC32C(_...) -> BIGINT"]
 dialects = ["postgres"]
-type = "BIGINT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
 versions.postgres = ">=18"
 docs.postgres = "functions-binarystring.html#FUNCTIONS-BINARYSTRING-OTHER"
 reasoning = "The documentation gives both a `bigint` result."
 
-[[function]]
+[[rule]]
 id = "postgres.binary.reverse"
-function = "REVERSE"
+signatures = ["REVERSE(@binary, _...) -> VARBINARY"]
 dialects = ["postgres"]
-argument = ["@binary"]
-type = "VARBINARY"
 nullability = "strict"
 reference.postgres = "PostgreSQL 19 documentation, 9.5 Binary String Functions and Operators, Table 9.12 Other Binary String Functions"
 versions.postgres = ">=18"

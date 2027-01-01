@@ -23,9 +23,10 @@ import argparse
 import os
 import re
 import sys
-import tomllib
 from collections import defaultdict
 from pathlib import Path
+
+from signatures import FunctionRule, function_rules
 
 ROOT = Path(__file__).resolve().parent.parent
 RULES = ROOT / "rust" / "crates" / "sqlty-sql" / "rules"
@@ -82,14 +83,12 @@ def result(returns: str) -> str | None:
     return TYPES.get(returns)
 
 
-def postgres_rules() -> dict[str, list[dict]]:
-    ruled: dict[str, list[dict]] = defaultdict(list)
+def postgres_rules() -> dict[str, list[FunctionRule]]:
+    ruled: dict[str, list[FunctionRule]] = defaultdict(list)
     for directory in ("postgres", "common"):
         for path in (RULES / directory).glob("*.inference.toml"):
-            for table in tomllib.loads(path.read_text()).get("function", []):
-                for name in [table.get("function"), *table.get("functions", [])]:
-                    if name:
-                        ruled[name.lower()].append(table)
+            for rule in function_rules(path):
+                ruled[rule.name].append(rule)
     return ruled
 
 
@@ -128,10 +127,10 @@ def rules(dsn: str) -> list[tuple[str, str, str, str, int]]:
         if not NAME.fullmatch(name):
             continue
         sql = types.pop()
-        theirs = {rule["type"] for rule in ruled.get(name, [])}
+        theirs = {rule.result for rule in ruled.get(name, [])}
         if theirs and (sql in theirs or any(t.startswith("@") for t in theirs)):
             continue
-        nullability = {rule["nullability"] for rule in ruled.get(name, [])}
+        nullability = {rule.nullability for rule in ruled.get(name, [])}
         match (kind, strict, len(nullability)):
             case _ if name in NEVER_NULL:
                 null = "non-null"
@@ -155,11 +154,10 @@ def toml(found: list[tuple[str, str, str, str, int]]) -> str:
     for name, sql, null, page, _ in found:
         lines += [
             "",
-            "[[function]]",
+            "[[rule]]",
             f'id = "cockroachdb.catalog.{name.replace("_", "-")}"',
-            f'function = "{name.upper()}"',
+            f'signatures = ["{name.upper()}(_...) -> {sql}"]',
             'dialects = ["cockroachdb"]',
-            f'type = "{sql}"',
             f'nullability = "{null}"',
             f'reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: {name}"',
             'versions.cockroachdb = ">=0"',
@@ -213,7 +211,7 @@ def main() -> int:
     for path, text in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-    print(f"{outputs[OUTPUT].count('[[function]]')} rules")
+    print(f"{outputs[OUTPUT].count('[[rule]]')} rules")
     return 0
 
 

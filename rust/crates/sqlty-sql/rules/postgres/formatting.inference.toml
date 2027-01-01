@@ -1,32 +1,29 @@
 # PostgreSQL data type formatting functions.
 
-[[function]]
+[[rule]]
 id = "postgres.formatting.date"
-function = "TO_DATE"
+signatures = ["TO_DATE(_...) -> DATE"]
 dialects = ["postgres"]
-type = "DATE"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives the function a `date` result."
 
-[[function]]
+[[rule]]
 id = "postgres.formatting.decimal"
-function = "TO_NUMBER"
+signatures = ["TO_NUMBER(_...) -> DECIMAL"]
 dialects = ["postgres"]
-type = "DECIMAL"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives the function a `numeric` result."
 
-[[function]]
+[[rule]]
 id = "postgres.formatting.text"
-function = "TO_CHAR"
+signatures = ["TO_CHAR(_...) -> TEXT"]
 dialects = ["postgres"]
-type = "TEXT"
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
 versions.postgres = ">=0"

@@ -4,11 +4,8 @@
 
 [[rule]]
 id = "sqlite.arithmetic.converted"
-operators = ["Plus", "Minus", "Multiply"]
+signatures = ["Plus | Minus | Multiply(BOOLEAN | @text | @binary, @numeric | BOOLEAN | @text | @binary) -> @promote"]
 dialects = ["sqlite"]
-left = ["BOOLEAN", "@text", "@binary"]
-right = ["@numeric", "BOOLEAN", "@text", "@binary"]
-type = "@promote"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values)"
 versions.sqlite = ">=0"
 docs.sqlite = "datatype3.html#operators"
@@ -16,11 +13,8 @@ reasoning = "SQLite computes with a string or blob converted to an integer or a 
 
 [[rule]]
 id = "sqlite.arithmetic.converted-right"
-operators = ["Plus", "Minus", "Multiply"]
+signatures = ["Plus | Minus | Multiply(@numeric, BOOLEAN | @text | @binary) -> @promote"]
 dialects = ["sqlite"]
-left = ["@numeric"]
-right = ["BOOLEAN", "@text", "@binary"]
-type = "@promote"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values)"
 versions.sqlite = ">=0"
 docs.sqlite = "datatype3.html#operators"
@@ -28,11 +22,8 @@ reasoning = "A number with a string, blob or boolean converted to a number has t
 
 [[rule]]
 id = "sqlite.arithmetic.division-converted"
-operators = ["Divide", "Modulo"]
+signatures = ["Divide | Modulo(BOOLEAN | @text | @binary, @numeric | BOOLEAN | @text | @binary) -> @promote"]
 dialects = ["sqlite"]
-left = ["BOOLEAN", "@text", "@binary"]
-right = ["@numeric", "BOOLEAN", "@text", "@binary"]
-type = "@promote"
 nullability = "nonzero-divisor"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values); SQL Language Expressions, 2 Operators (the result of any binary operator is either a numeric value or NULL)"
 versions.sqlite = ">=0"
@@ -41,11 +32,8 @@ reasoning = "Division of the operands converted to numbers has their wider type,
 
 [[rule]]
 id = "sqlite.arithmetic.division-converted-right"
-operators = ["Divide", "Modulo"]
+signatures = ["Divide | Modulo(@numeric, BOOLEAN | @text | @binary) -> @promote"]
 dialects = ["sqlite"]
-left = ["@numeric"]
-right = ["BOOLEAN", "@text", "@binary"]
-type = "@promote"
 nullability = "nonzero-divisor"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (Mathematical operators (+, -, *, /, %, <<, >>, &, and |) interpret both operands as if they were numbers. STRING or BLOB operands automatically convert into REAL or INTEGER values); SQL Language Expressions, 2 Operators (the result of any binary operator is either a numeric value or NULL)"
 versions.sqlite = ">=0"
@@ -54,10 +42,8 @@ reasoning = "Division by a string, blob or boolean converted to a number has the
 
 [[rule]]
 id = "sqlite.arithmetic.negate-converted"
-operator = "Prefix:Minus"
+signatures = ["Prefix:Minus(@text | @binary) -> DOUBLE"]
 dialects = ["sqlite"]
-right = ["@text", "@binary"]
-type = "DOUBLE"
 reference.sqlite = "SQLite documentation, Datatypes In SQLite, 5 Operators (STRING or BLOB operands automatically convert into REAL or INTEGER values)"
 versions.sqlite = ">=0"
 docs.sqlite = "datatype3.html#operators"
