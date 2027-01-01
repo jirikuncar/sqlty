@@ -18,7 +18,7 @@ use super::merged::Merges;
 use super::misplaced_calls::Clause;
 use super::operand_types::UnknownReads;
 use super::sent::Accepted;
-use super::sources::Scope;
+use super::sources::{Scope, Source};
 use super::text_names::SourceText;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
@@ -107,26 +107,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn has_unknown_star(&self, table: &str) -> bool {
-        let Some(columns) = self.virtual_columns(table) else {
-            return false;
-        };
-        match self.name_index(table, columns) {
-            Some(index) => index.0.get("*").is_some_and(|stars| {
-                stars
-                    .iter()
-                    .any(|&at| columns[at as usize].is_unknown_star())
-            }),
-            None => columns.iter().any(Column::is_unknown_star),
+    pub(super) fn has_unknown_star(&self, source: &Source) -> bool {
+        if let Some(rows) = &source.rows {
+            return unknown_star(&rows.columns, rows.names.as_deref());
         }
-    }
-
-    fn name_index(&self, table: &str, columns: &[Column]) -> Option<Rc<NameIndex>> {
-        match self.virtuals.names.get(table) {
-            Some(index) => Some(Rc::clone(index)),
-            None if self.virtuals.contains_key(table) => None,
-            None => self.view_index(table, columns),
-        }
+        let view = source.table.named().unwrap_or_default();
+        let columns = self.schema.view(view).unwrap_or_default();
+        unknown_star(columns, self.view_index(view, columns).as_deref())
     }
 
     fn view_index(&self, view: &str, columns: &[Column]) -> Option<Rc<NameIndex>> {
@@ -303,6 +290,14 @@ impl PartialEq for Rows {
 impl Eq for Rows {}
 
 const INDEXED_WIDTH: usize = 64;
+
+fn unknown_star(columns: &[Column], index: Option<&NameIndex>) -> bool {
+    match index {
+        Some(index) => (index.0.get("*").into_iter().flatten())
+            .any(|&at| columns[at as usize].is_unknown_star()),
+        None => columns.iter().any(Column::is_unknown_star),
+    }
+}
 
 #[derive(Debug)]
 pub(super) struct NameIndex(HashMap<String, Vec<u32>>);

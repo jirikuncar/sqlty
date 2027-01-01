@@ -362,9 +362,14 @@ impl<'a> Analyzer<'a> {
             .then_some(at)
     }
 
+    fn knows_source(&self, source: &Source) -> bool {
+        let table = source.table.named();
+        self.source_columns(source).is_some()
+            || table.is_some_and(|table| self.schema.table(table).is_some())
+    }
+
     pub(super) fn reads_columns(&self, source: &Source) -> bool {
-        (source.table.named())
-            .is_some_and(|table| self.knows_table(table) && !self.has_unknown_star(table))
+        self.knows_source(source) && !self.has_unknown_star(source)
     }
 
     fn find_reference<'r>(&'r self, expr: &'r Expr, scope: &'r Scope) -> Option<Resolved<'r, 'a>> {
@@ -454,7 +459,7 @@ impl<'a> Analyzer<'a> {
         (scanned.iter()).chain(indexed.filter_map(|at| scope.get(at)))
     }
 
-    fn source_columns<'s>(&'s self, source: &'s Source) -> Option<&'s [Column]> {
+    pub(super) fn source_columns<'s>(&'s self, source: &'s Source) -> Option<&'s [Column]> {
         let rows = source.rows.as_ref().map(Rows::columns);
         rows.or_else(|| self.schema.view(source.table.named()?))
     }
@@ -925,8 +930,8 @@ impl<'a> Analyzer<'a> {
             .filter_map(|source| Some((source, source.table.named()?)));
         for (source, table) in named {
             let reference = &source.reference;
-            if let Some(columns) = self.virtual_columns(table) {
-                let view = (!self.virtuals.contains_key(table))
+            if let Some(columns) = self.source_columns(source) {
+                let view = (source.rows.is_none())
                     .then(|| self.schema.source(table))
                     .flatten();
                 found.extend(
@@ -1023,9 +1028,10 @@ impl<'a> Analyzer<'a> {
         if !self.diag.enabled() {
             return;
         }
+        let sources = scope.star_sources(reference);
         let reference = reference.map(str::to_lowercase);
-        let tables = scope.star_tables(reference.as_deref());
-        if let Some(description) = tables.iter().find_map(Table::opaque_description) {
+        let opaque = |source: &Source| source.table.opaque_description().map(str::to_string);
+        if let Some(description) = sources.iter().find_map(opaque) {
             return self.diag.record(
                 Rule::UnsupportedSyntax,
                 format!("`*` reads {description}, which sqlty does not read the columns of"),
@@ -1044,18 +1050,10 @@ impl<'a> Analyzer<'a> {
                 );
             }
         }
-        if tables
-            .iter()
-            .any(|table| table.named().is_none_or(|table| !self.knows_table(table)))
-            || scope.is_empty()
-        {
+        if sources.iter().any(|source| !self.knows_source(source)) || scope.is_empty() {
             return self.diag.explain_silently();
         }
-        if tables
-            .iter()
-            .filter_map(Table::named)
-            .any(|table| self.has_unknown_star(table))
-        {
+        if sources.iter().any(|source| self.has_unknown_star(source)) {
             return self.explain_view_star(reference.as_deref(), scope);
         }
         self.diag.record(

@@ -8,7 +8,7 @@ use crate::column::{Nulls, MAX_COLUMNS};
 use super::context::{Analyzer, Barred};
 use super::dialect::SqlDialect;
 use super::names::{object_name, table_key};
-use super::sources::{any_merging_join, derived_table, relation_name, relations, Scope, Source};
+use super::sources::{any_merging_join, derived_table, relation_name, relations, Scope};
 use super::typed::Typed;
 use super::SchemaColumn;
 use crate::column::Column;
@@ -99,19 +99,13 @@ impl<'a> Analyzer<'a> {
     ) -> Option<Vec<Column>> {
         let sources = Some(scope.star_sources(reference)).filter(|s| !s.is_empty())?;
         let mut star = Vec::new();
-        for Source {
-            reference,
-            table,
-            renames,
-            ..
-        } in &sources
-        {
+        for source in &sources {
             if star.len() > MAX_COLUMNS {
                 break;
             }
-            let table = table.named()?;
+            let table = source.table.named()?;
             let mut columns = self
-                .virtual_columns(table)
+                .source_columns(source)
                 .map(<[Column]>::to_vec)
                 .or_else(|| {
                     self.schema.table(table).map(|columns| {
@@ -127,10 +121,15 @@ impl<'a> Analyzer<'a> {
                 })?;
             for column in &mut columns {
                 let key = self.column_key(&column.name);
-                column.set_nulls(self.facts.column(reference, &key, column.nulls()));
+                column.set_nulls(self.facts.column(&source.reference, &key, column.nulls()));
                 column.null = false;
             }
-            for (rename, column) in renames.iter().flat_map(|r| r.iter()).zip(&mut columns) {
+            for (rename, column) in source
+                .renames
+                .iter()
+                .flat_map(|r| r.iter())
+                .zip(&mut columns)
+            {
                 column.name.clone_from(&rename.alias);
             }
             star.append(&mut columns);
