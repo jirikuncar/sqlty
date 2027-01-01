@@ -217,15 +217,16 @@ impl<'a> Analyzer<'a> {
             Returns::Text(i) => {
                 let typed = arg(i)?;
                 match operand_type(&typed) {
-                    Some(TypeName::Varbinary) => sql("VARBINARY"),
-                    Some(TypeName::Binary) => sql("BINARY"),
-                    Some(TypeName::Bytea) => sql("BYTEA"),
-                    Some(TypeName::Blob) => sql("BLOB"),
-                    Some(TypeName::Bit) if matches!(self.dialect, SqlDialect::Postgres(_)) => {
-                        sql("BIT")
-                    }
-                    Some(TypeName::Varbit) if matches!(self.dialect, SqlDialect::Postgres(_)) => {
-                        sql("VARBIT")
+                    Some(
+                        bytes @ (TypeName::Varbinary
+                        | TypeName::Binary
+                        | TypeName::Bytea
+                        | TypeName::Blob),
+                    ) => sql(bytes.text().unwrap_or_default()),
+                    Some(bits @ (TypeName::Bit | TypeName::Varbit))
+                        if matches!(self.dialect, SqlDialect::Postgres(_)) =>
+                    {
+                        sql(bits.text().unwrap_or_default())
                     }
                     Some(TypeName::Bit) if matches!(self.dialect, SqlDialect::MySql(_)) => {
                         sql("VARBINARY")

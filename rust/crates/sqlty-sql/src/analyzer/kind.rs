@@ -163,7 +163,6 @@ fn common_kind(name: &str) -> Option<Kind> {
         "DATE" => Kind::Date,
         "TIMESTAMP" | "TIMESTAMPTZ" | "DATETIME" => Kind::Timestamp,
         "TIME" | "TIMETZ" => Kind::Time,
-        "INTERVAL" => Kind::Interval,
         "JSON" | "JSONB" => Kind::Any,
         "RECORD" => Kind::Record,
         "UUID" => Kind::Uuid,

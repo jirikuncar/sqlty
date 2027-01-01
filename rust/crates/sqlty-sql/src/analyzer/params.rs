@@ -122,16 +122,6 @@ impl Collector {
     }
 }
 
-fn widened(typed: Typed) -> Typed {
-    let Some(python) = typed.python() else {
-        return typed;
-    };
-    match widen(&python) {
-        wide if *wide == *python => typed,
-        wide => typed.shown_as(&wide),
-    }
-}
-
 fn widen(python: &str) -> String {
     if let Some(base) = crate::values::base(python) {
         return base.to_string();
@@ -242,8 +232,9 @@ impl Hints {
 impl Hint {
     fn record(&mut self, typed: Typed, nullability: Nullability) {
         let hint = self;
-        if !hint.typed.is_known() && typed.is_known() {
-            hint.typed = widened(typed);
+        let python = (!hint.typed.is_known()).then(|| typed.python()).flatten();
+        if let Some(python) = python {
+            hint.typed = typed.shown_as(&widen(&python));
         }
         if hint.nullability == Nullability::Unknown {
             hint.nullability = nullability;

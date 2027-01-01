@@ -202,11 +202,10 @@ impl Typed {
     pub(super) fn kind(&self) -> Option<Kind> {
         match (&self.host, &self.ty) {
             (Host::OfValues, _) => self.values.as_deref()?.first().map(Kind::of_value),
-            (Host::Hidden, _) => None,
             (_, Ty::Constant(kind)) => Some(*kind),
             (Host::Declared(python), Ty::Sql(sql)) => sql.kind().or_else(|| Kind::read(python)),
             (Host::OfType, Ty::Sql(sql)) => sql.kind(),
-            (_, Ty::Unknown | Ty::Null | Ty::Mixed(_)) => None,
+            (Host::Hidden, Ty::Sql(_)) | (_, Ty::Unknown | Ty::Null | Ty::Mixed(_)) => None,
         }
     }
 

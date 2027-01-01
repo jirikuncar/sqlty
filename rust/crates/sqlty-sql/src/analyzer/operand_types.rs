@@ -8,19 +8,15 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::inference::{self, Category, TypeName};
-use super::kind::Kind;
 use super::sources::Scope;
 use super::sql_type::array_element;
 use super::type_algebra::{is_arithmetic, operand_type};
-use super::typed::{Ty, Typed};
+use super::typed::Typed;
 use crate::diagnostics::Rule;
 use crate::pg_input::rejected;
 
 pub(super) fn type_name(typed: &Typed) -> Option<&str> {
-    match typed.ty {
-        Ty::Constant(Kind::Boolean) => Some("BOOLEAN"),
-        _ => typed.sql().or_else(|| operand_type(typed)?.text()),
-    }
+    typed.sql().or_else(|| operand_type(typed)?.text())
 }
 
 pub(super) fn category(name: &str) -> Option<Category> {

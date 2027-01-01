@@ -454,3 +454,49 @@ SELECT bits, CAST(bits AS CHAR) AS text, CONVERT(bits USING binary) AS raw FROM 
 -- columns: text: str | None (CHAR)
 -- columns: raw: bytes (VARBINARY)
 ```
+
+### Beside another type in SQLite
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+
+[tool.sqlty.types]
+DECIMAL = "app.Money"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (price DECIMAL NOT NULL);
+```
+
+```sql
+SELECT CASE WHEN price > 1 THEN price ELSE 'free' END AS label FROM t
+-- columns: label: app.Money | str (None)
+```
+
+### In a JSON object
+
+A type SQLTy has no JSON shape for is text, and `Any` where Python holds a container.
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+
+[tool.sqlty.types]
+INT4RANGE = "app.Range"
+INT8RANGE = "list[int]"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (small INT4RANGE NOT NULL, large INT8RANGE NOT NULL);
+```
+
+```sql
+SELECT json_build_object('small', small, 'large', large) AS bounds FROM t
+-- columns: bounds: typing.Any (JSON)
+-- json: bounds: {small: string, large: any}
+```
