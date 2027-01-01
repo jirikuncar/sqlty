@@ -148,8 +148,8 @@ output, so one list says what each reads.
 The required check is `CI`, which passes when every job the change needed passed.
 Pull requests run a light lane: lint and the Rust gates of the crates the change itself
 touches, the Python tests on the newest Python, the docs job and, once ready for review, the
-WebAssembly builds. The merge queue (its `mergify/merge-queue/` pull requests; `batch_size`
-in `.mergify.yml` keeps them from testing in place), the nightly run and a run by hand add
+WebAssembly builds. The merge queue (its `mergify/merge-queue/` pull requests, which
+`merge_conditions` in `.mergify.yml` requires for every merge), the nightly run and a run by hand add
 every dependent crate and every other job. A push to `main`, tested in the queue already,
 only builds what the light lane builds, so its caches stay warm; the nightly run warms the
 others.

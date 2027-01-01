@@ -250,6 +250,14 @@ def test_lint_checks_every_file_when_a_hook_changes(
     assert ("range=--all-files" in output.read_text().splitlines()) == every_file
 
 
+def test_the_queue_tests_every_pull_request_before_it_merges() -> None:
+    import yaml
+
+    [rule] = yaml.safe_load((ROOT / ".mergify.yml").read_text())["queue_rules"]
+    assert rule["merge_conditions"] == ["check-success = CI"]
+    assert rule["merge_conditions"] != rule["queue_conditions"]
+
+
 def test_the_coverage_workspace_build_leaves_out_the_extension() -> None:
     import tomllib
 
