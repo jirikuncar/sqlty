@@ -11,7 +11,7 @@ use sqlparser::tokenizer::Span;
 use super::ast::tests_null;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::{arg_list, extract_type, positional_args};
+use super::functions::{arg_list, extract_type, is_opaque, positional_args};
 use super::inference::{extension_name, function_rules, FunctionRule, FunctionType, Returns};
 use super::literals::{boolean_typed, number_typed};
 use super::memo::{first_column, Reporting};
@@ -495,6 +495,8 @@ impl<'a> Analyzer<'a> {
         if let Some(expr) = else_result {
             results.push(skipped.expr(expr, scope)?);
         }
+        let branches = conditions.iter().map(|when| &when.result);
+        let opaque = branches.chain(else_result).zip(&results).any(is_opaque);
         if matches!(self.dialect, SqlDialect::Postgres(_)) {
             let mut ordered = results.clone();
             if else_result.is_some() {
@@ -508,11 +510,11 @@ impl<'a> Analyzer<'a> {
                 common => common,
             };
             if let Some(common) = common {
-                return Ok(common);
+                return Ok(common.covering(opaque, self.dialect));
             }
         }
         if let Some(common) = common_of(results.iter().cloned(), self.dialect) {
-            return Ok(common);
+            return Ok(common.covering(opaque, self.dialect));
         }
         if self.reject_unmatched("CASE", &results) {
             return Ok(Typed::UNKNOWN);

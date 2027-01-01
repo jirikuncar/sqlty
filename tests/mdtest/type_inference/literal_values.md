@@ -40,6 +40,12 @@ SELECT CASE WHEN n > 0 THEN 'big' ELSE name::TEXT END AS size
 FROM (SELECT 1 AS n, 'x' AS name) t
 -- columns: size: str (TEXT)
 
+-- So does a branch of unknown type, which can hold any value.
+SELECT CASE WHEN n > 0 THEN 'a' ELSE $1 END AS kind, CASE WHEN n > 0 THEN 'a' ELSE NULL END AS known
+FROM (SELECT 1 AS n) t
+-- columns: kind: str (None)
+-- columns: known: typing.Literal['a'] | None (None)
+
 -- `COALESCE` over constants
 SELECT COALESCE(NULL, 'none') AS label, COALESCE(x::TEXT, 'none') AS other
 FROM (SELECT 'a' AS x) t
@@ -54,6 +60,10 @@ SELECT 'a' AS kind UNION ALL SELECT 'b' UNION ALL SELECT 'a'
 SELECT 'a' AS kind UNION ALL SELECT kind::TEXT FROM (SELECT 'x' AS kind) t
 -- columns: kind: str (TEXT)
 
+SELECT 'a' AS kind, 'b' AS known UNION ALL SELECT $1, NULL
+-- columns: kind: str (None)
+-- columns: known: typing.Literal['b'] | None (None)
+
 -- An integer constant still widens a `smallint`, and unknown types still yield.
 SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT n::BIGINT FROM (SELECT 3 AS n) t
 -- columns: n: int (BIGINT)
@@ -62,6 +72,10 @@ SELECT 1 AS n UNION ALL SELECT 2 UNION ALL SELECT n::BIGINT FROM (SELECT 3 AS n)
 SELECT * FROM (VALUES (1, 'a'), (2, 'b')) AS t (id, tag)
 -- columns: id: typing.Literal[1, 2] (INT)
 -- columns: tag: typing.Literal['a', 'b'] (None)
+
+SELECT * FROM (VALUES ('a', 'b'), ($1, NULL)) AS t (tag, known)
+-- columns: tag: str (None)
+-- columns: known: typing.Literal['b'] | None (None)
 
 -- Subqueries and CTEs keep the values
 WITH kinds AS (SELECT 'a' AS kind UNION ALL SELECT 'b')
@@ -128,4 +142,12 @@ SELECT CASE WHEN n > 0 THEN 'a' ELSE 'b' END AS kind, COALESCE(NULL, 'c') AS oth
 FROM (SELECT 1 AS n) t
 -- columns: kind: typing.Literal['a', 'b'] (None)
 -- columns: other: typing.Literal['c'] (None)
+```
+
+```sql
+SELECT CASE WHEN n > 0 THEN 'a' ELSE ? END AS kind FROM (SELECT 1 AS n) t
+-- columns: kind: str (None)
+
+SELECT 'a' AS kind UNION ALL SELECT ?
+-- columns: kind: str (None)
 ```

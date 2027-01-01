@@ -19,6 +19,7 @@ use super::dialect::SqlDialect;
 use super::dml::{dml_scope, joined_tables, merge_source, returning, unmatched_sources};
 use super::expr::stars_row;
 use super::facts::Facts;
+use super::functions::is_opaque;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
 use super::literals::column_type;
@@ -475,16 +476,22 @@ impl<'a> Analyzer<'a> {
                 column.null = false;
             }
         }
+        let untyped = |column: &Column| column.python_type.is_none() && !column.null;
+        let mut opaque: Vec<bool> = (columns.iter())
+            .map(|column| !all_typed || untyped(column))
+            .collect();
         let mut shapes: Vec<Option<JsonShape>> =
             columns.iter().map(|col| col.json.clone()).collect();
         let mut types: Vec<Option<Typed>> = columns.iter().map(|col| Some(col.typed())).collect();
         for branch in branches.flatten().filter(|cols| cols.len() == width) {
-            for (((common, shape), col), kept) in types
+            for ((((common, shape), opaque), col), kept) in types
                 .iter_mut()
                 .zip(&mut shapes)
+                .zip(&mut opaque)
                 .zip(branch)
                 .zip(columns.iter_mut())
             {
+                *opaque |= untyped(&col);
                 kept.null &= col.null;
                 *shape = shape.take().zip(col.json.clone()).map(|(a, b)| a.unify(&b));
                 *common = common
@@ -492,7 +499,7 @@ impl<'a> Analyzer<'a> {
                     .and_then(|ty| common_type(ty, col.typed(), self.dialect));
             }
         }
-        for (column, common) in columns.iter_mut().zip(types) {
+        for ((column, common), opaque) in columns.iter_mut().zip(types).zip(opaque) {
             if common.is_none() && self.diag.enabled() {
                 self.diag.record(
                     Rule::UnsupportedSyntax,
@@ -502,7 +509,9 @@ impl<'a> Analyzer<'a> {
                     ),
                 );
             }
-            let mut common = common.unwrap_or(Typed::UNKNOWN);
+            let mut common = common
+                .unwrap_or(Typed::UNKNOWN)
+                .covering(opaque, self.dialect);
             column.values = common.values.take();
             (column.python_type, column.sql_type) = common.into_strings();
         }
@@ -560,10 +569,13 @@ impl<'a> Analyzer<'a> {
         let mut columns = Vec::with_capacity(width);
         for index in 0..width {
             let mut types = Vec::new();
+            let mut opaque = false;
             let mut nullability = Nulls::NON_NULL;
             for row in values.rows.iter().filter(|row| row.content.len() == width) {
                 let expr = &row.content[index];
-                types.push(analyzer.expr(expr, &scope)?);
+                let typed = analyzer.expr(expr, &scope)?;
+                opaque |= is_opaque((expr, &typed));
+                types.push(typed);
                 nullability = any_nullable([
                     nullability,
                     analyzer.nullability(expr, &scope, &analyzer.facts),
@@ -574,7 +586,9 @@ impl<'a> Analyzer<'a> {
                     SqlDialect::MySql(_) => format!("column_{index}"),
                     _ => format!("column{}", index + 1),
                 },
-                common_of(types, self.dialect).unwrap_or(Typed::UNKNOWN),
+                common_of(types, self.dialect)
+                    .unwrap_or(Typed::UNKNOWN)
+                    .covering(opaque, self.dialect),
                 nullability,
             ));
         }

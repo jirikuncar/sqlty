@@ -24,6 +24,15 @@ pub(super) fn python_kind(typed: &Typed) -> Option<&str> {
     Some(values::base(python).unwrap_or(python))
 }
 
+impl Typed {
+    pub(super) fn covering(self, opaque: bool, dialect: SqlDialect) -> Typed {
+        match opaque {
+            true => strip(self, dialect),
+            false => self,
+        }
+    }
+}
+
 pub(super) fn strip(typed: Typed, dialect: SqlDialect) -> Typed {
     let Some(kind) = typed.python().and_then(values::base) else {
         return Typed {

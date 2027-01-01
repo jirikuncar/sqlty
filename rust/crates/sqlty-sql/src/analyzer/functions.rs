@@ -101,16 +101,9 @@ impl<'a> Analyzer<'a> {
                 for expr in args {
                     typed_args.push(self.expr(expr, scope)?);
                 }
-                let opaque = args
-                    .iter()
-                    .zip(&typed_args)
-                    .any(|(expr, typed)| !typed.is_known() && !valueless(expr));
                 if let Some(common) = common_of(typed_args.iter().cloned(), self.dialect) {
-                    return Ok(if opaque {
-                        strip(common, self.dialect)
-                    } else {
-                        common
-                    });
+                    let opaque = args.iter().copied().zip(&typed_args).any(is_opaque);
+                    return Ok(common.covering(opaque, self.dialect));
                 }
                 if self.reject_unmatched("argument", &typed_args) {
                     return Ok(Typed::UNKNOWN);
@@ -411,6 +404,10 @@ fn decimal_integer_digits(sql_type: &str) -> u32 {
         [precision] => *precision,
         [] => 10,
     }
+}
+
+pub(super) fn is_opaque((expr, typed): (&Expr, &Typed)) -> bool {
+    !typed.is_known() && !valueless(expr)
 }
 
 fn valueless(expr: &Expr) -> bool {
