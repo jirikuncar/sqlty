@@ -520,7 +520,7 @@ fn parameter_types_are_generated_and_checked() {
     let rule = VALID.replace("(@json, _)", "(@json, _: ARRAY<TEXT>)");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
     assert!(code.contains("left_parameter: None"));
-    assert!(code.contains(r#"right_parameter: Some("ARRAY<TEXT>")"#));
+    assert!(code.contains(r#"right_parameter: Some(Parameter::Type("ARRAY<TEXT>"))"#));
     let unknown = VALID.replace("(@json, _)", "(@json: STRING, _)");
     let message = error("rules/common/a.inference.toml", &unknown);
     assert!(

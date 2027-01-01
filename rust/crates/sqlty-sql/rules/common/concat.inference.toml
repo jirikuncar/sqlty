@@ -20,7 +20,7 @@ reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
 id = "common.concat.text"
-signatures = ["StringConcat(@text, _) -> TEXT"]
+signatures = ["StringConcat(@text, _: TEXT) -> TEXT"]
 reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (text || anynonarray → text)"
 versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"
@@ -31,7 +31,7 @@ reasoning = "`||` with text on either side concatenates into text."
 
 [[rule]]
 id = "common.concat.text-right"
-signatures = ["StringConcat(_, @text) -> TEXT"]
+signatures = ["StringConcat(_: TEXT, @text) -> TEXT"]
 reference.postgres = "PostgreSQL 17 documentation, 9.4, Table 9.9 SQL String Functions and Operators (anynonarray || text → text)"
 versions.postgres = ">=0"
 docs.postgres = "functions-string.html#FUNCTIONS-STRING-SQL"

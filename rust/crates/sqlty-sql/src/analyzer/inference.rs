@@ -112,8 +112,8 @@ pub(crate) struct BinaryRule {
     pub(crate) reasoning: &'static str,
     pub(crate) result: RuleType,
     pub(crate) nullability: RuleNullability,
-    left_parameter: Option<&'static str>,
-    right_parameter: Option<&'static str>,
+    left_parameter: Option<Parameter>,
+    right_parameter: Option<Parameter>,
     extension: u32,
 }
 
@@ -415,7 +415,7 @@ impl Symbol {
         &self,
         (dialect, server): (SqlDialect, Server),
         right: Option<Operand>,
-    ) -> Option<&'static str> {
+    ) -> Option<Parameter> {
         let automaton = self.automaton(dialect)?;
         let class = usize::from(*automaton.right.get(state(right))?);
         chained(automaton.left_parameters.get(class), dialect, server)?.left_parameter
@@ -425,7 +425,7 @@ impl Symbol {
         &self,
         (dialect, server): (SqlDialect, Server),
         left: Option<Operand>,
-    ) -> Option<&'static str> {
+    ) -> Option<Parameter> {
         let automaton = self.automaton(dialect)?;
         let class = usize::from(*automaton.left.get(state(left))?);
         chained(automaton.right_parameters.get(class), dialect, server)?.right_parameter

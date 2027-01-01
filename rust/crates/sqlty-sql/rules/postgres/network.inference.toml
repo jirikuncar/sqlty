@@ -69,3 +69,12 @@ reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Function
 versions.postgres = ">=0"
 docs.postgres = "functions-net.html#MACADDR-FUNCTIONS-TABLE"
 reasoning = "The documentation gives the function a `macaddr8` result."
+
+[[rule]]
+id = "postgres.network.overlap"
+signatures = ["PGOverlap(@address: INET, @address: INET) -> BOOLEAN"]
+dialects = ["postgres"]
+reference.postgres = "PostgreSQL 17 documentation, 9.12 Network Address Functions and Operators, Table 9.39 IP Address Operators (inet && inet → boolean)"
+versions.postgres = ">=0"
+docs.postgres = "functions-net.html#CIDR-INET-OPERATORS-TABLE"
+reasoning = "`&&` tests whether either network contains the other."

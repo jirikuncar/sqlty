@@ -22,7 +22,7 @@ reasoning = "`||` on a jsonb value merges JSON."
 
 [[rule]]
 id = "postgres.concat.arrays"
-signatures = ["StringConcat(@array, @array) -> @common"]
+signatures = ["StringConcat(@array: @common, @array: @common) -> @common"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.19, Table 9.54 Array Operators (anycompatiblearray || anycompatiblearray → anycompatiblearray)"
 versions.postgres = ">=0"

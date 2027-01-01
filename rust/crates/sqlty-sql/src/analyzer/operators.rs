@@ -197,6 +197,6 @@ pub(super) type OperandTyping<'t> = &'t dyn Fn(&Expr) -> Inferred<Typed>;
 type RuleMatch = (&'static BinaryRule, Option<(Typed, Typed)>);
 type Lookup = (Option<&'static BinaryRule>, Option<(Typed, Typed)>);
 
-fn rule_operand(typed: &Typed) -> Option<Operand> {
+pub(super) fn rule_operand(typed: &Typed) -> Option<Operand> {
     operand(typed.sql().or_else(|| rule_type(typed)))
 }

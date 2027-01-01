@@ -62,6 +62,7 @@ A parameter type types a placeholder operand, as `analyze_params` reports it: in
 `doc -> $1` with a `jsonb` `doc`, the rule below makes `$1` text. Only the other
 operand's types are checked, so one rule can give both sides' parameter types
 (`jsonb @> jsonb`). The first rule of the operator that gives a type wins.
+`: @common` gives the type of the other operand, as in `n + $1`.
 
 An argument of a function takes the parameter type of its position, and `: T...`
 types every further one. `: @common` gives the type of the other `: @common`

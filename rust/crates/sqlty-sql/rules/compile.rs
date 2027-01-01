@@ -783,7 +783,7 @@ fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
         return Err("`any` is for the repeated operand".to_string());
     }
     let parameters = signature.slots.iter().flat_map(|slot| &slot.parameter);
-    if let Some(unknown) = { parameters }.find(|ty| *ty != "@common" && !is_parameter_type(ty)) {
+    if let Some(unknown) = { parameters }.find(|ty| !is_parameter(ty)) {
         return Err(format!("unknown parameter type {unknown:?}"));
     }
     if function_result(&signature.result).is_none() {
@@ -863,7 +863,7 @@ fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
     if let Some(unknown) = parameters
         .into_iter()
         .flatten()
-        .find(|ty| !is_parameter_type(ty))
+        .find(|ty| !is_parameter(ty))
     {
         return Err(format!("unknown parameter type {unknown:?}"));
     }
@@ -893,6 +893,10 @@ fn is_operator(name: &str) -> bool {
                 && name.chars().all(|c| c.is_ascii_alphanumeric())
         }
     }
+}
+
+fn is_parameter(name: &str) -> bool {
+    name == "@common" || is_parameter_type(name)
 }
 
 fn is_parameter_type(name: &str) -> bool {
@@ -1261,8 +1265,8 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             out,
             "    // rule {} ({}), {op}({}, {})\n    BinaryRule {{\n        id: {:?},\n        references: {},\n        \
              reasoning: {:?},\n        \
-             result: {result},\n        nullability: {nullability},\n        left_parameter: {:?},\n        \
-             right_parameter: {:?},\n        extension: {:#x},\n    }},",
+             result: {result},\n        nullability: {nullability},\n        left_parameter: {},\n        \
+             right_parameter: {},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
             type_names(&rule.shape.left),
@@ -1270,8 +1274,8 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             def.id,
             references(def),
             def.reasoning.trim(),
-            rule.shape.parameter(0),
-            rule.shape.parameter(1),
+            parameter_source(rule.shape.parameter(0)),
+            parameter_source(rule.shape.parameter(1)),
             rule.extension,
         );
     }

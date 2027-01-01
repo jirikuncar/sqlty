@@ -48,7 +48,10 @@ reasoning = "A date moved by an interval can land within a day, so it becomes a 
 
 [[rule]]
 id = "postgres.datetime.timestamp-interval"
-signatures = ["Plus | Minus(TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ, INTERVAL) -> @left"]
+signatures = [
+    "Plus(TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ, INTERVAL: INTERVAL) -> @left",
+    "Minus(TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ, INTERVAL) -> @left",
+]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp + interval → timestamp, time with time zone + interval → time with time zone)"
 versions.postgres = ">=0"
@@ -66,7 +69,7 @@ reasoning = "An interval added to a date gives a timestamp."
 
 [[rule]]
 id = "postgres.datetime.interval-timestamp"
-signatures = ["Plus(INTERVAL, TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ) -> @right"]
+signatures = ["Plus(INTERVAL: INTERVAL, TIMESTAMP | TIMESTAMPTZ | TIME | TIMETZ) -> @right"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (timestamp + interval → timestamp; + is commutative)"
 versions.postgres = ">=0"
@@ -183,7 +186,10 @@ reasoning = "The date converts to a timestamp, so the difference is an interval.
 
 [[rule]]
 id = "postgres.datetime.intervals"
-signatures = ["Plus | Minus(INTERVAL, INTERVAL) -> INTERVAL"]
+signatures = [
+    "Plus(INTERVAL: @common, INTERVAL: @common) -> INTERVAL",
+    "Minus(INTERVAL: @common, INTERVAL: INTERVAL) -> INTERVAL",
+]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval + interval → interval, interval - interval → interval)"
 versions.postgres = ">=0"
@@ -192,7 +198,7 @@ reasoning = "Adding or subtracting intervals gives an interval."
 
 [[rule]]
 id = "postgres.datetime.interval-scaled"
-signatures = ["Multiply | Divide(INTERVAL, @numeric) -> INTERVAL"]
+signatures = ["Multiply | Divide(INTERVAL, @numeric: DOUBLE) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (interval * double precision → interval, interval / double precision → interval)"
 versions.postgres = ">=0"
@@ -201,7 +207,7 @@ reasoning = "Scaling an interval by a number gives an interval."
 
 [[rule]]
 id = "postgres.datetime.scaled-interval"
-signatures = ["Multiply(@numeric, INTERVAL) -> INTERVAL"]
+signatures = ["Multiply(@numeric: DOUBLE, INTERVAL) -> INTERVAL"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.9, Table 9.32 Date/Time Operators (double precision * interval → interval)"
 versions.postgres = ">=0"
@@ -337,7 +343,7 @@ reasoning = "A zero divisor raises an error, so the result is NULL only when an 
 
 [[rule]]
 id = "postgres.bitwise.address-shift"
-signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@address, _) -> BOOLEAN"]
+signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(@address, _: INET) -> BOOLEAN"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet << inet → boolean, inet >> inet → boolean)"
 versions.postgres = ">=0"
@@ -346,7 +352,7 @@ reasoning = "On addresses, `<<` and `>>` test whether one network contains the o
 
 [[rule]]
 id = "postgres.bitwise.address-shift-right-operand"
-signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(_, @address) -> BOOLEAN"]
+signatures = ["PGBitwiseShiftLeft | PGBitwiseShiftRight(_: INET, @address) -> BOOLEAN"]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet << inet → boolean, inet >> inet → boolean)"
 versions.postgres = ">=0"
@@ -447,7 +453,10 @@ reasoning = "A shift keeps the type of the number it shifts."
 
 [[rule]]
 id = "postgres.network.contained-or-equal"
-signatures = ["Custom:<<= | Custom:>>=(_, _) -> BOOLEAN"]
+signatures = [
+    "Custom:<<= | Custom:>>=(@address: INET, @address: INET) -> BOOLEAN",
+    "Custom:<<= | Custom:>>=(_, _) -> BOOLEAN",
+]
 dialects = ["postgres"]
 reference.postgres = "PostgreSQL 17 documentation, 9.12, Table 9.39 IP Address Operators (inet <<= inet → boolean, inet >>= inet → boolean)"
 versions.postgres = ">=0"

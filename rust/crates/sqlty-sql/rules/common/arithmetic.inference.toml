@@ -3,7 +3,7 @@
 
 [[rule]]
 id = "common.arithmetic.numbers"
-signatures = ["Plus | Minus | Multiply(@numeric, @numeric) -> @promote"]
+signatures = ["Plus | Minus | Multiply(@numeric: @common, @numeric: @common) -> @promote"]
 reference.postgres = "PostgreSQL 17 documentation, 9.3, Table 9.4 Mathematical Operators"
 versions.postgres = ">=0"
 docs.postgres = "functions-math.html#FUNCTIONS-MATH-OP-TABLE"
@@ -17,7 +17,7 @@ reasoning = "Arithmetic on two numbers gives the wider of their types."
 
 [[rule]]
 id = "common.arithmetic.division"
-signatures = ["Divide | Modulo(@numeric, @numeric) -> @promote"]
+signatures = ["Divide | Modulo(@numeric: @common, @numeric: @common) -> @promote"]
 nullability = "nonzero-divisor"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.6.1 Arithmetic Operators (Division by zero produces a NULL result)"
 versions.mysql = ">=0"

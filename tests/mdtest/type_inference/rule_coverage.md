@@ -104,12 +104,15 @@ FROM t
 -- rules: absolute: postgres.math.absolute / postgres.math.absolute
 
 -- Comparison, logic and patterns
-SELECT i4 = i8 AS comparison, b AND b AS and_or, tx ~ 'a' AS pattern, ia @> ia AS containment
+SELECT i4 = i8 AS comparison, b AND b AS and_or, tx ~ 'a' AS pattern, rg @> rg AS containment,
+    ia @> ia AS array_containment, ip && cn AS network_overlap
 FROM t
 -- rules: comparison: common.comparison / common.comparison
 -- rules: and_or: common.logical.and-or / common.logical.and-or
 -- rules: pattern: common.pattern / common.pattern
 -- rules: containment: common.containment / common.containment
+-- rules: array_containment: postgres.array.containment / postgres.array.containment
+-- rules: network_overlap: postgres.network.overlap / postgres.network.overlap
 
 -- Concatenation
 SELECT jb || jb AS jsonb, '{}' || jb AS jsonb_right, ia || ia AS arrays, ia || 1 AS array,

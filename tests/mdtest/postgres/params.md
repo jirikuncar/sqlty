@@ -387,6 +387,15 @@ SELECT id FROM events WHERE ids @> %s AND doc @> %s AND doc ? %s AND doc ->> %s 
 -- params: 5: str (TEXT)
 -- params: 6: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface (INET)
 -- params: 7: str (TEXT)
+
+SELECT id FROM events WHERE ip && %s AND %s <<= ip AND ids && %s AND %s / 2 > n AND span / %s > span - %s AND %s || ids = ids
+-- params: 1: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface (INET)
+-- params: 2: ipaddress.IPv4Address | ipaddress.IPv6Address | ipaddress.IPv4Interface | ipaddress.IPv6Interface (INET)
+-- params: 3: list[int] (ARRAY<INT>)
+-- params: 4: int (INT)
+-- params: 5: float (DOUBLE)
+-- params: 6: datetime.timedelta (INTERVAL)
+-- params: 7: list[int] (ARRAY<INT>)
 ```
 
 `%s - INTERVAL '1 day'` alone could be an interval or a timestamp minus one, and

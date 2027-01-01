@@ -25,17 +25,16 @@ use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args, rule_argument};
 use super::inference::{
-    function_rules, operand, symbol, FunctionNullability, FunctionRule, Operand, Parameter,
+    function_rules, symbol, FunctionNullability, FunctionRule, Operand, Parameter,
 };
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
+use super::operators::rule_operand;
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
 use super::sql_type::array_element;
-use super::type_algebra::{
-    is_text, is_unknown_literal, numeric_rank, operand_type, strip, unmatched,
-};
+use super::type_algebra::{is_text, is_unknown_literal, operand_type, strip, unmatched};
 use super::typed::Typed;
 use super::SchemaData;
 use crate::column::Nullability;
@@ -944,46 +943,25 @@ impl<'a> Analyzer<'a> {
         operands: Operands<'_>,
         out: &mut Hints,
     ) {
-        use BinaryOperator::*;
         let (Some(index), None) = (self.param_index(placeholder), self.param_index(other)) else {
             return;
         };
         let typed = operands.typed(self, other);
-        let other_type = operand_type(&typed);
-        let other = operand(typed.sql().or(other_type));
         let server = (self.dialect, self.schema.server());
-        let ruled = symbol(op).and_then(|symbol| match left {
-            true => symbol.left_parameter(server, other),
-            false => symbol.right_parameter(server, other),
+        let parameter = symbol(op).and_then(|symbol| match left {
+            true => symbol.left_parameter(server, rule_operand(&typed)),
+            false => symbol.right_parameter(server, rule_operand(&typed)),
         });
-        if let Some(sql_type) = ruled {
-            return out.add(index, self.param_typed(sql_type), Nullability::Unknown);
+        match (parameter, typed.sql()) {
+            (Some(Parameter::Common), Some("INTERVAL")) => out.add_untyped(index, "INTERVAL"),
+            (Some(Parameter::Common), _) => {
+                out.add(index, strip(typed, self.dialect), Nullability::Unknown);
+            }
+            (Some(Parameter::Type(sql)), _) => {
+                out.add(index, self.param_typed(sql), Nullability::Unknown);
+            }
+            (None, _) => {}
         }
-        let array = typed.sql().is_some_and(|sql| array_element(sql).is_some());
-        let sql_type = match (op, other_type) {
-            (Plus | Minus, Some("INTERVAL")) if left || *op == Plus => {
-                return out.add_untyped(index, "INTERVAL");
-            }
-            (Plus | Minus | Multiply | Divide | Modulo, Some(ty)) if numeric_rank(ty).is_some() => {
-                return out.add(index, strip(typed, self.dialect), Nullability::Unknown);
-            }
-            (Plus, Some("TIMESTAMP" | "TIMESTAMPTZ" | "TIME" | "TIMETZ" | "INTERVAL"))
-            | (Minus, Some("INTERVAL")) => "INTERVAL",
-            (Multiply | Divide, Some("INTERVAL")) if *op == Multiply || !left => "DOUBLE",
-            (StringConcat, _) if is_text(&typed) => "TEXT",
-            (StringConcat, _) if array => {
-                return out.add(index, typed, Nullability::Unknown);
-            }
-            (AtArrow | ArrowAt | PGOverlap, _) if array => {
-                return out.add(index, typed, Nullability::Unknown);
-            }
-            (PGBitwiseShiftLeft | PGBitwiseShiftRight | PGOverlap, Some("INET" | "CIDR")) => "INET",
-            (Custom(name), Some("INET" | "CIDR")) if matches!(name.as_str(), "<<=" | ">>=") => {
-                "INET"
-            }
-            _ => return,
-        };
-        out.add(index, self.param_typed(sql_type), Nullability::Unknown);
     }
 
     fn chain_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) -> usize {
