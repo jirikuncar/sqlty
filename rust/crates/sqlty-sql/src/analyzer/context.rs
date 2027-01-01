@@ -16,6 +16,7 @@ use super::foreign_keys::Enclosing;
 use super::inference::RuleRef;
 use super::merged::Merges;
 use super::misplaced_calls::Clause;
+use super::operand_types::UnknownReads;
 use super::sent::Accepted;
 use super::sources::Scope;
 use super::text_names::SourceText;
@@ -37,6 +38,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,
     pub(super) param_nulls: Rc<Cell<bool>>,
+    pub(super) unknown_reads: Rc<UnknownReads>,
     pub(super) numbers: Rc<Numbers>,
     pub(super) enclosing: Option<Rc<Enclosing<'a>>>,
     pub(super) barring: Option<Clause>,
@@ -78,6 +80,7 @@ impl<'a> Analyzer<'a> {
             cte_orders: CteOrders::default(),
             tenant_sink: None,
             param_nulls: Rc::default(),
+            unknown_reads: Rc::default(),
             numbers: empty.numbers,
             enclosing: None,
             barring: None,

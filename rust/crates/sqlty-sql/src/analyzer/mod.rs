@@ -46,6 +46,7 @@ mod inference;
 mod input;
 mod json;
 mod keywords;
+mod layers;
 mod literals;
 mod memo;
 mod merged;

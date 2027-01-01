@@ -108,7 +108,7 @@ impl Analyzer<'_> {
             }
             let rest = skipped.learn_skipped(&condition, scope);
             if rest.limits_values() {
-                skipped.facts = skipped.facts.with(rest);
+                skipped.facts = std::mem::take(&mut skipped.facts).and(rest);
             }
         }
         if let Some(expr) = branches.otherwise {
@@ -155,6 +155,7 @@ impl Analyzer<'_> {
             if reached(&taken) {
                 results.push(self.arm_nulls(result, scope, &taken));
             }
+            drop(taken);
             let unmatched = self.learn_not_true(&condition, scope, &skipped);
             skipped = skipped
                 .and(unmatched)
@@ -171,8 +172,11 @@ impl Analyzer<'_> {
 
     fn arm_nulls(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
         let nullability = self.nullability(result, scope, facts);
+        if nullability.is_non_null() {
+            return nullability;
+        }
         let checked = self.checked(vec![Learned::default()], scope, facts);
-        if nullability.is_non_null() || checked.len() < 2 {
+        if checked.len() < 2 {
             return nullability;
         }
         let arms = checked

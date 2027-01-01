@@ -6,6 +6,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::TableWithJoins;
 
 use super::hashing::ExprKey;
+use super::layers::{ByColumn, Layers};
 use super::merged::Merges;
 use super::sources::{relation_name, relations};
 use crate::column::Nulls;
@@ -16,8 +17,6 @@ pub(super) type Matched = (String, Vec<(String, String)>);
 type Columns = FxHashMap<String, FxHashSet<String>>;
 
 pub(super) type AnyOf = Vec<(String, String)>;
-
-type ByColumn<T> = FxHashMap<String, FxHashMap<String, T>>;
 
 pub(super) type Values = ByColumn<Vec<Value>>;
 
@@ -33,7 +32,7 @@ type MatchedKeys = FxHashMap<String, Vec<Vec<(String, String)>>>;
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Facts {
     null_extended: Rc<FxHashMap<String, usize>>,
-    non_null: Rc<Columns>,
+    non_null: Layers<()>,
     present: Rc<FxHashSet<String>>,
     matched: Rc<MatchedKeys>,
     full: Rc<Vec<[Vec<String>; 2]>>,
@@ -49,8 +48,9 @@ pub(super) struct Facts {
     rolled_up: Rc<Columns>,
     pub(super) rolled_up_merged: Rc<BTreeSet<AnyOf>>,
     pub(super) rolled_up_exprs: Rc<FxHashSet<ExprKey>>,
-    values: Rc<Values>,
-    null: Rc<Columns>,
+    values: Layers<Vec<Value>>,
+    null: Layers<()>,
+    contradicted: bool,
     pub(super) cases: Rc<Vec<Learned>>,
     pub(super) relies_on_checks: bool,
 }
@@ -173,7 +173,7 @@ impl Facts {
     }
 
     pub(super) fn is_non_null(&self, reference: &str, column: &str) -> bool {
-        has(&self.non_null, reference, column)
+        self.non_null.has(reference, column)
     }
 
     pub(super) fn is_rolled_up(&self, reference: &str, column: &str) -> bool {
@@ -188,15 +188,11 @@ impl Facts {
     }
 
     pub(super) fn is_null(&self, reference: &str, column: &str) -> bool {
-        has(&self.null, reference, column)
+        self.null.has(reference, column)
     }
 
-    pub(super) fn null_columns(&self, reference: &str) -> impl Iterator<Item = &str> {
-        self.null
-            .get(reference)
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
+    pub(super) fn null_columns<'a>(&'a self, reference: &'a str) -> impl Iterator<Item = &'a str> {
+        self.null.columns(reference)
     }
 
     pub(super) fn knows_null(&self) -> bool {
@@ -204,7 +200,7 @@ impl Facts {
     }
 
     pub(super) fn allowed_values(&self, reference: &str, column: &str) -> Option<&[Value]> {
-        Some(self.values.get(reference)?.get(column)?)
+        self.values.get(reference, column).map(Vec::as_slice)
     }
 
     pub(super) fn present(&mut self, references: impl IntoIterator<Item = String>) {
@@ -239,15 +235,7 @@ impl Facts {
     }
 
     pub(super) fn contradicts(&self) -> bool {
-        let non_null = |(r, columns): (&String, &FxHashSet<String>)| {
-            columns.iter().any(|c| self.is_non_null(r, c))
-        };
-        self.null.iter().any(non_null)
-            || self.values.iter().any(|(r, columns)| {
-                columns
-                    .iter()
-                    .any(|(c, values)| values.is_empty() && self.is_non_null(r, c))
-            })
+        self.contradicted
     }
 
     pub(super) fn column(&self, reference: &str, column: &str, declared: Nulls) -> Nulls {
@@ -264,10 +252,11 @@ impl Facts {
 
     pub(super) fn hide(&mut self, by: &Shadow) {
         by.rename(&mut self.null_extended);
-        by.rename(&mut self.non_null);
         by.rename(&mut self.rolled_up);
-        by.rename(&mut self.values);
-        by.rename(&mut self.null);
+        let (hides, name) = (|r: &str| by.hides(r), |r: String| by.name(r));
+        self.non_null.rename(hides, name);
+        self.null.rename(hides, name);
+        self.values.rename(hides, name);
         by.rename(&mut self.matched);
         if !self.present.is_empty() {
             let present = std::mem::take(Rc::make_mut(&mut self.present));
@@ -326,19 +315,6 @@ fn has(columns: &Columns, reference: &str, column: &str) -> bool {
     columns
         .get(reference)
         .is_some_and(|columns| columns.contains(column))
-}
-
-fn add(into: &mut Rc<Columns>, learned: FxHashSet<(String, String)>) {
-    let new: Vec<(String, String)> = learned
-        .into_iter()
-        .filter(|(r, c)| !has(into, r, c))
-        .collect();
-    if !new.is_empty() {
-        let columns = Rc::make_mut(into);
-        for (reference, column) in new {
-            columns.entry(reference).or_default().insert(column);
-        }
-    }
 }
 
 fn extend_set<T: Eq + std::hash::Hash, S: std::hash::BuildHasher>(
@@ -520,10 +496,35 @@ impl Facts {
             && self.rolled_up_exprs.is_empty())
     }
 
+    fn never_null(&mut self, reference: String, column: String) {
+        if !self.non_null.has(&reference, &column) {
+            self.contradicted |= self.null.has(&reference, &column)
+                || (self.values.get(&reference, &column)).is_some_and(Vec::is_empty);
+            self.non_null.insert(reference, column, ());
+        }
+    }
+
+    fn always_null(&mut self, reference: String, column: String) {
+        if !self.null.has(&reference, &column) {
+            self.contradicted |= self.non_null.has(&reference, &column);
+            self.null.insert(reference, column, ());
+        }
+    }
+
+    fn one_of(&mut self, reference: &str, column: String, values: Vec<Value>) {
+        let values = match self.values.get(reference, &column) {
+            Some(seen) => crate::values::intersect(seen.clone(), &values),
+            None => values,
+        };
+        self.contradicted |= values.is_empty() && self.non_null.has(reference, &column);
+        self.values.insert(reference.to_string(), column, values);
+    }
+
     pub(super) fn and(mut self, learned: Learned) -> Facts {
         let alone = learned.any.iter().filter(|any| any.len() == 1);
-        add(&mut self.non_null, alone.flatten().cloned().collect());
-        add(&mut self.non_null, learned.columns);
+        for (reference, column) in alone.flatten().cloned().chain(learned.columns) {
+            self.never_null(reference, column);
+        }
         if learned.present.iter().any(|r| !self.present.contains(r)) {
             Rc::make_mut(&mut self.present).extend(learned.present);
         }
@@ -542,10 +543,14 @@ impl Facts {
         {
             Rc::make_mut(&mut self.any_non_null).extend(learned.any);
         }
-        if !learned.values.is_empty() {
-            restrict_all(Rc::make_mut(&mut self.values), learned.values);
+        for (reference, columns) in learned.values {
+            for (column, values) in columns {
+                self.one_of(&reference, column, values);
+            }
         }
-        add(&mut self.null, learned.null);
+        for (reference, column) in learned.null {
+            self.always_null(reference, column);
+        }
         self.relies_on_checks |= learned.relies_on_checks;
         self
     }
