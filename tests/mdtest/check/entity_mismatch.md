@@ -103,6 +103,33 @@ c = SQL[tuple[int]]("--sql\nSELECT 1 FROM orders o, customers c, products p WHER
 run("SELECT p.name FROM orders o JOIN products p ON p.id = o.customer_id")
 ```
 
+## Foreign keys in a cycle
+
+Tables that reference each other, one key `DEFERRABLE`, hold the same keys.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orgs (id INT PRIMARY KEY);
+CREATE TABLE users (id INT PRIMARY KEY);
+CREATE TABLE profiles (id INT PRIMARY KEY REFERENCES users (id));
+ALTER TABLE users ADD FOREIGN KEY (id) REFERENCES profiles (id) DEFERRABLE INITIALLY DEFERRED;
+```
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nSELECT 1 FROM users u JOIN profiles p ON p.id = u.id")
+# error: [entity-mismatch] "users.id holds profiles keys, orgs.id holds orgs keys"
+b = SQL[tuple[int]]("--sql\nSELECT 1 FROM users u JOIN orgs o ON u.id = o.id")
+```
+
 ## Renamed key columns
 
 A column renamed by `ALTER TABLE ... RENAME COLUMN` keeps the keys it is part of.

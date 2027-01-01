@@ -577,10 +577,31 @@ fn entities_follow_foreign_keys_to_a_key() {
         found("SELECT 1 FROM a, x WHERE a.note = x.id").is_empty(),
         "a column outside a key holds no entity"
     );
-    assert!(
-        found("SELECT 1 FROM x, a WHERE x.y_id = a.id").is_empty(),
-        "a cycle has no root"
+    assert!(found("SELECT 1 FROM x, y WHERE x.y_id = y.x_id").is_empty());
+    assert_eq!(
+        found("SELECT 1 FROM y, a WHERE y.x_id = a.id"),
+        ["y.x_id holds x keys, a.id holds a keys"]
     );
+}
+
+#[test]
+fn a_chain_of_foreign_keys_too_long_to_follow_is_not_judged() {
+    let found = |length: usize| {
+        let links: String = (1..length)
+            .map(|i| {
+                format!(
+                    "CREATE TABLE t{i} (id int PRIMARY KEY REFERENCES t{});",
+                    i - 1
+                )
+            })
+            .collect();
+        let c = pg(&format!(
+            "CREATE TABLE o (id int PRIMARY KEY); CREATE TABLE t0 (id int PRIMARY KEY); {links}"
+        ));
+        let sql = format!("SELECT 1 FROM t{} t, o WHERE t.id = o.id", length - 1);
+        analyze_with_diagnostics(&sql, "postgres", Some(&c)).1.len()
+    };
+    assert_eq!([found(20), found(50), found(80)], [2, 0, 0]);
 }
 
 #[test]

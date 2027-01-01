@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::cell::LazyCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -452,7 +452,10 @@ impl<'s> Analyzer<'s> {
         };
         let catalog = self.schema.catalog();
         let entity = |column: &Column<'s, '_>| catalog.entity(column.table, column.name);
-        let unkeyed = |column: &Column<'s, '_>, empty: bool| empty && entity(column).is_none();
+        let unkeyed = |column: &Column<'s, '_>| match column.name.eq_ignore_ascii_case("id") {
+            true => entity(column).is_none(),
+            false => !catalog.identifies_a_row(column.table, column.name),
+        };
         let allowed = (left.table == right.table && left.name == right.name)
             || to_left.clone().any(|target| is(right, target))
             || to_right.clone().any(|target| is(left, target))
@@ -460,8 +463,7 @@ impl<'s> Analyzer<'s> {
                 .clone()
                 .any(|target| to_right.clone().any(|other| other == target))
             || entity(left).is_some_and(|root| Some(root) == entity(right))
-            || left.name == right.name
-                && (unkeyed(left, left_empty) || unkeyed(right, right_empty));
+            || left.name == right.name && (unkeyed(left) || unkeyed(right));
         if allowed || left_empty && right_empty {
             return false;
         }
@@ -536,14 +538,16 @@ impl<'s> Analyzer<'s> {
         let enclosed = LazyCell::new(|| self.enclosed(group, scope, &reach));
         let (matches, complete): (Vec<Match>, Vec<bool>) = (matches.iter())
             .flat_map(|m| {
-                m.judged(group, &reach, |m, ons| {
-                    let holds = |on: On| reach.holds(on, ons);
-                    let equal = held.with(ons);
-                    m.complete(group, holds, |(row, column), (other, referred)| {
-                        equal(Node::Column(row, column), Node::Column(other, referred))
-                    }) || m.outer
-                        && self.enclosing.is_some()
-                        && m.complete(group, holds, enclosed.with(ons))
+                m.whole_or_all(|m| {
+                    m.judged(group, &reach, |m, ons| {
+                        let holds = |on: On| reach.holds(on, ons);
+                        let equal = held.with(ons);
+                        m.complete(group, holds, |(row, column), (other, referred)| {
+                            equal(Node::Column(row, column), Node::Column(other, referred))
+                        }) || m.outer
+                            && self.enclosing.is_some()
+                            && m.complete(group, holds, enclosed.with(ons))
+                    })
                 })
             })
             .unzip();
@@ -639,7 +643,7 @@ impl<'s> Analyzer<'s> {
     }
 
     fn across_rows(&self, m: &Match) -> bool {
-        if m.rows().len() < 2 {
+        if m.rows().len() < 2 || m.shared() && !m.covers_the_key() {
             return false;
         }
         let compared: Vec<String> = m
@@ -789,13 +793,41 @@ impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
         rows
     }
 
+    fn by_row(&self) -> Vec<Self> {
+        let mut rows = BTreeMap::<&str, Vec<_>>::new();
+        for column in &self.columns {
+            rows.entry(&column.1.row).or_default().push(*column);
+        }
+        rows.into_values()
+            .map(|columns| Self {
+                row: self.row.clone(),
+                columns,
+                ..*self
+            })
+            .collect()
+    }
+
+    fn whole_or_all(&self, judged: impl Fn(&Self) -> Vec<(Self, bool)>) -> Vec<(Self, bool)> {
+        let rows = self.by_row();
+        if rows.len() > 1 {
+            let whole: Vec<_> = (rows.iter().map(&judged))
+                .filter(|judged| judged.iter().all(|(_, whole)| *whole))
+                .flatten()
+                .collect();
+            if !whole.is_empty() {
+                return whole;
+            }
+        }
+        judged(self)
+    }
+
     fn judged(
         &self,
         group: &'g Group<'s, 'n>,
         reach: &Reach<'g>,
         complete: impl Fn(&Self, &BTreeSet<usize>) -> bool,
     ) -> Vec<(Self, bool)> {
-        let mut homes = std::collections::BTreeMap::<On, Vec<_>>::new();
+        let mut homes = BTreeMap::<On, Vec<_>>::new();
         let compared =
             (self.columns.iter()).filter_map(|column| Some((column, group.pairs.get(column.2)?)));
         for (column, pair) in compared {
@@ -869,6 +901,11 @@ impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
                     .iter()
                     .any(|(row, column)| row == other && **column == **referred)
         })
+    }
+
+    fn covers_the_key(&self) -> bool {
+        let compared: BTreeSet<usize> = self.columns.iter().map(|(at, _, _)| *at).collect();
+        compared.len() == self.fk.columns.len()
     }
 
     fn shared(&self) -> bool {
