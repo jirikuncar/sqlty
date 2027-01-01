@@ -408,7 +408,6 @@ fn function_rules_read_the_first_two_arguments() {
     assert_eq!(predicates(&code, "second"), ["JSON"]);
     assert!(code.contains("result: FunctionType::Argument(1)"));
     let cases = [
-        ("(_, _, _, _...)", "reads the first two arguments only"),
         ("()", "a function signature ends with `...`"),
         ("(@integer)", "a function signature ends with `...`"),
         ("(@integer...)", "only an `any` operand repeats its types"),
@@ -422,9 +421,14 @@ fn function_rules_read_the_first_two_arguments() {
             "`any` gives types to arguments no other operand does",
         ),
         ("(any @integer{0})", "a function signature ends with `...`"),
+        ("(_: STRING, _...)", "unknown parameter type"),
         (
-            "(_: TEXT, _...)",
-            "a function signature gives no parameter types",
+            "(_, _, @integer, _...)",
+            "reads the first two arguments only",
+        ),
+        (
+            "(_: TEXT, any @text...)",
+            "a signature with `any` gives no parameter types",
         ),
         ("(_..., _)", "only the last operand repeats"),
         (
@@ -439,6 +443,17 @@ fn function_rules_read_the_first_two_arguments() {
         let message = error("rules/common/a.inference.toml", &text);
         assert!(message.contains(expected), "{message}");
     }
+}
+
+#[test]
+fn a_function_signature_gives_parameter_types() {
+    let text = FUNCTION.replace("(@integer, _...)", "(@integer, _: TEXT, _, _: @common...)");
+    let code = compile_one("rules/common/a.inference.toml", &text).unwrap();
+    assert!(
+        code.contains(r#"parameters: &[None, Some(Parameter::Type("TEXT")), None]"#),
+        "{code}"
+    );
+    assert!(code.contains("rest: Some(Parameter::Common)"), "{code}");
 }
 
 #[test]

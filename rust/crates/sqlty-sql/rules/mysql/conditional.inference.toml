@@ -12,9 +12,9 @@ reasoning = "The result is one of the branches, from the second argument on, res
 
 [[rule]]
 id = "mysql.conditional.common"
-signatures = ["IFNULL(_...) -> @first-known"]
+signatures = ["IFNULL(_: @common...) -> @first-known"]
 dialects = ["mysql"]
-nullability = "all-arguments"
+nullability = "fallback"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.5 Flow Control Functions"
 versions.mysql = ">=0"
 docs.mysql = "flow-control-functions.html#function_ifnull"

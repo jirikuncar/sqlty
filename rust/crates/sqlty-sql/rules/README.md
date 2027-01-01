@@ -63,6 +63,10 @@ A parameter type types a placeholder operand, as `analyze_params` reports it: in
 operand's types are checked, so one rule can give both sides' parameter types
 (`jsonb @> jsonb`). The first rule of the operator that gives a type wins.
 
+An argument of a function takes the parameter type of its position, and `: T...`
+types every further one. `: @common` gives the type of the other `: @common`
+arguments, as in `COALESCE(_: @common...) -> @first-known`.
+
 ```toml
 [[rule]]
 id = "postgres.json.arrow-jsonb"
@@ -121,7 +125,8 @@ only. `CONCAT(any @binary...)` types MySQL `CONCAT('a', bytes_col)` as a binary 
 | `non-null` | never, even for NULL arguments (`ROW_NUMBER`, `NUM_NULLS`) |
 | `nullable` | always possible, also for non-null arguments (`NULLIF`, `JSON_EXTRACT`) |
 | `strict` | an argument is (`LOWER`) |
-| `all-arguments` | every argument is (`COALESCE`) |
+| `all-arguments` | every argument is (`GREATEST`) |
+| `fallback` | every argument is, and only the last may stand in for the others (`COALESCE`): a placeholder before it is nullable |
 | `leading(k)` | one of the first `k` arguments is (`CONCAT_WS`, `leading(1)`) |
 | `aggregate` | an aggregate's group is empty or all NULL |
 | `aggregate-nullable` | as `aggregate`, or a group has too few rows (`STDDEV` of one) |

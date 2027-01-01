@@ -314,7 +314,7 @@ fn positional(table: &[(&str, &str)], value: &str) -> Option<String> {
     })
 }
 
-const FUNCTION_NULLABILITIES: [(&str, &str); 10] = [
+const FUNCTION_NULLABILITIES: [(&str, &str); 11] = [
     ("non-null", "FunctionNullability::NonNull"),
     ("nullable", "FunctionNullability::Nullable"),
     (
@@ -335,6 +335,7 @@ const FUNCTION_NULLABILITIES: [(&str, &str); 10] = [
     ),
     ("strict", "FunctionNullability::Strict"),
     ("all-arguments", "FunctionNullability::AllArguments"),
+    ("fallback", "FunctionNullability::Fallback"),
     ("leading(k)", "FunctionNullability::Leading({})"),
     ("code", "FunctionNullability::Code"),
 ];
@@ -388,12 +389,12 @@ struct Rule {
 }
 
 impl Rule {
-    fn outcome(&self) -> (&str, &str, Option<&str>, Option<&str>) {
+    fn outcome(&self) -> (&str, &str, &[Option<String>], Option<&str>) {
         (
             &self.result,
             &self.shape.nullability,
-            self.shape.left_parameter.as_deref(),
-            self.shape.right_parameter.as_deref(),
+            &self.shape.parameters,
+            self.shape.rest.as_deref(),
         )
     }
 }
@@ -675,9 +676,15 @@ struct Shape {
     any: Types,
     any_from: usize,
     any_to: usize,
-    left_parameter: Option<String>,
-    right_parameter: Option<String>,
+    parameters: Vec<Option<String>>,
+    rest: Option<String>,
     nullability: String,
+}
+
+impl Shape {
+    fn parameter(&self, position: usize) -> Option<&str> {
+        self.parameters.get(position)?.as_deref()
+    }
 }
 
 fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String> {
@@ -686,9 +693,6 @@ fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
             "a function signature ends with `...`: the function catalog has its arity".to_string(),
         );
     };
-    if signature.slots.iter().any(|slot| slot.parameter.is_some()) {
-        return Err("a function signature gives no parameter types".to_string());
-    }
     let any_to = match last.repeat {
         Repeat::Rest => usize::MAX,
         Repeat::Times(times) if last.any && times > 0 => leading.len() + times,
@@ -704,6 +708,9 @@ fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
         (_, true) if leading.iter().any(reads) || last.types.is_empty() => {
             return Err("`any` gives types to arguments no other operand does".to_string());
         }
+        (_, true) if signature.slots.iter().any(|slot| slot.parameter.is_some()) => {
+            return Err("a signature with `any` gives no parameter types".to_string());
+        }
         (_, true) => Shape {
             any: operand_types(&last.types)?,
             any_from: leading.len(),
@@ -712,20 +719,28 @@ fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
         (_, false) if !last.types.is_empty() => {
             return Err("only an `any` operand repeats its types".to_string());
         }
-        ([], false) => Shape::default(),
-        ([first], false) => Shape {
-            left: operand_types(&first.types)?,
-            ..Shape::default()
-        },
-        ([first, second], false) => Shape {
-            left: operand_types(&first.types)?,
-            right: operand_types(&second.types)?,
-            ..Shape::default()
-        },
-        _ => return Err("a function rule reads the first two arguments only".to_string()),
+        _ if leading.iter().skip(2).any(reads) => {
+            return Err("a function rule reads the first two arguments only".to_string());
+        }
+        _ => {
+            let types = |at: usize| {
+                leading
+                    .get(at)
+                    .map_or(Ok(Types::default()), |slot| operand_types(&slot.types))
+            };
+            Shape {
+                left: types(0)?,
+                right: types(1)?,
+                ..Shape::default()
+            }
+        }
     };
     if leading.iter().any(|slot| slot.any) {
         return Err("`any` is for the repeated operand".to_string());
+    }
+    let parameters = signature.slots.iter().flat_map(|slot| &slot.parameter);
+    if let Some(unknown) = { parameters }.find(|ty| *ty != "@common" && !is_parameter_type(ty)) {
+        return Err(format!("unknown parameter type {unknown:?}"));
     }
     if function_result(&signature.result).is_none() {
         return Err(format!("unknown result type {:?}", signature.result));
@@ -738,9 +753,22 @@ fn function_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
     }
     Ok(Shape {
         any_to,
+        parameters: leading_parameters(leading, last.parameter.is_some()),
+        rest: last.parameter.clone(),
         nullability: nullability.clone(),
         ..shape
     })
+}
+
+fn leading_parameters(slots: &[Slot], all: bool) -> Vec<Option<String>> {
+    let last = slots.iter().rposition(|slot| slot.parameter.is_some());
+    let given = match all {
+        true => slots.len(),
+        false => last.map_or(0, |last| last + 1),
+    };
+    { slots.iter().take(given) }
+        .map(|slot| slot.parameter.clone())
+        .collect()
 }
 
 fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String> {
@@ -793,8 +821,7 @@ fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
     Ok(Shape {
         left: operand_types(&left.types)?,
         right: operand_types(&right.types)?,
-        left_parameter: left.parameter.clone(),
-        right_parameter: right.parameter.clone(),
+        parameters: vec![left.parameter.clone(), right.parameter.clone()],
         nullability: nullability.to_string(),
         ..Shape::default()
     })
@@ -1050,6 +1077,14 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
     out
 }
 
+fn parameter_source(parameter: Option<&str>) -> String {
+    match parameter {
+        None => "None".to_string(),
+        Some("@common") => "Some(Parameter::Common)".to_string(),
+        Some(name) => format!("Some(Parameter::Type({name:?}))"),
+    }
+}
+
 fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
     let mut entries: Vec<(&str, &Rule)> = rules
         .iter()
@@ -1077,7 +1112,7 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
             out,
             "    // rule {} ({}), {name}\n    FunctionRule {{\n        id: {:?},\n        \
              references: {},\n        reasoning: {:?},\n        dialects: &[{}],\n        \
-             argument: {},\n        second: {},\n        any: {},\n        any_from: {},\n        any_to: {},\n        result: {result},\n        \
+             argument: {},\n        second: {},\n        any: {},\n        any_from: {},\n        any_to: {},\n        parameters: &[{}],\n        rest: {},\n        result: {result},\n        \
              nullability: {nullability},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
@@ -1093,6 +1128,12 @@ fn generate_functions(rules: &[&Rule], extensions: &[Extension]) -> String {
                 usize::MAX => "usize::MAX".to_string(),
                 to => to.to_string(),
             },
+            { &rule.shape.parameters }
+                .iter()
+                .map(|parameter| parameter_source(parameter.as_deref()))
+                .collect::<Vec<_>>()
+                .join(", "),
+            parameter_source(rule.shape.rest.as_deref()),
             rule.extension,
         );
     }
@@ -1151,8 +1192,8 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             def.id,
             references(def),
             def.reasoning.trim(),
-            rule.shape.left_parameter,
-            rule.shape.right_parameter,
+            rule.shape.parameter(0),
+            rule.shape.parameter(1),
             rule.extension,
         );
     }

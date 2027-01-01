@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -23,14 +23,15 @@ use super::ast::case_results;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
-use super::functions::{arg_list, positional_args};
-use super::inference::{operand, symbol};
+use super::functions::{arg_list, positional_args, rule_operand};
+use super::inference::{
+    function_rules, operand, symbol, FunctionNullability, FunctionRule, Operand, Parameter,
+};
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
-use super::registry::{lookup, FunctionInfo};
 use super::sql_type::array_element;
 use super::type_algebra::{
     is_text, is_unknown_literal, numeric_rank, operand_type, strip, unmatched,
@@ -1093,18 +1094,7 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 if !placeholders.is_empty() {
-                    let mut seen = FxHashSet::default();
-                    let typed: Vec<Typed> = others
-                        .into_iter()
-                        .map(|other| {
-                            let Ok(typed) = self.expr(other, scope);
-                            typed
-                        })
-                        .filter(|typed| {
-                            is_typed(typed)
-                                && seen.insert((typed.python.clone(), typed.sql.clone()))
-                        })
-                        .collect();
+                    let typed = self.distinct_types(others.into_iter(), scope);
                     for index in placeholders {
                         for typed in &typed {
                             out.add_compared(index, typed.clone());
@@ -1220,77 +1210,114 @@ impl<'a> Analyzer<'a> {
         {
             return;
         }
-        let function = name;
-        let name = object_name(name).to_uppercase();
-        let info = lookup(&name);
-        match (name.as_str(), info) {
-            ("GENERATE_SERIES", _) => {
-                if let [Some(start), Some(stop), step @ ..] = args.as_slice() {
-                    self.hint_pair(start, stop, false, Operands::alone(scope), out);
-                    self.hint_pair(stop, start, false, Operands::alone(scope), out);
-                    if let [Some(step)] = step {
-                        let temporal = [start, stop].into_iter().any(|bound| {
-                            self.expr(bound, scope).is_ok_and(|typed| {
-                                matches!(
-                                    operand_type(&typed),
-                                    Some("TIMESTAMP" | "TIMESTAMPTZ" | "DATE")
-                                )
-                            })
-                        });
-                        match self.param_index(step) {
-                            Some(index) if temporal => {
-                                out.add(index, self.param_typed("INTERVAL"), Nullability::Unknown);
-                            }
-                            _ => self.hint_pair(step, start, false, Operands::alone(scope), out),
-                        }
-                    }
-                }
-            }
-            (_, Some(info)) if info.same_type => {
-                for placeholder in args.iter().flatten() {
-                    for other in args.iter().flatten() {
-                        self.hint_pair(placeholder, other, false, Operands::alone(scope), out);
-                    }
-                }
-                if matches!(name.as_str(), "COALESCE" | "IFNULL") {
-                    for arg in args.iter().rev().skip(1).flatten() {
-                        if let Some(index) = self.param_index(arg) {
-                            out.add(index, Typed::default(), Nullability::Nullable);
-                        }
-                    }
-                }
-            }
-            (
-                _,
-                Some(FunctionInfo {
-                    signature: Some(types),
-                    ..
-                }),
-            ) => {
-                for (arg, sql_type) in args.iter().zip(*types) {
-                    if let (Some(index), false) = (
-                        arg.and_then(|arg| self.param_index(arg)),
-                        sql_type.is_empty(),
-                    ) {
-                        out.add_argument(index, self.param_typed(sql_type));
-                    }
-                }
-            }
-            _ => {
-                let key = table_key(function, self.dialect);
-                let Some(types) = self.schema.function_args(&key, args.len()) else {
-                    return;
-                };
-                for (arg, typed) in args.iter().zip(types) {
-                    if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
-                        let typed: Typed = typed.clone().into();
-                        if is_typed(&typed) {
-                            out.add_argument(index, typed);
-                        }
-                    }
+        let builtin = self.builtin_name(name);
+        let rules = function_rules(&builtin);
+        let server = self.schema.server();
+        let ruled =
+            |rule: &FunctionRule| rule.gives_parameters() && rule.available(self.dialect, server);
+        if rules.iter().any(ruled) {
+            return self.argument_params(rules, &args, scope, out);
+        }
+        let key = table_key(name, self.dialect);
+        let Some(types) = self.schema.function_args(&key, args.len()) else {
+            return;
+        };
+        for (arg, typed) in args.iter().zip(types) {
+            if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
+                let typed: Typed = typed.clone().into();
+                if is_typed(&typed) {
+                    out.add_argument(index, typed);
                 }
             }
         }
+    }
+
+    fn argument_params(
+        &self,
+        rules: &'static [FunctionRule],
+        args: &[Option<&Expr>],
+        scope: &Scope,
+        out: &mut Hints,
+    ) {
+        let typed = [OnceCell::new(), OnceCell::new()];
+        let operand = |at: usize| {
+            *typed.get(at)?.get_or_init(|| {
+                let typed = self.expr((*args.get(at)?)?, scope).ok()?;
+                rule_operand(&typed).and_then(|sql| operand(Some(sql)))
+            })
+        };
+        let common = OnceCell::new();
+        for (position, arg) in args.iter().enumerate() {
+            let Some(index) = arg.and_then(|arg| self.param_index(arg)) else {
+                continue;
+            };
+            let Some(rule) = self.parameter_rule(rules, position, &operand) else {
+                continue;
+            };
+            match rule.parameter(position) {
+                Some(Parameter::Type(sql_type)) => {
+                    out.add_argument(index, self.param_typed(sql_type));
+                }
+                _ => {
+                    let others = common.get_or_init(|| self.common_operands(rule, args, scope));
+                    for typed in others {
+                        out.add_compared(index, typed.clone());
+                    }
+                }
+            }
+            if rule.nullability == FunctionNullability::Fallback && position + 1 < args.len() {
+                out.add(index, Typed::default(), Nullability::Nullable);
+            }
+        }
+    }
+
+    fn parameter_rule(
+        &self,
+        rules: &'static [FunctionRule],
+        position: usize,
+        operand: &dyn Fn(usize) -> Option<Operand>,
+    ) -> Option<&'static FunctionRule> {
+        let server = self.schema.server();
+        let giving = || {
+            rules.iter().filter(|rule| {
+                rule.parameter(position).is_some() && rule.available(self.dialect, server)
+            })
+        };
+        let first = giving().next()?;
+        let agreed = giving().all(|rule| rule.parameter(position) == first.parameter(position))
+            && giving().any(|rule| rule.ignores_others(position));
+        match agreed {
+            true => Some(first),
+            false => giving().find(|rule| rule.admits_others(position, operand)),
+        }
+    }
+
+    fn common_operands(
+        &self,
+        rule: &FunctionRule,
+        args: &[Option<&Expr>],
+        scope: &Scope,
+    ) -> Vec<Typed> {
+        let others = args.iter().enumerate().filter_map(|(at, arg)| {
+            arg.filter(|arg| {
+                rule.parameter(at) == Some(Parameter::Common) && self.param_index(arg).is_none()
+            })
+        });
+        self.distinct_types(others, scope)
+    }
+
+    fn distinct_types<'e>(
+        &self,
+        exprs: impl Iterator<Item = &'e Expr>,
+        scope: &Scope,
+    ) -> Vec<Typed> {
+        let mut seen = FxHashSet::default();
+        exprs
+            .filter_map(|expr| self.expr(expr, scope).ok())
+            .filter(|typed| {
+                is_typed(typed) && seen.insert((typed.python.clone(), typed.sql.clone()))
+            })
+            .collect()
     }
 }
 
@@ -1346,15 +1373,6 @@ struct Operands<'s> {
 }
 
 impl<'s> Operands<'s> {
-    fn alone(scope: &'s Scope) -> Self {
-        Operands {
-            scope,
-            spine: &[],
-            levels: &[],
-            at: 0,
-        }
-    }
-
     fn typed(self, analyzer: &Analyzer<'_>, operand: &Expr) -> Typed {
         analyzer.operand_typed(self.spine, self.levels, self.at, operand, self.scope)
     }

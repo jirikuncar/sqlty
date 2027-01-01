@@ -165,7 +165,10 @@ reasoning = "The result has the type of the first argument."
 
 [[rule]]
 id = "mysql.string.bigint-2"
-signatures = ["REGEXP_INSTR | REGEXP_LIKE | LOCATE | INSTR | ASCII | ORD | FIND_IN_SET | STRCMP(_...) -> BIGINT"]
+signatures = [
+    "REGEXP_INSTR | REGEXP_LIKE | LOCATE | INSTR | ORD | FIND_IN_SET | STRCMP(_...) -> BIGINT",
+    "ASCII(_: TEXT, _...) -> BIGINT",
+]
 dialects = ["mysql"]
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8.2 Regular Expressions; 14.8 String Functions and Operators; 14.8.1 String Comparison Functions and Operators"
@@ -185,9 +188,12 @@ reasoning = "The manual describes each of these as returning an integer. It neve
 
 [[rule]]
 id = "mysql.string.text"
-signatures = ["""
-    BIN | OCT | REGEXP_REPLACE | REPEAT | HEX | SPACE | SUBSTRING_INDEX | INSERT | SOUNDEX |
-    TO_BASE64 | EXPORT_SET | MAKE_SET | FORMAT | CONCAT(_...) -> TEXT"""]
+signatures = [
+    """
+    BIN | OCT | REGEXP_REPLACE | HEX | SPACE | SUBSTRING_INDEX | INSERT | SOUNDEX | TO_BASE64 |
+    EXPORT_SET | MAKE_SET | FORMAT | CONCAT(_...) -> TEXT""",
+    "REPEAT(_: TEXT, _: INT, _...) -> TEXT",
+]
 dialects = ["mysql"]
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators; 14.8.2 Regular Expressions"
@@ -237,9 +243,14 @@ reasoning = "The manual describes each of these as returning a binary string. My
 
 [[rule]]
 id = "mysql.string.string"
-signatures = ["""
-    UPPER | LOWER | UCASE | LCASE | TRIM | LTRIM | RTRIM | LEFT | RIGHT | MID | LPAD | RPAD |
-    REVERSE | REPLACE(_...) -> @text(0)"""]
+signatures = [
+    "UPPER | LOWER | REVERSE(_: TEXT, _...) -> @text(0)",
+    "UCASE | LCASE | MID(_...) -> @text(0)",
+    "TRIM | LTRIM | RTRIM(_: TEXT, _: TEXT, _...) -> @text(0)",
+    "LEFT | RIGHT(_: TEXT, _: INT, _...) -> @text(0)",
+    "LPAD | RPAD(_: TEXT, _: INT, _: TEXT, _...) -> @text(0)",
+    "REPLACE(_: TEXT, _: TEXT, _: TEXT, _...) -> @text(0)",
+]
 dialects = ["mysql"]
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.8 String Functions and Operators"

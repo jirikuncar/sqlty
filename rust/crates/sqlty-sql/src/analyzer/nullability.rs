@@ -1313,12 +1313,12 @@ impl<'a> Analyzer<'a> {
                         return self.non_null_over(|| any_nullable(args.iter().map(|arg| of(arg))));
                     }
                     FunctionNullability::Nullable => return null_over_first(),
-                    FunctionNullability::AllArguments
+                    FunctionNullability::AllArguments | FunctionNullability::Fallback
                         if self.coalesces_checked_group(&args, scope, facts) =>
                     {
                         return Nulls::declared(true);
                     }
-                    FunctionNullability::AllArguments => {
+                    FunctionNullability::AllArguments | FunctionNullability::Fallback => {
                         let full = self.coalesced_nulls(&args, scope, facts);
                         return all_nullable(args.iter().map(|arg| of(arg)).chain(full));
                     }

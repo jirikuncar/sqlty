@@ -359,7 +359,7 @@ fn str_to_date_type(format: &str) -> &'static str {
     }
 }
 
-fn rule_operand(typed: &Typed) -> Option<&str> {
+pub(super) fn rule_operand(typed: &Typed) -> Option<&str> {
     typed
         .sql()
         .or_else(|| operand_type(typed))

@@ -14,10 +14,13 @@ reasoning = "The documentation gives each of these a `bigint` result."
 
 [[rule]]
 id = "postgres.admin.boolean"
-signatures = ["""
+signatures = [
+    """
     PG_TRY_ADVISORY_LOCK | PG_TRY_ADVISORY_XACT_LOCK | PG_TRY_ADVISORY_LOCK_SHARED |
-    PG_TRY_ADVISORY_XACT_LOCK_SHARED | PG_ADVISORY_UNLOCK | PG_ADVISORY_UNLOCK_SHARED |
-    PG_IS_IN_RECOVERY | PG_TERMINATE_BACKEND | PG_CANCEL_BACKEND(_...) -> BOOLEAN"""]
+    PG_TRY_ADVISORY_XACT_LOCK_SHARED | PG_ADVISORY_UNLOCK | PG_ADVISORY_UNLOCK_SHARED(_: BIGINT,
+    _...) -> BOOLEAN""",
+    "PG_IS_IN_RECOVERY | PG_TERMINATE_BACKEND | PG_CANCEL_BACKEND(_...) -> BOOLEAN",
+]
 dialects = ["postgres"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.94 Server Signaling Functions, Table 9.96 Recovery Information Functions, Table 9.106 Advisory Lock Functions"
@@ -47,13 +50,17 @@ reasoning = "The documentation gives each of these a `text` result."
 
 [[rule]]
 id = "postgres.admin.void"
-signatures = ["""
+signatures = [
+    """
     PG_ADVISORY_LOCK | PG_ADVISORY_XACT_LOCK | PG_ADVISORY_LOCK_SHARED |
-    PG_ADVISORY_XACT_LOCK_SHARED | PG_ADVISORY_UNLOCK_ALL | BRIN_DESUMMARIZE_RANGE |
-    PG_DROP_REPLICATION_SLOT | PG_REPLICATION_ORIGIN_ADVANCE | PG_REPLICATION_ORIGIN_DROP |
+    PG_ADVISORY_XACT_LOCK_SHARED(_: BIGINT, _...) -> @void""",
+    """
+    PG_ADVISORY_UNLOCK_ALL | BRIN_DESUMMARIZE_RANGE | PG_DROP_REPLICATION_SLOT |
+    PG_REPLICATION_ORIGIN_ADVANCE | PG_REPLICATION_ORIGIN_DROP |
     PG_REPLICATION_ORIGIN_SESSION_RESET | PG_REPLICATION_ORIGIN_SESSION_SETUP |
     PG_REPLICATION_ORIGIN_XACT_RESET | PG_REPLICATION_ORIGIN_XACT_SETUP |
-    PG_SYNC_REPLICATION_SLOTS | PG_WAL_REPLAY_PAUSE | PG_WAL_REPLAY_RESUME(_...) -> @void"""]
+    PG_SYNC_REPLICATION_SLOTS | PG_WAL_REPLAY_PAUSE | PG_WAL_REPLAY_RESUME(_...) -> @void""",
+]
 dialects = ["postgres"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.28 System Administration Functions, Table 9.97 Recovery Control Functions, Table 9.99 Replication Management Functions, Table 9.104 Index Maintenance Functions, Table 9.106 Advisory Lock Functions"

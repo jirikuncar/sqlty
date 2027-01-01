@@ -2,7 +2,11 @@
 
 [[rule]]
 id = "postgres.series.series"
-signatures = ["GENERATE_SERIES(_...) -> @series"]
+signatures = [
+    "GENERATE_SERIES(_: @common, @temporal: @common, _: INTERVAL, _...) -> @series",
+    "GENERATE_SERIES(@temporal: @common, _: @common, _: INTERVAL, _...) -> @series",
+    "GENERATE_SERIES(_: @common, _: @common, _: @common, _...) -> @series",
+]
 dialects = ["postgres"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.26 Set Returning Functions, Table 9.67 Series Generating Functions"

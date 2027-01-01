@@ -1156,6 +1156,12 @@ SELECT bit_and(i) AS bits, array_agg(i) AS array_, json_group_array(i) AS json, 
 -- columns: middle_date: datetime.datetime | None (TIMESTAMP)
 -- columns: middle_time: datetime.datetime | None (TIMESTAMP)
 
+SELECT split_part('a b', ' ', 1) AS part, greatest(i, 2) AS largest FROM t
+-- rules: part: duckdb.scalar.split-part / duckdb.scalar.split-part
+-- rules: largest: duckdb.scalar.extremes / duckdb.scalar.extremes
+-- columns: part: str (TEXT)
+-- columns: largest: int (INT)
+
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS mean, mode(i) AS common, mode() WITHIN GROUP (ORDER BY d) AS ordered FROM t
 -- rules: mean: duckdb.aggregate.percentile / duckdb.aggregate.percentile
 -- rules: common: duckdb.aggregate.ordered / duckdb.aggregate.ordered

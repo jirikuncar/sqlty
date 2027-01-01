@@ -244,10 +244,12 @@ fn placeholder_chains(n: usize) -> Measured {
     let params =
         |operator: &str| -> String { (1..=n).map(|i| format!(" {operator} ${i}")).collect() };
     let sql = format!(
-        "SELECT u.id{}, u.name{}, u.active{} FROM users u",
+        "SELECT u.id{}, u.name{}, u.active{}, COALESCE(u.id{}), GREATEST(u.id{}) FROM users u",
         params("+"),
         params("||"),
-        params("=")
+        params("="),
+        params(","),
+        params(",")
     );
     let schema = Some(&**EDITOR_SCHEMA);
     vec![("params", best(|| analyze_params(&sql, "postgres", schema)))]

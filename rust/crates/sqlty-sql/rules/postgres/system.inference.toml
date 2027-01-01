@@ -129,7 +129,7 @@ reasoning = "The documentation gives each of these a `timestamp with time zone` 
 
 [[rule]]
 id = "postgres.system.void"
-signatures = ["PG_NOTIFY(_...) -> @void"]
+signatures = ["PG_NOTIFY(_: TEXT, _: TEXT, _...) -> @void"]
 dialects = ["postgres"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, NOTIFY, pg_notify(text, text)"

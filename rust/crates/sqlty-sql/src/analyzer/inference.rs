@@ -185,8 +185,15 @@ pub(crate) enum FunctionNullability {
     Aggregate(Aggregate),
     Strict,
     AllArguments,
+    Fallback,
     Leading(usize),
     Code,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Parameter {
+    Type(&'static str),
+    Common,
 }
 
 #[derive(Debug)]
@@ -200,6 +207,8 @@ pub(crate) struct FunctionRule {
     any: Option<u128>,
     any_from: usize,
     any_to: usize,
+    parameters: &'static [Option<Parameter>],
+    rest: Option<Parameter>,
     pub(crate) result: FunctionType,
     pub(crate) nullability: FunctionNullability,
     pub(crate) extension: u32,
@@ -250,6 +259,29 @@ impl FunctionRule {
 }
 
 impl FunctionRule {
+    pub(crate) fn parameter(&self, position: usize) -> Option<Parameter> {
+        self.parameters.get(position).copied().unwrap_or(self.rest)
+    }
+
+    pub(crate) fn gives_parameters(&self) -> bool {
+        self.rest.is_some() || self.parameters.iter().any(Option::is_some)
+    }
+
+    pub(crate) fn admits_others(
+        &self,
+        position: usize,
+        operand: impl Fn(usize) -> Option<Operand>,
+    ) -> bool {
+        let admitted = |at: usize, types: Option<u128>| {
+            at == position || types.is_none() || admits(types, operand(at))
+        };
+        admitted(0, self.argument) && admitted(1, self.second)
+    }
+
+    pub(crate) fn ignores_others(&self, position: usize) -> bool {
+        (position == 0 || self.argument.is_none()) && (position == 1 || self.second.is_none())
+    }
+
     pub(crate) fn flavored(&self) -> bool {
         let flavor = |dialect| matches!(dialect, &SqlDialect::MARIADB | &SqlDialect::COCKROACHDB);
         !self.dialects.is_empty() && self.dialects.iter().all(flavor)

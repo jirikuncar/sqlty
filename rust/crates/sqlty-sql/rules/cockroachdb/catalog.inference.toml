@@ -23,7 +23,7 @@ reasoning = "Every overload CockroachDB lists for aclitemsend returns VARBINARY.
 
 [[rule]]
 id = "cockroachdb.catalog.addgeometrycolumn"
-signatures = ["ADDGEOMETRYCOLUMN(_...) -> TEXT"]
+signatures = ["ADDGEOMETRYCOLUMN(_: TEXT, _: TEXT, _, _, _, _, _, _: BOOLEAN, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: addgeometrycolumn"
@@ -83,7 +83,7 @@ reasoning = "Every overload CockroachDB lists for anyelement_send returns VARBIN
 
 [[rule]]
 id = "cockroachdb.catalog.array-length"
-signatures = ["ARRAY_LENGTH(_...) -> BIGINT"]
+signatures = ["ARRAY_LENGTH(_, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: array_length"
@@ -93,7 +93,7 @@ reasoning = "Every overload CockroachDB lists for array_length returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.array-lower"
-signatures = ["ARRAY_LOWER(_...) -> BIGINT"]
+signatures = ["ARRAY_LOWER(_, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: array_lower"
@@ -113,7 +113,7 @@ reasoning = "Every overload CockroachDB lists for array_out returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.array-position"
-signatures = ["ARRAY_POSITION(_...) -> BIGINT"]
+signatures = ["ARRAY_POSITION(_, _, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: array_position"
@@ -143,7 +143,7 @@ reasoning = "Every overload CockroachDB lists for array_send returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.array-to-json"
-signatures = ["ARRAY_TO_JSON(_...) -> JSONB"]
+signatures = ["ARRAY_TO_JSON(_, _: BOOLEAN, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: array_to_json"
@@ -153,7 +153,7 @@ reasoning = "Every overload CockroachDB lists for array_to_json returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.array-upper"
-signatures = ["ARRAY_UPPER(_...) -> BIGINT"]
+signatures = ["ARRAY_UPPER(_, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: array_upper"
@@ -163,7 +163,7 @@ reasoning = "Every overload CockroachDB lists for array_upper returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.ascii"
-signatures = ["ASCII(_...) -> BIGINT"]
+signatures = ["ASCII(_: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: ascii"
@@ -173,7 +173,7 @@ reasoning = "Every overload CockroachDB lists for ascii returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.bit-length"
-signatures = ["BIT_LENGTH(_...) -> BIGINT"]
+signatures = ["BIT_LENGTH(_: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: bit_length"
@@ -213,7 +213,7 @@ reasoning = "Every overload CockroachDB lists for boolin returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.boolout"
-signatures = ["BOOLOUT(_...) -> VARBINARY"]
+signatures = ["BOOLOUT(_: BOOLEAN, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: boolout"
@@ -233,7 +233,7 @@ reasoning = "Every overload CockroachDB lists for boolrecv returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.boolsend"
-signatures = ["BOOLSEND(_...) -> VARBINARY"]
+signatures = ["BOOLSEND(_: BOOLEAN, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: boolsend"
@@ -293,7 +293,7 @@ reasoning = "Every overload CockroachDB lists for byteain returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.byteaout"
-signatures = ["BYTEAOUT(_...) -> VARBINARY"]
+signatures = ["BYTEAOUT(_: VARBINARY, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: byteaout"
@@ -313,7 +313,7 @@ reasoning = "Every overload CockroachDB lists for bytearecv returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.byteasend"
-signatures = ["BYTEASEND(_...) -> VARBINARY"]
+signatures = ["BYTEASEND(_: VARBINARY, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: byteasend"
@@ -333,7 +333,7 @@ reasoning = "Every overload CockroachDB lists for cardinality returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.char-length"
-signatures = ["CHAR_LENGTH(_...) -> BIGINT"]
+signatures = ["CHAR_LENGTH(_: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: char_length"
@@ -343,7 +343,7 @@ reasoning = "Every overload CockroachDB lists for char_length returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.character-length"
-signatures = ["CHARACTER_LENGTH(_...) -> BIGINT"]
+signatures = ["CHARACTER_LENGTH(_: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: character_length"
@@ -403,7 +403,7 @@ reasoning = "Every overload CockroachDB lists for cluster_logical_timestamp retu
 
 [[rule]]
 id = "cockroachdb.catalog.compress"
-signatures = ["COMPRESS(_...) -> VARBINARY"]
+signatures = ["COMPRESS(_: VARBINARY, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: compress"
@@ -443,7 +443,7 @@ reasoning = "Every overload CockroachDB lists for crc32ieee returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.crypt"
-signatures = ["CRYPT(_...) -> TEXT"]
+signatures = ["CRYPT(_: TEXT, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: crypt"
@@ -473,7 +473,7 @@ reasoning = "Every overload CockroachDB lists for current_schema returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.current-schemas"
-signatures = ["CURRENT_SCHEMAS(_...) -> ARRAY<TEXT>"]
+signatures = ["CURRENT_SCHEMAS(_: BOOLEAN, _...) -> ARRAY<TEXT>"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: current_schemas"
@@ -483,7 +483,7 @@ reasoning = "Every overload CockroachDB lists for current_schemas returns ARRAY<
 
 [[rule]]
 id = "cockroachdb.catalog.daitch-mokotoff"
-signatures = ["DAITCH_MOKOTOFF(_...) -> ARRAY<TEXT>"]
+signatures = ["DAITCH_MOKOTOFF(_: TEXT, _...) -> ARRAY<TEXT>"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: daitch_mokotoff"
@@ -503,7 +503,7 @@ reasoning = "Every overload CockroachDB lists for date_in returns DATE."
 
 [[rule]]
 id = "cockroachdb.catalog.date-out"
-signatures = ["DATE_OUT(_...) -> VARBINARY"]
+signatures = ["DATE_OUT(_: DATE, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: date_out"
@@ -523,7 +523,7 @@ reasoning = "Every overload CockroachDB lists for date_recv returns DATE."
 
 [[rule]]
 id = "cockroachdb.catalog.date-send"
-signatures = ["DATE_SEND(_...) -> VARBINARY"]
+signatures = ["DATE_SEND(_: DATE, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: date_send"
@@ -533,7 +533,7 @@ reasoning = "Every overload CockroachDB lists for date_send returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.decompress"
-signatures = ["DECOMPRESS(_...) -> VARBINARY"]
+signatures = ["DECOMPRESS(_: VARBINARY, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: decompress"
@@ -543,7 +543,7 @@ reasoning = "Every overload CockroachDB lists for decompress returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.decrypt"
-signatures = ["DECRYPT(_...) -> VARBINARY"]
+signatures = ["DECRYPT(_: VARBINARY, _: VARBINARY, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: decrypt"
@@ -553,7 +553,7 @@ reasoning = "Every overload CockroachDB lists for decrypt returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.decrypt-iv"
-signatures = ["DECRYPT_IV(_...) -> VARBINARY"]
+signatures = ["DECRYPT_IV(_: VARBINARY, _: VARBINARY, _: VARBINARY, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: decrypt_iv"
@@ -563,7 +563,7 @@ reasoning = "Every overload CockroachDB lists for decrypt_iv returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.default-to-database-primary-region"
-signatures = ["DEFAULT_TO_DATABASE_PRIMARY_REGION(_...) -> TEXT"]
+signatures = ["DEFAULT_TO_DATABASE_PRIMARY_REGION(_: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: default_to_database_primary_region"
@@ -573,7 +573,7 @@ reasoning = "Every overload CockroachDB lists for default_to_database_primary_re
 
 [[rule]]
 id = "cockroachdb.catalog.difference"
-signatures = ["DIFFERENCE(_...) -> BIGINT"]
+signatures = ["DIFFERENCE(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: difference"
@@ -583,7 +583,7 @@ reasoning = "Every overload CockroachDB lists for difference returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.dmetaphone"
-signatures = ["DMETAPHONE(_...) -> TEXT"]
+signatures = ["DMETAPHONE(_: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: dmetaphone"
@@ -593,7 +593,7 @@ reasoning = "Every overload CockroachDB lists for dmetaphone returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.dmetaphone-alt"
-signatures = ["DMETAPHONE_ALT(_...) -> TEXT"]
+signatures = ["DMETAPHONE_ALT(_: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: dmetaphone_alt"
@@ -603,7 +603,7 @@ reasoning = "Every overload CockroachDB lists for dmetaphone_alt returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.encrypt"
-signatures = ["ENCRYPT(_...) -> VARBINARY"]
+signatures = ["ENCRYPT(_: VARBINARY, _: VARBINARY, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: encrypt"
@@ -613,7 +613,7 @@ reasoning = "Every overload CockroachDB lists for encrypt returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.encrypt-iv"
-signatures = ["ENCRYPT_IV(_...) -> VARBINARY"]
+signatures = ["ENCRYPT_IV(_: VARBINARY, _: VARBINARY, _: VARBINARY, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: encrypt_iv"
@@ -653,7 +653,7 @@ reasoning = "Every overload CockroachDB lists for experimental_follower_read_tim
 
 [[rule]]
 id = "cockroachdb.catalog.experimental-strftime"
-signatures = ["EXPERIMENTAL_STRFTIME(_...) -> TEXT"]
+signatures = ["EXPERIMENTAL_STRFTIME(_, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: experimental_strftime"
@@ -663,7 +663,7 @@ reasoning = "Every overload CockroachDB lists for experimental_strftime returns 
 
 [[rule]]
 id = "cockroachdb.catalog.experimental-strptime"
-signatures = ["EXPERIMENTAL_STRPTIME(_...) -> TIMESTAMPTZ"]
+signatures = ["EXPERIMENTAL_STRPTIME(_: TEXT, _: TEXT, _...) -> TIMESTAMPTZ"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: experimental_strptime"
@@ -683,7 +683,7 @@ reasoning = "Every overload CockroachDB lists for experimental_uuid_v4 returns V
 
 [[rule]]
 id = "cockroachdb.catalog.extract-duration"
-signatures = ["EXTRACT_DURATION(_...) -> BIGINT"]
+signatures = ["EXTRACT_DURATION(_: TEXT, _: INTERVAL, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: extract_duration"
@@ -693,7 +693,7 @@ reasoning = "Every overload CockroachDB lists for extract_duration returns BIGIN
 
 [[rule]]
 id = "cockroachdb.catalog.family"
-signatures = ["FAMILY(_...) -> BIGINT"]
+signatures = ["FAMILY(_: INET, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: family"
@@ -713,7 +713,7 @@ reasoning = "Every overload CockroachDB lists for float4in returns FLOAT."
 
 [[rule]]
 id = "cockroachdb.catalog.float4out"
-signatures = ["FLOAT4OUT(_...) -> VARBINARY"]
+signatures = ["FLOAT4OUT(_: FLOAT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: float4out"
@@ -733,7 +733,7 @@ reasoning = "Every overload CockroachDB lists for float4recv returns FLOAT."
 
 [[rule]]
 id = "cockroachdb.catalog.float4send"
-signatures = ["FLOAT4SEND(_...) -> VARBINARY"]
+signatures = ["FLOAT4SEND(_: FLOAT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: float4send"
@@ -753,7 +753,7 @@ reasoning = "Every overload CockroachDB lists for float8in returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.float8out"
-signatures = ["FLOAT8OUT(_...) -> VARBINARY"]
+signatures = ["FLOAT8OUT(_: DOUBLE, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: float8out"
@@ -773,7 +773,7 @@ reasoning = "Every overload CockroachDB lists for float8recv returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.float8send"
-signatures = ["FLOAT8SEND(_...) -> VARBINARY"]
+signatures = ["FLOAT8SEND(_: DOUBLE, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: float8send"
@@ -833,7 +833,7 @@ reasoning = "Every overload CockroachDB lists for follower_read_timestamp return
 
 [[rule]]
 id = "cockroachdb.catalog.from-ip"
-signatures = ["FROM_IP(_...) -> TEXT"]
+signatures = ["FROM_IP(_: VARBINARY, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: from_ip"
@@ -843,7 +843,7 @@ reasoning = "Every overload CockroachDB lists for from_ip returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.from-uuid"
-signatures = ["FROM_UUID(_...) -> TEXT"]
+signatures = ["FROM_UUID(_: VARBINARY, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: from_uuid"
@@ -873,7 +873,7 @@ reasoning = "Every overload CockroachDB lists for gen_random_ulid returns UUID."
 
 [[rule]]
 id = "cockroachdb.catalog.gen-salt"
-signatures = ["GEN_SALT(_...) -> TEXT"]
+signatures = ["GEN_SALT(_: TEXT, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: gen_salt"
@@ -883,7 +883,7 @@ reasoning = "Every overload CockroachDB lists for gen_salt returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.generate-subscripts"
-signatures = ["GENERATE_SUBSCRIPTS(_...) -> BIGINT"]
+signatures = ["GENERATE_SUBSCRIPTS(_, _: BIGINT, _: BOOLEAN, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: generate_subscripts"
@@ -943,7 +943,7 @@ reasoning = "Every overload CockroachDB lists for geometrytype returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.get-bit"
-signatures = ["GET_BIT(_...) -> BIGINT"]
+signatures = ["GET_BIT(_, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: get_bit"
@@ -953,7 +953,7 @@ reasoning = "Every overload CockroachDB lists for get_bit returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.get-byte"
-signatures = ["GET_BYTE(_...) -> BIGINT"]
+signatures = ["GET_BYTE(_: VARBINARY, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: get_byte"
@@ -983,7 +983,7 @@ reasoning = "Every overload CockroachDB lists for grouping returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.has-system-privilege"
-signatures = ["HAS_SYSTEM_PRIVILEGE(_...) -> BOOLEAN"]
+signatures = ["HAS_SYSTEM_PRIVILEGE(_, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: has_system_privilege"
@@ -993,7 +993,7 @@ reasoning = "Every overload CockroachDB lists for has_system_privilege returns B
 
 [[rule]]
 id = "cockroachdb.catalog.hlc-to-timestamp"
-signatures = ["HLC_TO_TIMESTAMP(_...) -> TIMESTAMPTZ"]
+signatures = ["HLC_TO_TIMESTAMP(_: DECIMAL, _...) -> TIMESTAMPTZ"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: hlc_to_timestamp"
@@ -1003,7 +1003,7 @@ reasoning = "Every overload CockroachDB lists for hlc_to_timestamp returns TIMES
 
 [[rule]]
 id = "cockroachdb.catalog.hmac"
-signatures = ["HMAC(_...) -> VARBINARY"]
+signatures = ["HMAC(_, _, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: hmac"
@@ -1013,7 +1013,7 @@ reasoning = "Every overload CockroachDB lists for hmac returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.ilike-escape"
-signatures = ["ILIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["ILIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: ilike_escape"
@@ -1023,7 +1023,7 @@ reasoning = "Every overload CockroachDB lists for ilike_escape returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.index"
-signatures = ["INDEX(_...) -> BIGINT"]
+signatures = ["INDEX(_, _, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: index"
@@ -1043,7 +1043,7 @@ reasoning = "Every overload CockroachDB lists for inet_client_port returns BIGIN
 
 [[rule]]
 id = "cockroachdb.catalog.inet-contained-by-or-equals"
-signatures = ["INET_CONTAINED_BY_OR_EQUALS(_...) -> BOOLEAN"]
+signatures = ["INET_CONTAINED_BY_OR_EQUALS(_: INET, _: INET, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: inet_contained_by_or_equals"
@@ -1053,7 +1053,7 @@ reasoning = "Every overload CockroachDB lists for inet_contained_by_or_equals re
 
 [[rule]]
 id = "cockroachdb.catalog.inet-contains-or-equals"
-signatures = ["INET_CONTAINS_OR_EQUALS(_...) -> BOOLEAN"]
+signatures = ["INET_CONTAINS_OR_EQUALS(_: INET, _: INET, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: inet_contains_or_equals"
@@ -1083,7 +1083,7 @@ reasoning = "Every overload CockroachDB lists for inetin returns INET."
 
 [[rule]]
 id = "cockroachdb.catalog.inetout"
-signatures = ["INETOUT(_...) -> VARBINARY"]
+signatures = ["INETOUT(_: INET, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: inetout"
@@ -1103,7 +1103,7 @@ reasoning = "Every overload CockroachDB lists for inetrecv returns INET."
 
 [[rule]]
 id = "cockroachdb.catalog.inetsend"
-signatures = ["INETSEND(_...) -> VARBINARY"]
+signatures = ["INETSEND(_: INET, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: inetsend"
@@ -1133,7 +1133,7 @@ reasoning = "Every overload CockroachDB lists for int2in returns SMALLINT."
 
 [[rule]]
 id = "cockroachdb.catalog.int2out"
-signatures = ["INT2OUT(_...) -> VARBINARY"]
+signatures = ["INT2OUT(_: SMALLINT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: int2out"
@@ -1153,7 +1153,7 @@ reasoning = "Every overload CockroachDB lists for int2recv returns SMALLINT."
 
 [[rule]]
 id = "cockroachdb.catalog.int2send"
-signatures = ["INT2SEND(_...) -> VARBINARY"]
+signatures = ["INT2SEND(_: SMALLINT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: int2send"
@@ -1193,7 +1193,7 @@ reasoning = "Every overload CockroachDB lists for int4in returns INT."
 
 [[rule]]
 id = "cockroachdb.catalog.int4out"
-signatures = ["INT4OUT(_...) -> VARBINARY"]
+signatures = ["INT4OUT(_: INT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: int4out"
@@ -1213,7 +1213,7 @@ reasoning = "Every overload CockroachDB lists for int4recv returns INT."
 
 [[rule]]
 id = "cockroachdb.catalog.int4send"
-signatures = ["INT4SEND(_...) -> VARBINARY"]
+signatures = ["INT4SEND(_: INT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: int4send"
@@ -1233,7 +1233,7 @@ reasoning = "Every overload CockroachDB lists for int8in returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.int8out"
-signatures = ["INT8OUT(_...) -> VARBINARY"]
+signatures = ["INT8OUT(_: BIGINT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: int8out"
@@ -1253,7 +1253,7 @@ reasoning = "Every overload CockroachDB lists for int8recv returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.int8send"
-signatures = ["INT8SEND(_...) -> VARBINARY"]
+signatures = ["INT8SEND(_: BIGINT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: int8send"
@@ -1273,7 +1273,7 @@ reasoning = "Every overload CockroachDB lists for interval_in returns INTERVAL."
 
 [[rule]]
 id = "cockroachdb.catalog.interval-out"
-signatures = ["INTERVAL_OUT(_...) -> VARBINARY"]
+signatures = ["INTERVAL_OUT(_: INTERVAL, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: interval_out"
@@ -1293,7 +1293,7 @@ reasoning = "Every overload CockroachDB lists for interval_recv returns INTERVAL
 
 [[rule]]
 id = "cockroachdb.catalog.interval-send"
-signatures = ["INTERVAL_SEND(_...) -> VARBINARY"]
+signatures = ["INTERVAL_SEND(_: INTERVAL, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: interval_send"
@@ -1343,7 +1343,7 @@ reasoning = "Every overload CockroachDB lists for json_array returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.json-array-elements"
-signatures = ["JSON_ARRAY_ELEMENTS(_...) -> JSONB"]
+signatures = ["JSON_ARRAY_ELEMENTS(_: JSONB, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_array_elements"
@@ -1353,7 +1353,7 @@ reasoning = "Every overload CockroachDB lists for json_array_elements returns JS
 
 [[rule]]
 id = "cockroachdb.catalog.json-array-length"
-signatures = ["JSON_ARRAY_LENGTH(_...) -> BIGINT"]
+signatures = ["JSON_ARRAY_LENGTH(_: JSONB, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_array_length"
@@ -1383,7 +1383,7 @@ reasoning = "Every overload CockroachDB lists for json_build_object returns JSON
 
 [[rule]]
 id = "cockroachdb.catalog.json-extract-path"
-signatures = ["JSON_EXTRACT_PATH(_...) -> JSONB"]
+signatures = ["JSON_EXTRACT_PATH(_, _: TEXT, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_extract_path"
@@ -1393,7 +1393,7 @@ reasoning = "Every overload CockroachDB lists for json_extract_path returns JSON
 
 [[rule]]
 id = "cockroachdb.catalog.json-object"
-signatures = ["JSON_OBJECT(_...) -> JSONB"]
+signatures = ["JSON_OBJECT(_: ARRAY<TEXT>, _: ARRAY<TEXT>, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "non-null"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_object"
@@ -1403,7 +1403,7 @@ reasoning = "Every overload CockroachDB lists for json_object returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.json-object-agg"
-signatures = ["JSON_OBJECT_AGG(_...) -> JSONB"]
+signatures = ["JSON_OBJECT_AGG(_: TEXT, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "aggregate-valued"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_object_agg"
@@ -1413,7 +1413,7 @@ reasoning = "Every overload CockroachDB lists for json_object_agg returns JSONB.
 
 [[rule]]
 id = "cockroachdb.catalog.json-remove-path"
-signatures = ["JSON_REMOVE_PATH(_...) -> JSONB"]
+signatures = ["JSON_REMOVE_PATH(_: JSONB, _: ARRAY<TEXT>, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_remove_path"
@@ -1423,7 +1423,7 @@ reasoning = "Every overload CockroachDB lists for json_remove_path returns JSONB
 
 [[rule]]
 id = "cockroachdb.catalog.json-set"
-signatures = ["JSON_SET(_...) -> JSONB"]
+signatures = ["JSON_SET(_: JSONB, _: ARRAY<TEXT>, _: JSONB, _: BOOLEAN, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_set"
@@ -1433,7 +1433,7 @@ reasoning = "Every overload CockroachDB lists for json_set returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.json-strip-nulls"
-signatures = ["JSON_STRIP_NULLS(_...) -> JSONB"]
+signatures = ["JSON_STRIP_NULLS(_: JSONB, _...) -> JSONB"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_strip_nulls"
@@ -1443,7 +1443,7 @@ reasoning = "Every overload CockroachDB lists for json_strip_nulls returns JSONB
 
 [[rule]]
 id = "cockroachdb.catalog.json-valid"
-signatures = ["JSON_VALID(_...) -> BOOLEAN"]
+signatures = ["JSON_VALID(_: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_valid"
@@ -1453,7 +1453,7 @@ reasoning = "Every overload CockroachDB lists for json_valid returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.jsonb-array-length"
-signatures = ["JSONB_ARRAY_LENGTH(_...) -> BIGINT"]
+signatures = ["JSONB_ARRAY_LENGTH(_: JSONB, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: jsonb_array_length"
@@ -1463,7 +1463,7 @@ reasoning = "Every overload CockroachDB lists for jsonb_array_length returns BIG
 
 [[rule]]
 id = "cockroachdb.catalog.jsonb-array-to-string-array"
-signatures = ["JSONB_ARRAY_TO_STRING_ARRAY(_...) -> ARRAY<TEXT>"]
+signatures = ["JSONB_ARRAY_TO_STRING_ARRAY(_: JSONB, _...) -> ARRAY<TEXT>"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: jsonb_array_to_string_array"
@@ -1483,7 +1483,7 @@ reasoning = "Every overload CockroachDB lists for jsonb_in returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.jsonb-out"
-signatures = ["JSONB_OUT(_...) -> VARBINARY"]
+signatures = ["JSONB_OUT(_: JSONB, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: jsonb_out"
@@ -1503,7 +1503,7 @@ reasoning = "Every overload CockroachDB lists for jsonb_recv returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.jsonb-send"
-signatures = ["JSONB_SEND(_...) -> VARBINARY"]
+signatures = ["JSONB_SEND(_: JSONB, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: jsonb_send"
@@ -1553,7 +1553,7 @@ reasoning = "Every overload CockroachDB lists for l2_distance returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.length"
-signatures = ["LENGTH(_...) -> BIGINT"]
+signatures = ["LENGTH(_: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: length"
@@ -1563,7 +1563,7 @@ reasoning = "Every overload CockroachDB lists for length returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.levenshtein"
-signatures = ["LEVENSHTEIN(_...) -> BIGINT"]
+signatures = ["LEVENSHTEIN(_: TEXT, _: TEXT, _: BIGINT, _: BIGINT, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: levenshtein"
@@ -1573,7 +1573,7 @@ reasoning = "Every overload CockroachDB lists for levenshtein returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.levenshtein-less-equal"
-signatures = ["LEVENSHTEIN_LESS_EQUAL(_...) -> BIGINT"]
+signatures = ["LEVENSHTEIN_LESS_EQUAL(_: TEXT, _: TEXT, _: BIGINT, _: BIGINT, _: BIGINT, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: levenshtein_less_equal"
@@ -1583,7 +1583,7 @@ reasoning = "Every overload CockroachDB lists for levenshtein_less_equal returns
 
 [[rule]]
 id = "cockroachdb.catalog.like-escape"
-signatures = ["LIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["LIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: like_escape"
@@ -1623,7 +1623,7 @@ reasoning = "Every overload CockroachDB lists for ltreesend returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.masklen"
-signatures = ["MASKLEN(_...) -> BIGINT"]
+signatures = ["MASKLEN(_: INET, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: masklen"
@@ -1633,7 +1633,7 @@ reasoning = "Every overload CockroachDB lists for masklen returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.metaphone"
-signatures = ["METAPHONE(_...) -> TEXT"]
+signatures = ["METAPHONE(_: TEXT, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: metaphone"
@@ -1673,7 +1673,7 @@ reasoning = "Every overload CockroachDB lists for nlevel returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.not-ilike-escape"
-signatures = ["NOT_ILIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["NOT_ILIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: not_ilike_escape"
@@ -1683,7 +1683,7 @@ reasoning = "Every overload CockroachDB lists for not_ilike_escape returns BOOLE
 
 [[rule]]
 id = "cockroachdb.catalog.not-like-escape"
-signatures = ["NOT_LIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["NOT_LIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: not_like_escape"
@@ -1693,7 +1693,7 @@ reasoning = "Every overload CockroachDB lists for not_like_escape returns BOOLEA
 
 [[rule]]
 id = "cockroachdb.catalog.not-similar-to-escape"
-signatures = ["NOT_SIMILAR_TO_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["NOT_SIMILAR_TO_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: not_similar_to_escape"
@@ -1733,7 +1733,7 @@ reasoning = "Every overload CockroachDB lists for numeric_in returns DECIMAL."
 
 [[rule]]
 id = "cockroachdb.catalog.numeric-out"
-signatures = ["NUMERIC_OUT(_...) -> VARBINARY"]
+signatures = ["NUMERIC_OUT(_: DECIMAL, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: numeric_out"
@@ -1753,7 +1753,7 @@ reasoning = "Every overload CockroachDB lists for numeric_recv returns DECIMAL."
 
 [[rule]]
 id = "cockroachdb.catalog.numeric-send"
-signatures = ["NUMERIC_SEND(_...) -> VARBINARY"]
+signatures = ["NUMERIC_SEND(_: DECIMAL, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: numeric_send"
@@ -1763,7 +1763,7 @@ reasoning = "Every overload CockroachDB lists for numeric_send returns VARBINARY
 
 [[rule]]
 id = "cockroachdb.catalog.octet-length"
-signatures = ["OCTET_LENGTH(_...) -> BIGINT"]
+signatures = ["OCTET_LENGTH(_: TEXT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: octet_length"
@@ -1783,7 +1783,7 @@ reasoning = "Every overload CockroachDB lists for oidin returns OID."
 
 [[rule]]
 id = "cockroachdb.catalog.oidout"
-signatures = ["OIDOUT(_...) -> VARBINARY"]
+signatures = ["OIDOUT(_: OID, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: oidout"
@@ -1803,7 +1803,7 @@ reasoning = "Every overload CockroachDB lists for oidrecv returns OID."
 
 [[rule]]
 id = "cockroachdb.catalog.oidsend"
-signatures = ["OIDSEND(_...) -> VARBINARY"]
+signatures = ["OIDSEND(_: OID, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: oidsend"
@@ -1853,7 +1853,7 @@ reasoning = "Every overload CockroachDB lists for overlaps returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.parse-date"
-signatures = ["PARSE_DATE(_...) -> DATE"]
+signatures = ["PARSE_DATE(_: TEXT, _: TEXT, _...) -> DATE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: parse_date"
@@ -1863,7 +1863,7 @@ reasoning = "Every overload CockroachDB lists for parse_date returns DATE."
 
 [[rule]]
 id = "cockroachdb.catalog.parse-interval"
-signatures = ["PARSE_INTERVAL(_...) -> INTERVAL"]
+signatures = ["PARSE_INTERVAL(_: TEXT, _: TEXT, _...) -> INTERVAL"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: parse_interval"
@@ -1873,7 +1873,7 @@ reasoning = "Every overload CockroachDB lists for parse_interval returns INTERVA
 
 [[rule]]
 id = "cockroachdb.catalog.parse-time"
-signatures = ["PARSE_TIME(_...) -> TIME"]
+signatures = ["PARSE_TIME(_: TEXT, _: TEXT, _...) -> TIME"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: parse_time"
@@ -1883,7 +1883,7 @@ reasoning = "Every overload CockroachDB lists for parse_time returns TIME."
 
 [[rule]]
 id = "cockroachdb.catalog.parse-timestamp"
-signatures = ["PARSE_TIMESTAMP(_...) -> TIMESTAMP"]
+signatures = ["PARSE_TIMESTAMP(_: TEXT, _: TEXT, _...) -> TIMESTAMP"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: parse_timestamp"
@@ -1893,7 +1893,7 @@ reasoning = "Every overload CockroachDB lists for parse_timestamp returns TIMEST
 
 [[rule]]
 id = "cockroachdb.catalog.parse-timetz"
-signatures = ["PARSE_TIMETZ(_...) -> TIMETZ"]
+signatures = ["PARSE_TIMETZ(_: TEXT, _: TEXT, _...) -> TIMETZ"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: parse_timetz"
@@ -1933,7 +1933,7 @@ reasoning = "Every overload CockroachDB lists for pg_client_encoding returns TEX
 
 [[rule]]
 id = "cockroachdb.catalog.pg-column-is-updatable"
-signatures = ["PG_COLUMN_IS_UPDATABLE(_...) -> BOOLEAN"]
+signatures = ["PG_COLUMN_IS_UPDATABLE(_: OID, _: SMALLINT, _: BOOLEAN, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_column_is_updatable"
@@ -1953,7 +1953,7 @@ reasoning = "Every overload CockroachDB lists for pg_column_size returns BIGINT.
 
 [[rule]]
 id = "cockroachdb.catalog.pg-encoding-max-length"
-signatures = ["PG_ENCODING_MAX_LENGTH(_...) -> BIGINT"]
+signatures = ["PG_ENCODING_MAX_LENGTH(_: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_encoding_max_length"
@@ -1963,7 +1963,7 @@ reasoning = "Every overload CockroachDB lists for pg_encoding_max_length returns
 
 [[rule]]
 id = "cockroachdb.catalog.pg-encoding-to-char"
-signatures = ["PG_ENCODING_TO_CHAR(_...) -> TEXT"]
+signatures = ["PG_ENCODING_TO_CHAR(_: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_encoding_to_char"
@@ -1973,7 +1973,7 @@ reasoning = "Every overload CockroachDB lists for pg_encoding_to_char returns TE
 
 [[rule]]
 id = "cockroachdb.catalog.pg-get-function-arg-default"
-signatures = ["PG_GET_FUNCTION_ARG_DEFAULT(_...) -> TEXT"]
+signatures = ["PG_GET_FUNCTION_ARG_DEFAULT(_: OID, _: INT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_get_function_arg_default"
@@ -1983,7 +1983,7 @@ reasoning = "Every overload CockroachDB lists for pg_get_function_arg_default re
 
 [[rule]]
 id = "cockroachdb.catalog.pg-get-function-sqlbody"
-signatures = ["PG_GET_FUNCTION_SQLBODY(_...) -> TEXT"]
+signatures = ["PG_GET_FUNCTION_SQLBODY(_: OID, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_get_function_sqlbody"
@@ -1993,7 +1993,7 @@ reasoning = "Every overload CockroachDB lists for pg_get_function_sqlbody return
 
 [[rule]]
 id = "cockroachdb.catalog.pg-get-userbyid"
-signatures = ["PG_GET_USERBYID(_...) -> TEXT"]
+signatures = ["PG_GET_USERBYID(_: OID, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_get_userbyid"
@@ -2033,7 +2033,7 @@ reasoning = "Every overload CockroachDB lists for pg_lsnsend returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.pg-relation-is-updatable"
-signatures = ["PG_RELATION_IS_UPDATABLE(_...) -> INT"]
+signatures = ["PG_RELATION_IS_UPDATABLE(_: OID, _: BOOLEAN, _...) -> INT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_relation_is_updatable"
@@ -2043,7 +2043,7 @@ reasoning = "Every overload CockroachDB lists for pg_relation_is_updatable retur
 
 [[rule]]
 id = "cockroachdb.catalog.pg-sequence-last-value"
-signatures = ["PG_SEQUENCE_LAST_VALUE(_...) -> BIGINT"]
+signatures = ["PG_SEQUENCE_LAST_VALUE(_: OID, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: pg_sequence_last_value"
@@ -2213,7 +2213,7 @@ reasoning = "Every overload CockroachDB lists for postgis_wagyu_version returns 
 
 [[rule]]
 id = "cockroachdb.catalog.prettify-statement"
-signatures = ["PRETTIFY_STATEMENT(_...) -> TEXT"]
+signatures = ["PRETTIFY_STATEMENT(_: TEXT, _: BIGINT, _: BIGINT, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: prettify_statement"
@@ -2283,7 +2283,7 @@ reasoning = "Every overload CockroachDB lists for regclasssend returns VARBINARY
 
 [[rule]]
 id = "cockroachdb.catalog.regexp-extract"
-signatures = ["REGEXP_EXTRACT(_...) -> TEXT"]
+signatures = ["REGEXP_EXTRACT(_: TEXT, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: regexp_extract"
@@ -2463,7 +2463,7 @@ reasoning = "Every overload CockroachDB lists for sha512 returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.show-trgm"
-signatures = ["SHOW_TRGM(_...) -> ARRAY<TEXT>"]
+signatures = ["SHOW_TRGM(_: TEXT, _...) -> ARRAY<TEXT>"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: show_trgm"
@@ -2473,7 +2473,7 @@ reasoning = "Every overload CockroachDB lists for show_trgm returns ARRAY<TEXT>.
 
 [[rule]]
 id = "cockroachdb.catalog.similar-escape"
-signatures = ["SIMILAR_ESCAPE(_...) -> TEXT"]
+signatures = ["SIMILAR_ESCAPE(_: TEXT, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: similar_escape"
@@ -2483,7 +2483,7 @@ reasoning = "Every overload CockroachDB lists for similar_escape returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.similarity"
-signatures = ["SIMILARITY(_...) -> DOUBLE"]
+signatures = ["SIMILARITY(_: TEXT, _: TEXT, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: similarity"
@@ -2493,7 +2493,7 @@ reasoning = "Every overload CockroachDB lists for similarity returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.soundex"
-signatures = ["SOUNDEX(_...) -> TEXT"]
+signatures = ["SOUNDEX(_: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: soundex"
@@ -2503,7 +2503,7 @@ reasoning = "Every overload CockroachDB lists for soundex returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.st-3ddfullywithin"
-signatures = ["ST_3DDFULLYWITHIN(_...) -> BOOLEAN"]
+signatures = ["ST_3DDFULLYWITHIN(_, _, _: DOUBLE, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_3ddfullywithin"
@@ -2523,7 +2523,7 @@ reasoning = "Every overload CockroachDB lists for st_3ddistance returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.st-3ddwithin"
-signatures = ["ST_3DDWITHIN(_...) -> BOOLEAN"]
+signatures = ["ST_3DDWITHIN(_, _, _: DOUBLE, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_3ddwithin"
@@ -2583,7 +2583,7 @@ reasoning = "Every overload CockroachDB lists for st_angle returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.st-area"
-signatures = ["ST_AREA(_...) -> DOUBLE"]
+signatures = ["ST_AREA(_, _: BOOLEAN, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_area"
@@ -2603,7 +2603,7 @@ reasoning = "Every overload CockroachDB lists for st_area2d returns DOUBLE."
 
 [[rule]]
 id = "cockroachdb.catalog.st-asbinary"
-signatures = ["ST_ASBINARY(_...) -> VARBINARY"]
+signatures = ["ST_ASBINARY(_, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_asbinary"
@@ -2613,7 +2613,7 @@ reasoning = "Every overload CockroachDB lists for st_asbinary returns VARBINARY.
 
 [[rule]]
 id = "cockroachdb.catalog.st-asencodedpolyline"
-signatures = ["ST_ASENCODEDPOLYLINE(_...) -> TEXT"]
+signatures = ["ST_ASENCODEDPOLYLINE(_, _: INT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_asencodedpolyline"
@@ -2633,7 +2633,7 @@ reasoning = "Every overload CockroachDB lists for st_asewkb returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.st-asewkt"
-signatures = ["ST_ASEWKT(_...) -> TEXT"]
+signatures = ["ST_ASEWKT(_, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_asewkt"
@@ -2643,7 +2643,7 @@ reasoning = "Every overload CockroachDB lists for st_asewkt returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.st-asgeojson"
-signatures = ["ST_ASGEOJSON(_...) -> TEXT"]
+signatures = ["ST_ASGEOJSON(_, _, _: BIGINT, _: BOOLEAN, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_asgeojson"
@@ -2653,7 +2653,7 @@ reasoning = "Every overload CockroachDB lists for st_asgeojson returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.st-ashexewkb"
-signatures = ["ST_ASHEXEWKB(_...) -> TEXT"]
+signatures = ["ST_ASHEXEWKB(_, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_ashexewkb"
@@ -2673,7 +2673,7 @@ reasoning = "Every overload CockroachDB lists for st_ashexwkb returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.st-askml"
-signatures = ["ST_ASKML(_...) -> TEXT"]
+signatures = ["ST_ASKML(_: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_askml"
@@ -2683,7 +2683,7 @@ reasoning = "Every overload CockroachDB lists for st_askml returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.st-asmvt"
-signatures = ["ST_ASMVT(_...) -> VARBINARY"]
+signatures = ["ST_ASMVT(_, _: TEXT, _: BIGINT, _: TEXT, _: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "aggregate"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_asmvt"
@@ -2693,7 +2693,7 @@ reasoning = "Every overload CockroachDB lists for st_asmvt returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.st-astext"
-signatures = ["ST_ASTEXT(_...) -> TEXT"]
+signatures = ["ST_ASTEXT(_, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_astext"
@@ -2703,7 +2703,7 @@ reasoning = "Every overload CockroachDB lists for st_astext returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.st-astwkb"
-signatures = ["ST_ASTWKB(_...) -> VARBINARY"]
+signatures = ["ST_ASTWKB(_, _: BIGINT, _: BIGINT, _: BIGINT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_astwkb"
@@ -2783,7 +2783,7 @@ reasoning = "Every overload CockroachDB lists for st_crosses returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-dfullywithin"
-signatures = ["ST_DFULLYWITHIN(_...) -> BOOLEAN"]
+signatures = ["ST_DFULLYWITHIN(_, _, _: DOUBLE, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_dfullywithin"
@@ -2793,7 +2793,7 @@ reasoning = "Every overload CockroachDB lists for st_dfullywithin returns BOOLEA
 
 [[rule]]
 id = "cockroachdb.catalog.st-dfullywithinexclusive"
-signatures = ["ST_DFULLYWITHINEXCLUSIVE(_...) -> BOOLEAN"]
+signatures = ["ST_DFULLYWITHINEXCLUSIVE(_, _, _: DOUBLE, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_dfullywithinexclusive"
@@ -2823,7 +2823,7 @@ reasoning = "Every overload CockroachDB lists for st_disjoint returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-distance"
-signatures = ["ST_DISTANCE(_...) -> DOUBLE"]
+signatures = ["ST_DISTANCE(_, _, _: BOOLEAN, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_distance"
@@ -2843,7 +2843,7 @@ reasoning = "Every overload CockroachDB lists for st_distancesphere returns DOUB
 
 [[rule]]
 id = "cockroachdb.catalog.st-distancespheroid"
-signatures = ["ST_DISTANCESPHEROID(_...) -> DOUBLE"]
+signatures = ["ST_DISTANCESPHEROID(_, _, _: TEXT, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_distancespheroid"
@@ -2853,7 +2853,7 @@ reasoning = "Every overload CockroachDB lists for st_distancespheroid returns DO
 
 [[rule]]
 id = "cockroachdb.catalog.st-dwithin"
-signatures = ["ST_DWITHIN(_...) -> BOOLEAN"]
+signatures = ["ST_DWITHIN(_, _, _: DOUBLE, _: BOOLEAN, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_dwithin"
@@ -2863,7 +2863,7 @@ reasoning = "Every overload CockroachDB lists for st_dwithin returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-dwithinexclusive"
-signatures = ["ST_DWITHINEXCLUSIVE(_...) -> BOOLEAN"]
+signatures = ["ST_DWITHINEXCLUSIVE(_, _, _: DOUBLE, _: BOOLEAN, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_dwithinexclusive"
@@ -2883,7 +2883,7 @@ reasoning = "Every overload CockroachDB lists for st_equals returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-frechetdistance"
-signatures = ["ST_FRECHETDISTANCE(_...) -> DOUBLE"]
+signatures = ["ST_FRECHETDISTANCE(_, _, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_frechetdistance"
@@ -2893,7 +2893,7 @@ reasoning = "Every overload CockroachDB lists for st_frechetdistance returns DOU
 
 [[rule]]
 id = "cockroachdb.catalog.st-geohash"
-signatures = ["ST_GEOHASH(_...) -> TEXT"]
+signatures = ["ST_GEOHASH(_, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_geohash"
@@ -2923,7 +2923,7 @@ reasoning = "Every overload CockroachDB lists for st_hasarc returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-hausdorffdistance"
-signatures = ["ST_HAUSDORFFDISTANCE(_...) -> DOUBLE"]
+signatures = ["ST_HAUSDORFFDISTANCE(_, _, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_hausdorffdistance"
@@ -3013,7 +3013,7 @@ reasoning = "Every overload CockroachDB lists for st_issimple returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-isvalid"
-signatures = ["ST_ISVALID(_...) -> BOOLEAN"]
+signatures = ["ST_ISVALID(_, _: BIGINT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_isvalid"
@@ -3023,7 +3023,7 @@ reasoning = "Every overload CockroachDB lists for st_isvalid returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-isvalidreason"
-signatures = ["ST_ISVALIDREASON(_...) -> TEXT"]
+signatures = ["ST_ISVALIDREASON(_, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_isvalidreason"
@@ -3043,7 +3043,7 @@ reasoning = "Every overload CockroachDB lists for st_isvalidtrajectory returns B
 
 [[rule]]
 id = "cockroachdb.catalog.st-length"
-signatures = ["ST_LENGTH(_...) -> DOUBLE"]
+signatures = ["ST_LENGTH(_, _: BOOLEAN, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_length"
@@ -3213,7 +3213,7 @@ reasoning = "Every overload CockroachDB lists for st_overlaps returns BOOLEAN."
 
 [[rule]]
 id = "cockroachdb.catalog.st-perimeter"
-signatures = ["ST_PERIMETER(_...) -> DOUBLE"]
+signatures = ["ST_PERIMETER(_, _: BOOLEAN, _...) -> DOUBLE"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_perimeter"
@@ -3233,7 +3233,7 @@ reasoning = "Every overload CockroachDB lists for st_perimeter2d returns DOUBLE.
 
 [[rule]]
 id = "cockroachdb.catalog.st-pointinsidecircle"
-signatures = ["ST_POINTINSIDECIRCLE(_...) -> BOOLEAN"]
+signatures = ["ST_POINTINSIDECIRCLE(_, _: DOUBLE, _: DOUBLE, _: DOUBLE, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_pointinsidecircle"
@@ -3243,7 +3243,7 @@ reasoning = "Every overload CockroachDB lists for st_pointinsidecircle returns B
 
 [[rule]]
 id = "cockroachdb.catalog.st-relatematch"
-signatures = ["ST_RELATEMATCH(_...) -> BOOLEAN"]
+signatures = ["ST_RELATEMATCH(_: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["cockroachdb"]
 nullability = "nullable"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: st_relatematch"
@@ -3373,7 +3373,7 @@ reasoning = "Every overload CockroachDB lists for st_zmflag returns SMALLINT."
 
 [[rule]]
 id = "cockroachdb.catalog.strftime"
-signatures = ["STRFTIME(_...) -> TEXT"]
+signatures = ["STRFTIME(_, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: strftime"
@@ -3393,7 +3393,7 @@ reasoning = "Every overload CockroachDB lists for strpos returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.strptime"
-signatures = ["STRPTIME(_...) -> TIMESTAMPTZ"]
+signatures = ["STRPTIME(_: TEXT, _: TEXT, _...) -> TIMESTAMPTZ"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: strptime"
@@ -3403,7 +3403,7 @@ reasoning = "Every overload CockroachDB lists for strptime returns TIMESTAMPTZ."
 
 [[rule]]
 id = "cockroachdb.catalog.substring-index"
-signatures = ["SUBSTRING_INDEX(_...) -> TEXT"]
+signatures = ["SUBSTRING_INDEX(_: TEXT, _: TEXT, _: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: substring_index"
@@ -3413,7 +3413,7 @@ reasoning = "Every overload CockroachDB lists for substring_index returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.sum-int"
-signatures = ["SUM_INT(_...) -> BIGINT"]
+signatures = ["SUM_INT(_: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "aggregate"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: sum_int"
@@ -3433,7 +3433,7 @@ reasoning = "Every overload CockroachDB lists for textin returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.textout"
-signatures = ["TEXTOUT(_...) -> VARBINARY"]
+signatures = ["TEXTOUT(_: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: textout"
@@ -3453,7 +3453,7 @@ reasoning = "Every overload CockroachDB lists for textrecv returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.textsend"
-signatures = ["TEXTSEND(_...) -> VARBINARY"]
+signatures = ["TEXTSEND(_: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: textsend"
@@ -3473,7 +3473,7 @@ reasoning = "Every overload CockroachDB lists for time_in returns TIME."
 
 [[rule]]
 id = "cockroachdb.catalog.time-out"
-signatures = ["TIME_OUT(_...) -> VARBINARY"]
+signatures = ["TIME_OUT(_: TIME, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: time_out"
@@ -3493,7 +3493,7 @@ reasoning = "Every overload CockroachDB lists for time_recv returns TIME."
 
 [[rule]]
 id = "cockroachdb.catalog.time-send"
-signatures = ["TIME_SEND(_...) -> VARBINARY"]
+signatures = ["TIME_SEND(_: TIME, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: time_send"
@@ -3513,7 +3513,7 @@ reasoning = "Every overload CockroachDB lists for timestamp_in returns TIMESTAMP
 
 [[rule]]
 id = "cockroachdb.catalog.timestamp-out"
-signatures = ["TIMESTAMP_OUT(_...) -> VARBINARY"]
+signatures = ["TIMESTAMP_OUT(_: TIMESTAMP, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: timestamp_out"
@@ -3533,7 +3533,7 @@ reasoning = "Every overload CockroachDB lists for timestamp_recv returns TIMESTA
 
 [[rule]]
 id = "cockroachdb.catalog.timestamp-send"
-signatures = ["TIMESTAMP_SEND(_...) -> VARBINARY"]
+signatures = ["TIMESTAMP_SEND(_: TIMESTAMP, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: timestamp_send"
@@ -3553,7 +3553,7 @@ reasoning = "Every overload CockroachDB lists for timestamptz_in returns TIMESTA
 
 [[rule]]
 id = "cockroachdb.catalog.timestamptz-out"
-signatures = ["TIMESTAMPTZ_OUT(_...) -> VARBINARY"]
+signatures = ["TIMESTAMPTZ_OUT(_: TIMESTAMPTZ, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: timestamptz_out"
@@ -3573,7 +3573,7 @@ reasoning = "Every overload CockroachDB lists for timestamptz_recv returns TIMES
 
 [[rule]]
 id = "cockroachdb.catalog.timestamptz-send"
-signatures = ["TIMESTAMPTZ_SEND(_...) -> VARBINARY"]
+signatures = ["TIMESTAMPTZ_SEND(_: TIMESTAMPTZ, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: timestamptz_send"
@@ -3593,7 +3593,7 @@ reasoning = "Every overload CockroachDB lists for timetz_in returns TIMETZ."
 
 [[rule]]
 id = "cockroachdb.catalog.timetz-out"
-signatures = ["TIMETZ_OUT(_...) -> VARBINARY"]
+signatures = ["TIMETZ_OUT(_: TIMETZ, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: timetz_out"
@@ -3613,7 +3613,7 @@ reasoning = "Every overload CockroachDB lists for timetz_recv returns TIMETZ."
 
 [[rule]]
 id = "cockroachdb.catalog.timetz-send"
-signatures = ["TIMETZ_SEND(_...) -> VARBINARY"]
+signatures = ["TIMETZ_SEND(_: TIMETZ, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: timetz_send"
@@ -3623,7 +3623,7 @@ reasoning = "Every overload CockroachDB lists for timetz_send returns VARBINARY.
 
 [[rule]]
 id = "cockroachdb.catalog.to-char-with-style"
-signatures = ["TO_CHAR_WITH_STYLE(_...) -> TEXT"]
+signatures = ["TO_CHAR_WITH_STYLE(_, _: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: to_char_with_style"
@@ -3633,7 +3633,7 @@ reasoning = "Every overload CockroachDB lists for to_char_with_style returns TEX
 
 [[rule]]
 id = "cockroachdb.catalog.to-english"
-signatures = ["TO_ENGLISH(_...) -> TEXT"]
+signatures = ["TO_ENGLISH(_: BIGINT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: to_english"
@@ -3643,7 +3643,7 @@ reasoning = "Every overload CockroachDB lists for to_english returns TEXT."
 
 [[rule]]
 id = "cockroachdb.catalog.to-ip"
-signatures = ["TO_IP(_...) -> VARBINARY"]
+signatures = ["TO_IP(_: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: to_ip"
@@ -3663,7 +3663,7 @@ reasoning = "Every overload CockroachDB lists for to_json returns JSONB."
 
 [[rule]]
 id = "cockroachdb.catalog.to-uuid"
-signatures = ["TO_UUID(_...) -> VARBINARY"]
+signatures = ["TO_UUID(_: TEXT, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: to_uuid"
@@ -3723,7 +3723,7 @@ reasoning = "Every overload CockroachDB lists for tsvectorsend returns VARBINARY
 
 [[rule]]
 id = "cockroachdb.catalog.ulid-to-uuid"
-signatures = ["ULID_TO_UUID(_...) -> UUID"]
+signatures = ["ULID_TO_UUID(_: TEXT, _...) -> UUID"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: ulid_to_uuid"
@@ -3733,7 +3733,7 @@ reasoning = "Every overload CockroachDB lists for ulid_to_uuid returns UUID."
 
 [[rule]]
 id = "cockroachdb.catalog.unaccent"
-signatures = ["UNACCENT(_...) -> TEXT"]
+signatures = ["UNACCENT(_: TEXT, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: unaccent"
@@ -3793,7 +3793,7 @@ reasoning = "Every overload CockroachDB lists for uuid_generate_v1mc returns UUI
 
 [[rule]]
 id = "cockroachdb.catalog.uuid-generate-v3"
-signatures = ["UUID_GENERATE_V3(_...) -> UUID"]
+signatures = ["UUID_GENERATE_V3(_: UUID, _: TEXT, _...) -> UUID"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: uuid_generate_v3"
@@ -3803,7 +3803,7 @@ reasoning = "Every overload CockroachDB lists for uuid_generate_v3 returns UUID.
 
 [[rule]]
 id = "cockroachdb.catalog.uuid-generate-v5"
-signatures = ["UUID_GENERATE_V5(_...) -> UUID"]
+signatures = ["UUID_GENERATE_V5(_: UUID, _: TEXT, _...) -> UUID"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: uuid_generate_v5"
@@ -3873,7 +3873,7 @@ reasoning = "Every overload CockroachDB lists for uuid_ns_x500 returns UUID."
 
 [[rule]]
 id = "cockroachdb.catalog.uuid-out"
-signatures = ["UUID_OUT(_...) -> VARBINARY"]
+signatures = ["UUID_OUT(_: UUID, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: uuid_out"
@@ -3893,7 +3893,7 @@ reasoning = "Every overload CockroachDB lists for uuid_recv returns UUID."
 
 [[rule]]
 id = "cockroachdb.catalog.uuid-send"
-signatures = ["UUID_SEND(_...) -> VARBINARY"]
+signatures = ["UUID_SEND(_: UUID, _...) -> VARBINARY"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: uuid_send"
@@ -3903,7 +3903,7 @@ reasoning = "Every overload CockroachDB lists for uuid_send returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.uuid-to-ulid"
-signatures = ["UUID_TO_ULID(_...) -> TEXT"]
+signatures = ["UUID_TO_ULID(_: UUID, _...) -> TEXT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: uuid_to_ulid"
@@ -4023,7 +4023,7 @@ reasoning = "Every overload CockroachDB lists for voidsend returns VARBINARY."
 
 [[rule]]
 id = "cockroachdb.catalog.width-bucket"
-signatures = ["WIDTH_BUCKET(_...) -> BIGINT"]
+signatures = ["WIDTH_BUCKET(_, _, _, _: BIGINT, _...) -> BIGINT"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: width_bucket"
@@ -4033,7 +4033,7 @@ reasoning = "Every overload CockroachDB lists for width_bucket returns BIGINT."
 
 [[rule]]
 id = "cockroachdb.catalog.with-max-staleness"
-signatures = ["WITH_MAX_STALENESS(_...) -> TIMESTAMPTZ"]
+signatures = ["WITH_MAX_STALENESS(_: INTERVAL, _: BOOLEAN, _...) -> TIMESTAMPTZ"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: with_max_staleness"
@@ -4043,7 +4043,7 @@ reasoning = "Every overload CockroachDB lists for with_max_staleness returns TIM
 
 [[rule]]
 id = "cockroachdb.catalog.with-min-timestamp"
-signatures = ["WITH_MIN_TIMESTAMP(_...) -> TIMESTAMPTZ"]
+signatures = ["WITH_MIN_TIMESTAMP(_: TIMESTAMPTZ, _: BOOLEAN, _...) -> TIMESTAMPTZ"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: with_min_timestamp"

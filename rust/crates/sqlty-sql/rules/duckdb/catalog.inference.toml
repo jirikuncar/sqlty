@@ -3,7 +3,7 @@
 
 [[rule]]
 id = "duckdb.catalog.acosh"
-signatures = ["ACOSH(_...) -> DOUBLE"]
+signatures = ["ACOSH(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): acosh"
@@ -53,7 +53,7 @@ reasoning = "DuckDB describes array_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGI
 
 [[rule]]
 id = "duckdb.catalog.ascii"
-signatures = ["ASCII(_...) -> INT"]
+signatures = ["ASCII(_: TEXT, _...) -> INT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ascii"
@@ -63,7 +63,7 @@ reasoning = "DuckDB describes ascii(CAST('a' AS VARCHAR)) as INT."
 
 [[rule]]
 id = "duckdb.catalog.asinh"
-signatures = ["ASINH(_...) -> DOUBLE"]
+signatures = ["ASINH(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): asinh"
@@ -73,7 +73,7 @@ reasoning = "DuckDB describes asinh(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.atanh"
-signatures = ["ATANH(_...) -> DOUBLE"]
+signatures = ["ATANH(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): atanh"
@@ -83,7 +83,7 @@ reasoning = "DuckDB describes atanh(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.bar"
-signatures = ["BAR(_...) -> VARCHAR"]
+signatures = ["BAR(_: DOUBLE, _: DOUBLE, _: DOUBLE, _: DOUBLE, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bar"
@@ -93,7 +93,7 @@ reasoning = "DuckDB describes bar(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE), CAST(1 A
 
 [[rule]]
 id = "duckdb.catalog.base64"
-signatures = ["BASE64(_...) -> VARCHAR"]
+signatures = ["BASE64(_: VARBINARY, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): base64"
@@ -113,7 +113,7 @@ reasoning = "DuckDB describes bin(CAST(1 AS UHUGEINT)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.binom"
-signatures = ["BINOM(_...) -> INT128"]
+signatures = ["BINOM(_: INT, _: INT, _...) -> INT128"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): binom"
@@ -143,7 +143,7 @@ reasoning = "DuckDB describes bit_count(CAST('101' AS BIT)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.bit-position"
-signatures = ["BIT_POSITION(_...) -> INT"]
+signatures = ["BIT_POSITION(_: BIT, _: BIT, _...) -> INT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bit_position"
@@ -153,7 +153,7 @@ reasoning = "DuckDB describes bit_position(CAST('101' AS BIT), CAST('101' AS BIT
 
 [[rule]]
 id = "duckdb.catalog.bitstring"
-signatures = ["BITSTRING(_...) -> BIT"]
+signatures = ["BITSTRING(_: TEXT, _: INT, _...) -> BIT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bitstring"
@@ -173,7 +173,7 @@ reasoning = "DuckDB describes bitstring_agg(CAST(1 AS UTINYINT), CAST(1 AS UTINY
 
 [[rule]]
 id = "duckdb.catalog.bitstring-byte-comparable"
-signatures = ["BITSTRING_BYTE_COMPARABLE(_...) -> VARBINARY"]
+signatures = ["BITSTRING_BYTE_COMPARABLE(_: BIT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bitstring_byte_comparable"
@@ -183,7 +183,7 @@ reasoning = "DuckDB describes bitstring_byte_comparable(CAST('101' AS BIT)) as V
 
 [[rule]]
 id = "duckdb.catalog.bool-and"
-signatures = ["BOOL_AND(_...) -> BOOLEAN"]
+signatures = ["BOOL_AND(_: BOOLEAN, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bool_and"
@@ -193,7 +193,7 @@ reasoning = "DuckDB describes bool_and(CAST('true' AS BOOLEAN)) as BOOLEAN."
 
 [[rule]]
 id = "duckdb.catalog.bool-or"
-signatures = ["BOOL_OR(_...) -> BOOLEAN"]
+signatures = ["BOOL_OR(_: BOOLEAN, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): bool_or"
@@ -203,7 +203,7 @@ reasoning = "DuckDB describes bool_or(CAST('true' AS BOOLEAN)) as BOOLEAN."
 
 [[rule]]
 id = "duckdb.catalog.cbrt"
-signatures = ["CBRT(_...) -> DOUBLE"]
+signatures = ["CBRT(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cbrt"
@@ -223,7 +223,7 @@ reasoning = "DuckDB describes century(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP
 
 [[rule]]
 id = "duckdb.catalog.character-length"
-signatures = ["CHARACTER_LENGTH(@text | BIT, _...) -> BIGINT"]
+signatures = ["CHARACTER_LENGTH(@text | BIT: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): character_length"
@@ -233,7 +233,7 @@ reasoning = "DuckDB describes character_length(CAST('101' AS BIT)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.chr"
-signatures = ["CHR(_...) -> VARCHAR"]
+signatures = ["CHR(_: INT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): chr"
@@ -253,7 +253,7 @@ reasoning = "DuckDB describes contains(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR
 
 [[rule]]
 id = "duckdb.catalog.corr"
-signatures = ["CORR(_...) -> DOUBLE"]
+signatures = ["CORR(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): corr"
@@ -263,7 +263,7 @@ reasoning = "DuckDB describes corr(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUB
 
 [[rule]]
 id = "duckdb.catalog.cosh"
-signatures = ["COSH(_...) -> DOUBLE"]
+signatures = ["COSH(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cosh"
@@ -273,7 +273,7 @@ reasoning = "DuckDB describes cosh(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.cot"
-signatures = ["COT(_...) -> DOUBLE"]
+signatures = ["COT(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): cot"
@@ -283,7 +283,7 @@ reasoning = "DuckDB describes cot(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.count-if"
-signatures = ["COUNT_IF(_...) -> INT128"]
+signatures = ["COUNT_IF(_: BOOLEAN, _...) -> INT128"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): count_if"
@@ -293,7 +293,7 @@ reasoning = "DuckDB describes count_if(CAST('true' AS BOOLEAN)) as INT128."
 
 [[rule]]
 id = "duckdb.catalog.countif"
-signatures = ["COUNTIF(_...) -> INT128"]
+signatures = ["COUNTIF(_: BOOLEAN, _...) -> INT128"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): countif"
@@ -303,7 +303,7 @@ reasoning = "DuckDB describes countif(CAST('true' AS BOOLEAN)) as INT128."
 
 [[rule]]
 id = "duckdb.catalog.covar-pop"
-signatures = ["COVAR_POP(_...) -> DOUBLE"]
+signatures = ["COVAR_POP(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_pop"
@@ -313,7 +313,7 @@ reasoning = "DuckDB describes covar_pop(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as
 
 [[rule]]
 id = "duckdb.catalog.covar-samp"
-signatures = ["COVAR_SAMP(_...) -> DOUBLE"]
+signatures = ["COVAR_SAMP(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_samp"
@@ -323,7 +323,7 @@ reasoning = "DuckDB describes covar_samp(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) a
 
 [[rule]]
 id = "duckdb.catalog.current-schemas"
-signatures = ["CURRENT_SCHEMAS(_...) -> ARRAY<VARCHAR>"]
+signatures = ["CURRENT_SCHEMAS(_: BOOLEAN, _...) -> ARRAY<VARCHAR>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): current_schemas"
@@ -333,7 +333,7 @@ reasoning = "DuckDB describes current_schemas(CAST('true' AS BOOLEAN)) as ARRAY<
 
 [[rule]]
 id = "duckdb.catalog.damerau-levenshtein"
-signatures = ["DAMERAU_LEVENSHTEIN(_...) -> BIGINT"]
+signatures = ["DAMERAU_LEVENSHTEIN(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): damerau_levenshtein"
@@ -343,7 +343,7 @@ reasoning = "DuckDB describes damerau_levenshtein(CAST('a' AS VARCHAR), CAST('a'
 
 [[rule]]
 id = "duckdb.catalog.date-diff"
-signatures = ["DATE_DIFF(@text, DATE, _...) -> BIGINT"]
+signatures = ["DATE_DIFF(@text: TEXT, DATE, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
@@ -353,7 +353,7 @@ reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('2024-01-02' 
 
 [[rule]]
 id = "duckdb.catalog.date-diff-2"
-signatures = ["DATE_DIFF(@text, TIME, _...) -> BIGINT"]
+signatures = ["DATE_DIFF(@text: TEXT, TIME, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
@@ -363,7 +363,7 @@ reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('10:00:00' AS
 
 [[rule]]
 id = "duckdb.catalog.date-diff-3"
-signatures = ["DATE_DIFF(@text, TIMESTAMP, _...) -> BIGINT"]
+signatures = ["DATE_DIFF(@text: TEXT, TIMESTAMP, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
@@ -373,7 +373,7 @@ reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('2024-01-02 1
 
 [[rule]]
 id = "duckdb.catalog.date-diff-4"
-signatures = ["DATE_DIFF(@text, TIMESTAMPTZ, _...) -> BIGINT"]
+signatures = ["DATE_DIFF(@text: TEXT, TIMESTAMPTZ, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_diff"
@@ -383,7 +383,7 @@ reasoning = "DuckDB describes date_diff(CAST('a' AS VARCHAR), CAST('2024-01-02 1
 
 [[rule]]
 id = "duckdb.catalog.date-sub"
-signatures = ["DATE_SUB(_...) -> BIGINT"]
+signatures = ["DATE_SUB(_: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_sub"
@@ -393,7 +393,7 @@ reasoning = "DuckDB describes date_sub(CAST('a' AS VARCHAR), CAST('2024-01-02 10
 
 [[rule]]
 id = "duckdb.catalog.date-trunc"
-signatures = ["DATE_TRUNC(@text, DATE, _...) -> TIMESTAMP"]
+signatures = ["DATE_TRUNC(@text: TEXT, DATE, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
@@ -403,7 +403,7 @@ reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('2024-01-02'
 
 [[rule]]
 id = "duckdb.catalog.date-trunc-2"
-signatures = ["DATE_TRUNC(@text, INTERVAL, _...) -> INTERVAL"]
+signatures = ["DATE_TRUNC(@text: TEXT, INTERVAL, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
@@ -413,7 +413,7 @@ reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('1 day' AS I
 
 [[rule]]
 id = "duckdb.catalog.date-trunc-3"
-signatures = ["DATE_TRUNC(@text, TIMESTAMP, _...) -> TIMESTAMP"]
+signatures = ["DATE_TRUNC(@text: TEXT, TIMESTAMP, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
@@ -423,7 +423,7 @@ reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('2024-01-02 
 
 [[rule]]
 id = "duckdb.catalog.date-trunc-4"
-signatures = ["DATE_TRUNC(@text, TIMESTAMPTZ, _...) -> TIMESTAMPTZ"]
+signatures = ["DATE_TRUNC(@text: TEXT, TIMESTAMPTZ, _...) -> TIMESTAMPTZ"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): date_trunc"
@@ -433,7 +433,7 @@ reasoning = "DuckDB describes date_trunc(CAST('a' AS VARCHAR), CAST('2024-01-02 
 
 [[rule]]
 id = "duckdb.catalog.datediff"
-signatures = ["DATEDIFF(@text, DATE, _...) -> BIGINT"]
+signatures = ["DATEDIFF(@text: TEXT, DATE, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
@@ -443,7 +443,7 @@ reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('2024-01-02' A
 
 [[rule]]
 id = "duckdb.catalog.datediff-2"
-signatures = ["DATEDIFF(@text, TIME, _...) -> BIGINT"]
+signatures = ["DATEDIFF(@text: TEXT, TIME, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
@@ -453,7 +453,7 @@ reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('10:00:00' AS 
 
 [[rule]]
 id = "duckdb.catalog.datediff-3"
-signatures = ["DATEDIFF(@text, TIMESTAMP, _...) -> BIGINT"]
+signatures = ["DATEDIFF(@text: TEXT, TIMESTAMP, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
@@ -463,7 +463,7 @@ reasoning = "DuckDB describes datediff(CAST('a' AS VARCHAR), CAST('2024-01-02 10
 
 [[rule]]
 id = "duckdb.catalog.datediff-4"
-signatures = ["DATEDIFF(@text, TIMESTAMPTZ, _...) -> BIGINT"]
+signatures = ["DATEDIFF(@text: TEXT, TIMESTAMPTZ, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datediff"
@@ -533,7 +533,7 @@ reasoning = "DuckDB describes datepart(CAST('a' AS VARCHAR), CAST('2024-01-02 10
 
 [[rule]]
 id = "duckdb.catalog.datesub"
-signatures = ["DATESUB(_...) -> BIGINT"]
+signatures = ["DATESUB(_: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datesub"
@@ -543,7 +543,7 @@ reasoning = "DuckDB describes datesub(CAST('a' AS VARCHAR), CAST('2024-01-02 10:
 
 [[rule]]
 id = "duckdb.catalog.datetrunc"
-signatures = ["DATETRUNC(@text, DATE, _...) -> TIMESTAMP"]
+signatures = ["DATETRUNC(@text: TEXT, DATE, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
@@ -553,7 +553,7 @@ reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('2024-01-02' 
 
 [[rule]]
 id = "duckdb.catalog.datetrunc-2"
-signatures = ["DATETRUNC(@text, INTERVAL, _...) -> INTERVAL"]
+signatures = ["DATETRUNC(@text: TEXT, INTERVAL, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
@@ -563,7 +563,7 @@ reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('1 day' AS IN
 
 [[rule]]
 id = "duckdb.catalog.datetrunc-3"
-signatures = ["DATETRUNC(@text, TIMESTAMP, _...) -> TIMESTAMP"]
+signatures = ["DATETRUNC(@text: TEXT, TIMESTAMP, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
@@ -573,7 +573,7 @@ reasoning = "DuckDB describes datetrunc(CAST('a' AS VARCHAR), CAST('2024-01-02 1
 
 [[rule]]
 id = "duckdb.catalog.datetrunc-4"
-signatures = ["DATETRUNC(@text, TIMESTAMPTZ, _...) -> TIMESTAMPTZ"]
+signatures = ["DATETRUNC(@text: TEXT, TIMESTAMPTZ, _...) -> TIMESTAMPTZ"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): datetrunc"
@@ -643,7 +643,7 @@ reasoning = "DuckDB describes decade(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP 
 
 [[rule]]
 id = "duckdb.catalog.decimal-average"
-signatures = ["DECIMAL_AVERAGE(_...) -> DECIMAL"]
+signatures = ["DECIMAL_AVERAGE(_: DECIMAL, _...) -> DECIMAL"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): decimal_average"
@@ -653,7 +653,7 @@ reasoning = "DuckDB describes decimal_average(CAST(1 AS DECIMAL)) as DECIMAL."
 
 [[rule]]
 id = "duckdb.catalog.decode"
-signatures = ["DECODE(_...) -> VARCHAR"]
+signatures = ["DECODE(_: VARBINARY, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): decode"
@@ -663,7 +663,7 @@ reasoning = "DuckDB describes decode(CAST('a' AS BLOB), CAST('a' AS VARCHAR)) as
 
 [[rule]]
 id = "duckdb.catalog.editdist3"
-signatures = ["EDITDIST3(_...) -> BIGINT"]
+signatures = ["EDITDIST3(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): editdist3"
@@ -673,7 +673,7 @@ reasoning = "DuckDB describes editdist3(CAST('a' AS VARCHAR), CAST('a' AS VARCHA
 
 [[rule]]
 id = "duckdb.catalog.encode"
-signatures = ["ENCODE(_...) -> VARBINARY"]
+signatures = ["ENCODE(_: TEXT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): encode"
@@ -683,7 +683,7 @@ reasoning = "DuckDB describes encode(CAST('a' AS VARCHAR)) as VARBINARY."
 
 [[rule]]
 id = "duckdb.catalog.ends-with"
-signatures = ["ENDS_WITH(_...) -> BOOLEAN"]
+signatures = ["ENDS_WITH(_: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ends_with"
@@ -743,7 +743,7 @@ reasoning = "DuckDB describes epoch_us(CAST('2024-01-02' AS DATE)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.equi-width-bins"
-signatures = ["EQUI_WIDTH_BINS(@integer | @unsigned | INT128 | UINT128, _...) -> ARRAY<BIGINT>"]
+signatures = ["EQUI_WIDTH_BINS(@integer | @unsigned | INT128 | UINT128, _, _: BIGINT, _: BOOLEAN, _...) -> ARRAY<BIGINT>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): equi_width_bins"
@@ -753,7 +753,7 @@ reasoning = "DuckDB describes equi_width_bins(CAST(1 AS BIGINT), CAST(1 AS BIGIN
 
 [[rule]]
 id = "duckdb.catalog.equi-width-bins-2"
-signatures = ["EQUI_WIDTH_BINS(DOUBLE | FLOAT | REAL, _...) -> ARRAY<DOUBLE>"]
+signatures = ["EQUI_WIDTH_BINS(DOUBLE | FLOAT | REAL, _, _: BIGINT, _: BOOLEAN, _...) -> ARRAY<DOUBLE>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): equi_width_bins"
@@ -763,7 +763,7 @@ reasoning = "DuckDB describes equi_width_bins(CAST(1 AS DOUBLE), CAST(1 AS DOUBL
 
 [[rule]]
 id = "duckdb.catalog.equi-width-bins-3"
-signatures = ["EQUI_WIDTH_BINS(TIMESTAMP, _...) -> ARRAY<TIMESTAMP>"]
+signatures = ["EQUI_WIDTH_BINS(TIMESTAMP, _, _: BIGINT, _: BOOLEAN, _...) -> ARRAY<TIMESTAMP>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): equi_width_bins"
@@ -783,7 +783,7 @@ reasoning = "DuckDB describes era(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP WIT
 
 [[rule]]
 id = "duckdb.catalog.even"
-signatures = ["EVEN(_...) -> DOUBLE"]
+signatures = ["EVEN(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): even"
@@ -793,7 +793,7 @@ reasoning = "DuckDB describes even(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.exp"
-signatures = ["EXP(_...) -> DOUBLE"]
+signatures = ["EXP(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): exp"
@@ -803,7 +803,7 @@ reasoning = "DuckDB describes exp(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.factorial"
-signatures = ["FACTORIAL(_...) -> INT128"]
+signatures = ["FACTORIAL(_: INT, _...) -> INT128"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): factorial"
@@ -813,7 +813,7 @@ reasoning = "DuckDB describes factorial(CAST(1 AS INTEGER)) as INT128."
 
 [[rule]]
 id = "duckdb.catalog.favg"
-signatures = ["FAVG(_...) -> DOUBLE"]
+signatures = ["FAVG(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): favg"
@@ -833,7 +833,7 @@ reasoning = "DuckDB describes first(CAST(1 AS DECIMAL)) as DECIMAL."
 
 [[rule]]
 id = "duckdb.catalog.format-bytes"
-signatures = ["FORMAT_BYTES(_...) -> VARCHAR"]
+signatures = ["FORMAT_BYTES(_: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): format_bytes"
@@ -843,7 +843,7 @@ reasoning = "DuckDB describes format_bytes(CAST(1 AS BIGINT)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.from-base64"
-signatures = ["FROM_BASE64(_...) -> VARBINARY"]
+signatures = ["FROM_BASE64(_: TEXT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): from_base64"
@@ -853,7 +853,7 @@ reasoning = "DuckDB describes from_base64(CAST('a' AS VARCHAR)) as VARBINARY."
 
 [[rule]]
 id = "duckdb.catalog.from-binary"
-signatures = ["FROM_BINARY(_...) -> VARBINARY"]
+signatures = ["FROM_BINARY(_: TEXT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): from_binary"
@@ -863,7 +863,7 @@ reasoning = "DuckDB describes from_binary(CAST('a' AS VARCHAR)) as VARBINARY."
 
 [[rule]]
 id = "duckdb.catalog.from-hex"
-signatures = ["FROM_HEX(_...) -> VARBINARY"]
+signatures = ["FROM_HEX(_: TEXT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): from_hex"
@@ -873,7 +873,7 @@ reasoning = "DuckDB describes from_hex(CAST('a' AS VARCHAR)) as VARBINARY."
 
 [[rule]]
 id = "duckdb.catalog.fsum"
-signatures = ["FSUM(_...) -> DOUBLE"]
+signatures = ["FSUM(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): fsum"
@@ -883,7 +883,7 @@ reasoning = "DuckDB describes fsum(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.gamma"
-signatures = ["GAMMA(_...) -> DOUBLE"]
+signatures = ["GAMMA(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): gamma"
@@ -923,7 +923,7 @@ reasoning = "DuckDB describes generate_series(CAST('2024-01-02 10:00:00+00' AS T
 
 [[rule]]
 id = "duckdb.catalog.get-bit"
-signatures = ["GET_BIT(_...) -> INT"]
+signatures = ["GET_BIT(_: BIT, _: INT, _...) -> INT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): get_bit"
@@ -933,7 +933,7 @@ reasoning = "DuckDB describes get_bit(CAST('101' AS BIT), CAST(1 AS INTEGER)) as
 
 [[rule]]
 id = "duckdb.catalog.hamming"
-signatures = ["HAMMING(_...) -> BIGINT"]
+signatures = ["HAMMING(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): hamming"
@@ -963,7 +963,7 @@ reasoning = "DuckDB describes hour(CAST('2024-01-02' AS DATE)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.icu-sort-key"
-signatures = ["ICU_SORT_KEY(_...) -> VARCHAR"]
+signatures = ["ICU_SORT_KEY(_: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): icu_sort_key"
@@ -973,7 +973,7 @@ reasoning = "DuckDB describes icu_sort_key(CAST('a' AS VARCHAR), CAST('a' AS VAR
 
 [[rule]]
 id = "duckdb.catalog.ilike-escape"
-signatures = ["ILIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["ILIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ilike_escape"
@@ -983,7 +983,7 @@ reasoning = "DuckDB describes ilike_escape(CAST('a' AS VARCHAR), CAST('a' AS VAR
 
 [[rule]]
 id = "duckdb.catalog.in-search-path"
-signatures = ["IN_SEARCH_PATH(_...) -> BOOLEAN"]
+signatures = ["IN_SEARCH_PATH(_: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): in_search_path"
@@ -993,7 +993,7 @@ reasoning = "DuckDB describes in_search_path(CAST('a' AS VARCHAR), CAST('a' AS V
 
 [[rule]]
 id = "duckdb.catalog.instr"
-signatures = ["INSTR(_...) -> BIGINT"]
+signatures = ["INSTR(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): instr"
@@ -1053,7 +1053,7 @@ reasoning = "DuckDB describes isoyear(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP
 
 [[rule]]
 id = "duckdb.catalog.jaccard"
-signatures = ["JACCARD(_...) -> DOUBLE"]
+signatures = ["JACCARD(_: TEXT, _: TEXT, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): jaccard"
@@ -1063,7 +1063,7 @@ reasoning = "DuckDB describes jaccard(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)
 
 [[rule]]
 id = "duckdb.catalog.jaro-similarity"
-signatures = ["JARO_SIMILARITY(_...) -> DOUBLE"]
+signatures = ["JARO_SIMILARITY(_: TEXT, _: TEXT, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): jaro_similarity"
@@ -1073,7 +1073,7 @@ reasoning = "DuckDB describes jaro_similarity(CAST('a' AS VARCHAR), CAST('a' AS 
 
 [[rule]]
 id = "duckdb.catalog.jaro-winkler-similarity"
-signatures = ["JARO_WINKLER_SIMILARITY(_...) -> DOUBLE"]
+signatures = ["JARO_WINKLER_SIMILARITY(_: TEXT, _: TEXT, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): jaro_winkler_similarity"
@@ -1133,7 +1133,7 @@ reasoning = "DuckDB describes json_contains(CAST('a' AS VARCHAR), CAST('a' AS VA
 
 [[rule]]
 id = "duckdb.catalog.json-deep-merge"
-signatures = ["JSON_DEEP_MERGE(_...) -> JSON"]
+signatures = ["JSON_DEEP_MERGE(_: JSON, _: JSON, _: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_deep_merge"
@@ -1143,7 +1143,7 @@ reasoning = "DuckDB describes json_deep_merge(CAST(NULL AS JSON), CAST(NULL AS J
 
 [[rule]]
 id = "duckdb.catalog.json-deserialize-sql"
-signatures = ["JSON_DESERIALIZE_SQL(_...) -> VARCHAR"]
+signatures = ["JSON_DESERIALIZE_SQL(_: JSON, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_deserialize_sql"
@@ -1433,7 +1433,7 @@ reasoning = "DuckDB describes json_extract_string(CAST('a' AS VARCHAR), CAST(NUL
 
 [[rule]]
 id = "duckdb.catalog.json-insert"
-signatures = ["JSON_INSERT(_...) -> JSON"]
+signatures = ["JSON_INSERT(_: JSON, _: TEXT, _: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_insert"
@@ -1463,7 +1463,7 @@ reasoning = "DuckDB describes json_keys(CAST('a' AS VARCHAR), CAST('a' AS VARCHA
 
 [[rule]]
 id = "duckdb.catalog.json-merge-patch"
-signatures = ["JSON_MERGE_PATCH(_...) -> JSON"]
+signatures = ["JSON_MERGE_PATCH(_: JSON, _: JSON, _: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_merge_patch"
@@ -1473,7 +1473,7 @@ reasoning = "DuckDB describes json_merge_patch(CAST(NULL AS JSON), CAST(NULL AS 
 
 [[rule]]
 id = "duckdb.catalog.json-merge-patch-diff"
-signatures = ["JSON_MERGE_PATCH_DIFF(_...) -> JSON"]
+signatures = ["JSON_MERGE_PATCH_DIFF(_: JSON, _: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_merge_patch_diff"
@@ -1483,7 +1483,7 @@ reasoning = "DuckDB describes json_merge_patch_diff(CAST(NULL AS JSON), CAST(NUL
 
 [[rule]]
 id = "duckdb.catalog.json-normalize"
-signatures = ["JSON_NORMALIZE(_...) -> VARCHAR"]
+signatures = ["JSON_NORMALIZE(_: JSON, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_normalize"
@@ -1493,7 +1493,7 @@ reasoning = "DuckDB describes json_normalize(CAST(NULL AS JSON)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.json-pretty"
-signatures = ["JSON_PRETTY(_...) -> VARCHAR"]
+signatures = ["JSON_PRETTY(_: JSON, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_pretty"
@@ -1503,7 +1503,7 @@ reasoning = "DuckDB describes json_pretty(CAST(NULL AS JSON)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.json-remove"
-signatures = ["JSON_REMOVE(_...) -> JSON"]
+signatures = ["JSON_REMOVE(_: JSON, _: TEXT, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_remove"
@@ -1513,7 +1513,7 @@ reasoning = "DuckDB describes json_remove(CAST(NULL AS JSON), CAST('a' AS VARCHA
 
 [[rule]]
 id = "duckdb.catalog.json-replace"
-signatures = ["JSON_REPLACE(_...) -> JSON"]
+signatures = ["JSON_REPLACE(_: JSON, _: TEXT, _: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_replace"
@@ -1523,7 +1523,7 @@ reasoning = "DuckDB describes json_replace(CAST(NULL AS JSON), CAST('a' AS VARCH
 
 [[rule]]
 id = "duckdb.catalog.json-serialize-plan"
-signatures = ["JSON_SERIALIZE_PLAN(_...) -> JSON"]
+signatures = ["JSON_SERIALIZE_PLAN(_: TEXT, _: BOOLEAN, _: BOOLEAN, _: BOOLEAN, _: BOOLEAN, _: BOOLEAN, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_serialize_plan"
@@ -1533,7 +1533,7 @@ reasoning = "DuckDB describes json_serialize_plan(CAST('a' AS VARCHAR), CAST('tr
 
 [[rule]]
 id = "duckdb.catalog.json-serialize-sql"
-signatures = ["JSON_SERIALIZE_SQL(_...) -> JSON"]
+signatures = ["JSON_SERIALIZE_SQL(_: TEXT, _: BOOLEAN, _: BOOLEAN, _: BOOLEAN, _: BOOLEAN, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_serialize_sql"
@@ -1543,7 +1543,7 @@ reasoning = "DuckDB describes json_serialize_sql(CAST('a' AS VARCHAR), CAST('tru
 
 [[rule]]
 id = "duckdb.catalog.json-set"
-signatures = ["JSON_SET(_...) -> JSON"]
+signatures = ["JSON_SET(_: JSON, _: TEXT, _: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_set"
@@ -1553,7 +1553,7 @@ reasoning = "DuckDB describes json_set(CAST(NULL AS JSON), CAST('a' AS VARCHAR),
 
 [[rule]]
 id = "duckdb.catalog.json-strip-nulls"
-signatures = ["JSON_STRIP_NULLS(_...) -> JSON"]
+signatures = ["JSON_STRIP_NULLS(_: JSON, _...) -> JSON"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): json_strip_nulls"
@@ -1693,7 +1693,7 @@ reasoning = "DuckDB describes julian(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP 
 
 [[rule]]
 id = "duckdb.catalog.kahan-sum"
-signatures = ["KAHAN_SUM(_...) -> DOUBLE"]
+signatures = ["KAHAN_SUM(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kahan_sum"
@@ -1703,7 +1703,7 @@ reasoning = "DuckDB describes kahan_sum(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.kurtosis"
-signatures = ["KURTOSIS(_...) -> DOUBLE"]
+signatures = ["KURTOSIS(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis"
@@ -1713,7 +1713,7 @@ reasoning = "DuckDB describes kurtosis(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.kurtosis-pop"
-signatures = ["KURTOSIS_POP(_...) -> DOUBLE"]
+signatures = ["KURTOSIS_POP(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis_pop"
@@ -1743,7 +1743,7 @@ reasoning = "DuckDB describes last_day(CAST('2024-01-02 10:00:00+00' AS TIMESTAM
 
 [[rule]]
 id = "duckdb.catalog.lcase"
-signatures = ["LCASE(_...) -> VARCHAR"]
+signatures = ["LCASE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): lcase"
@@ -1753,7 +1753,7 @@ reasoning = "DuckDB describes lcase(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.left"
-signatures = ["LEFT(_...) -> VARCHAR"]
+signatures = ["LEFT(_: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): left"
@@ -1763,7 +1763,7 @@ reasoning = "DuckDB describes left(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as V
 
 [[rule]]
 id = "duckdb.catalog.left-grapheme"
-signatures = ["LEFT_GRAPHEME(_...) -> VARCHAR"]
+signatures = ["LEFT_GRAPHEME(_: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): left_grapheme"
@@ -1773,7 +1773,7 @@ reasoning = "DuckDB describes left_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIGI
 
 [[rule]]
 id = "duckdb.catalog.len"
-signatures = ["LEN(@text | BIT, _...) -> BIGINT"]
+signatures = ["LEN(@text | BIT: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): len"
@@ -1783,7 +1783,7 @@ reasoning = "DuckDB describes len(CAST('101' AS BIT)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.length-grapheme"
-signatures = ["LENGTH_GRAPHEME(_...) -> BIGINT"]
+signatures = ["LENGTH_GRAPHEME(_: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): length_grapheme"
@@ -1793,7 +1793,7 @@ reasoning = "DuckDB describes length_grapheme(CAST('a' AS VARCHAR)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.levenshtein"
-signatures = ["LEVENSHTEIN(_...) -> BIGINT"]
+signatures = ["LEVENSHTEIN(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): levenshtein"
@@ -1803,7 +1803,7 @@ reasoning = "DuckDB describes levenshtein(CAST('a' AS VARCHAR), CAST('a' AS VARC
 
 [[rule]]
 id = "duckdb.catalog.lgamma"
-signatures = ["LGAMMA(_...) -> DOUBLE"]
+signatures = ["LGAMMA(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): lgamma"
@@ -1813,7 +1813,7 @@ reasoning = "DuckDB describes lgamma(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.like-escape"
-signatures = ["LIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["LIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): like_escape"
@@ -1823,7 +1823,7 @@ reasoning = "DuckDB describes like_escape(CAST('a' AS VARCHAR), CAST('a' AS VARC
 
 [[rule]]
 id = "duckdb.catalog.list-element"
-signatures = ["LIST_ELEMENT(@text, _...) -> VARCHAR"]
+signatures = ["LIST_ELEMENT(@text: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_element"
@@ -1833,7 +1833,7 @@ reasoning = "DuckDB describes list_element(CAST('a' AS VARCHAR), CAST(1 AS BIGIN
 
 [[rule]]
 id = "duckdb.catalog.list-extract"
-signatures = ["LIST_EXTRACT(@text, _...) -> VARCHAR"]
+signatures = ["LIST_EXTRACT(@text: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): list_extract"
@@ -1843,7 +1843,7 @@ reasoning = "DuckDB describes list_extract(CAST('a' AS VARCHAR), CAST(1 AS BIGIN
 
 [[rule]]
 id = "duckdb.catalog.ln"
-signatures = ["LN(_...) -> DOUBLE"]
+signatures = ["LN(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ln"
@@ -1853,7 +1853,7 @@ reasoning = "DuckDB describes ln(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.log"
-signatures = ["LOG(_...) -> DOUBLE"]
+signatures = ["LOG(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): log"
@@ -1863,7 +1863,7 @@ reasoning = "DuckDB describes log(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBL
 
 [[rule]]
 id = "duckdb.catalog.log10"
-signatures = ["LOG10(_...) -> DOUBLE"]
+signatures = ["LOG10(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): log10"
@@ -1873,7 +1873,7 @@ reasoning = "DuckDB describes log10(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.log2"
-signatures = ["LOG2(_...) -> DOUBLE"]
+signatures = ["LOG2(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): log2"
@@ -1883,7 +1883,7 @@ reasoning = "DuckDB describes log2(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.lpad"
-signatures = ["LPAD(_...) -> VARCHAR"]
+signatures = ["LPAD(_: TEXT, _: INT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): lpad"
@@ -1893,7 +1893,7 @@ reasoning = "DuckDB describes lpad(CAST('a' AS VARCHAR), CAST(1 AS INTEGER), CAS
 
 [[rule]]
 id = "duckdb.catalog.ltrim"
-signatures = ["LTRIM(_...) -> VARCHAR"]
+signatures = ["LTRIM(_: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ltrim"
@@ -1903,7 +1903,7 @@ reasoning = "DuckDB describes ltrim(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) 
 
 [[rule]]
 id = "duckdb.catalog.make-date"
-signatures = ["MAKE_DATE(@integer | @unsigned | INT128 | UINT128, _...) -> DATE"]
+signatures = ["MAKE_DATE(@integer | @unsigned | INT128 | UINT128, _: BIGINT, _: BIGINT, _...) -> DATE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_date"
@@ -1913,7 +1913,7 @@ reasoning = "DuckDB describes make_date(CAST(1 AS INTEGER)) as DATE."
 
 [[rule]]
 id = "duckdb.catalog.make-time"
-signatures = ["MAKE_TIME(_...) -> TIME"]
+signatures = ["MAKE_TIME(_: BIGINT, _: BIGINT, _: DOUBLE, _...) -> TIME"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_time"
@@ -1923,7 +1923,7 @@ reasoning = "DuckDB describes make_time(CAST(1 AS BIGINT), CAST(1 AS BIGINT), CA
 
 [[rule]]
 id = "duckdb.catalog.make-timestamp"
-signatures = ["MAKE_TIMESTAMP(_...) -> TIMESTAMP"]
+signatures = ["MAKE_TIMESTAMP(_: BIGINT, _: BIGINT, _: BIGINT, _: BIGINT, _: BIGINT, _: DOUBLE, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamp"
@@ -1933,7 +1933,7 @@ reasoning = "DuckDB describes make_timestamp(CAST(1 AS BIGINT), CAST(1 AS BIGINT
 
 [[rule]]
 id = "duckdb.catalog.make-timestamp-ms"
-signatures = ["MAKE_TIMESTAMP_MS(_...) -> TIMESTAMP"]
+signatures = ["MAKE_TIMESTAMP_MS(_: BIGINT, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamp_ms"
@@ -1943,7 +1943,7 @@ reasoning = "DuckDB describes make_timestamp_ms(CAST(1 AS BIGINT)) as TIMESTAMP.
 
 [[rule]]
 id = "duckdb.catalog.make-timestamptz"
-signatures = ["MAKE_TIMESTAMPTZ(_...) -> TIMESTAMPTZ"]
+signatures = ["MAKE_TIMESTAMPTZ(_: BIGINT, _: BIGINT, _: BIGINT, _: BIGINT, _: BIGINT, _: DOUBLE, _: TEXT, _...) -> TIMESTAMPTZ"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): make_timestamptz"
@@ -1953,7 +1953,7 @@ reasoning = "DuckDB describes make_timestamptz(CAST(1 AS BIGINT), CAST(1 AS BIGI
 
 [[rule]]
 id = "duckdb.catalog.md5"
-signatures = ["MD5(_...) -> VARCHAR"]
+signatures = ["MD5(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): md5"
@@ -1963,7 +1963,7 @@ reasoning = "DuckDB describes md5(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.md5-number"
-signatures = ["MD5_NUMBER(_...) -> UINT128"]
+signatures = ["MD5_NUMBER(_: TEXT, _...) -> UINT128"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): md5_number"
@@ -2073,7 +2073,7 @@ reasoning = "DuckDB describes minute(CAST('2024-01-02' AS DATE)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.mismatches"
-signatures = ["MISMATCHES(_...) -> BIGINT"]
+signatures = ["MISMATCHES(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): mismatches"
@@ -2113,7 +2113,7 @@ reasoning = "DuckDB describes nanosecond(CAST('2024-01-02' AS DATE)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.nfc-normalize"
-signatures = ["NFC_NORMALIZE(_...) -> VARCHAR"]
+signatures = ["NFC_NORMALIZE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): nfc_normalize"
@@ -2123,7 +2123,7 @@ reasoning = "DuckDB describes nfc_normalize(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.normalized-interval"
-signatures = ["NORMALIZED_INTERVAL(_...) -> INTERVAL"]
+signatures = ["NORMALIZED_INTERVAL(_: INTERVAL, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): normalized_interval"
@@ -2133,7 +2133,7 @@ reasoning = "DuckDB describes normalized_interval(CAST('1 day' AS INTERVAL)) as 
 
 [[rule]]
 id = "duckdb.catalog.not-ilike-escape"
-signatures = ["NOT_ILIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["NOT_ILIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): not_ilike_escape"
@@ -2143,7 +2143,7 @@ reasoning = "DuckDB describes not_ilike_escape(CAST('a' AS VARCHAR), CAST('a' AS
 
 [[rule]]
 id = "duckdb.catalog.not-like-escape"
-signatures = ["NOT_LIKE_ESCAPE(_...) -> BOOLEAN"]
+signatures = ["NOT_LIKE_ESCAPE(_: TEXT, _: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): not_like_escape"
@@ -2153,7 +2153,7 @@ reasoning = "DuckDB describes not_like_escape(CAST('a' AS VARCHAR), CAST('a' AS 
 
 [[rule]]
 id = "duckdb.catalog.ord"
-signatures = ["ORD(_...) -> INT"]
+signatures = ["ORD(_: TEXT, _...) -> INT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ord"
@@ -2163,7 +2163,7 @@ reasoning = "DuckDB describes ord(CAST('a' AS VARCHAR)) as INT."
 
 [[rule]]
 id = "duckdb.catalog.parse-dirname"
-signatures = ["PARSE_DIRNAME(_...) -> VARCHAR"]
+signatures = ["PARSE_DIRNAME(_: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_dirname"
@@ -2173,7 +2173,7 @@ reasoning = "DuckDB describes parse_dirname(CAST('a' AS VARCHAR), CAST('a' AS VA
 
 [[rule]]
 id = "duckdb.catalog.parse-dirpath"
-signatures = ["PARSE_DIRPATH(_...) -> VARCHAR"]
+signatures = ["PARSE_DIRPATH(_: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_dirpath"
@@ -2183,7 +2183,7 @@ reasoning = "DuckDB describes parse_dirpath(CAST('a' AS VARCHAR), CAST('a' AS VA
 
 [[rule]]
 id = "duckdb.catalog.parse-filename"
-signatures = ["PARSE_FILENAME(_...) -> VARCHAR"]
+signatures = ["PARSE_FILENAME(_: TEXT, _, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_filename"
@@ -2193,7 +2193,7 @@ reasoning = "DuckDB describes parse_filename(CAST('a' AS VARCHAR), CAST('a' AS V
 
 [[rule]]
 id = "duckdb.catalog.parse-formatted-bytes"
-signatures = ["PARSE_FORMATTED_BYTES(_...) -> UBIGINT"]
+signatures = ["PARSE_FORMATTED_BYTES(_: TEXT, _...) -> UBIGINT"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_formatted_bytes"
@@ -2203,7 +2203,7 @@ reasoning = "DuckDB describes parse_formatted_bytes(CAST('a' AS VARCHAR)) as UBI
 
 [[rule]]
 id = "duckdb.catalog.parse-path"
-signatures = ["PARSE_PATH(_...) -> ARRAY<VARCHAR>"]
+signatures = ["PARSE_PATH(_: TEXT, _: TEXT, _...) -> ARRAY<VARCHAR>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): parse_path"
@@ -2213,7 +2213,7 @@ reasoning = "DuckDB describes parse_path(CAST('a' AS VARCHAR), CAST('a' AS VARCH
 
 [[rule]]
 id = "duckdb.catalog.path-join"
-signatures = ["PATH_JOIN(_...) -> VARCHAR"]
+signatures = ["PATH_JOIN(_: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): path_join"
@@ -2223,7 +2223,7 @@ reasoning = "DuckDB describes path_join(CAST('a' AS VARCHAR), CAST('a' AS VARCHA
 
 [[rule]]
 id = "duckdb.catalog.pow"
-signatures = ["POW(_...) -> DOUBLE"]
+signatures = ["POW(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): pow"
@@ -2233,7 +2233,7 @@ reasoning = "DuckDB describes pow(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOUBL
 
 [[rule]]
 id = "duckdb.catalog.power"
-signatures = ["POWER(_...) -> DOUBLE"]
+signatures = ["POWER(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): power"
@@ -2243,7 +2243,7 @@ reasoning = "DuckDB describes power(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as DOU
 
 [[rule]]
 id = "duckdb.catalog.prefix"
-signatures = ["PREFIX(_...) -> BOOLEAN"]
+signatures = ["PREFIX(_: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): prefix"
@@ -2253,7 +2253,7 @@ reasoning = "DuckDB describes prefix(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR))
 
 [[rule]]
 id = "duckdb.catalog.product"
-signatures = ["PRODUCT(_...) -> DOUBLE"]
+signatures = ["PRODUCT(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): product"
@@ -2303,7 +2303,7 @@ reasoning = "DuckDB describes range(CAST('2024-01-02 10:00:00+00' AS TIMESTAMP W
 
 [[rule]]
 id = "duckdb.catalog.regexp-escape"
-signatures = ["REGEXP_ESCAPE(_...) -> VARCHAR"]
+signatures = ["REGEXP_ESCAPE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regexp_escape"
@@ -2313,7 +2313,7 @@ reasoning = "DuckDB describes regexp_escape(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.regr-avgx"
-signatures = ["REGR_AVGX(_...) -> DOUBLE"]
+signatures = ["REGR_AVGX(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgx"
@@ -2323,7 +2323,7 @@ reasoning = "DuckDB describes regr_avgx(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as
 
 [[rule]]
 id = "duckdb.catalog.regr-avgy"
-signatures = ["REGR_AVGY(_...) -> DOUBLE"]
+signatures = ["REGR_AVGY(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgy"
@@ -2333,7 +2333,7 @@ reasoning = "DuckDB describes regr_avgy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as
 
 [[rule]]
 id = "duckdb.catalog.regr-intercept"
-signatures = ["REGR_INTERCEPT(_...) -> DOUBLE"]
+signatures = ["REGR_INTERCEPT(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_intercept"
@@ -2343,7 +2343,7 @@ reasoning = "DuckDB describes regr_intercept(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE
 
 [[rule]]
 id = "duckdb.catalog.regr-r2"
-signatures = ["REGR_R2(_...) -> DOUBLE"]
+signatures = ["REGR_R2(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_r2"
@@ -2353,7 +2353,7 @@ reasoning = "DuckDB describes regr_r2(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as D
 
 [[rule]]
 id = "duckdb.catalog.regr-slope"
-signatures = ["REGR_SLOPE(_...) -> DOUBLE"]
+signatures = ["REGR_SLOPE(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_slope"
@@ -2363,7 +2363,7 @@ reasoning = "DuckDB describes regr_slope(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) a
 
 [[rule]]
 id = "duckdb.catalog.regr-sxx"
-signatures = ["REGR_SXX(_...) -> DOUBLE"]
+signatures = ["REGR_SXX(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxx"
@@ -2373,7 +2373,7 @@ reasoning = "DuckDB describes regr_sxx(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as 
 
 [[rule]]
 id = "duckdb.catalog.regr-sxy"
-signatures = ["REGR_SXY(_...) -> DOUBLE"]
+signatures = ["REGR_SXY(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxy"
@@ -2383,7 +2383,7 @@ reasoning = "DuckDB describes regr_sxy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as 
 
 [[rule]]
 id = "duckdb.catalog.regr-syy"
-signatures = ["REGR_SYY(_...) -> DOUBLE"]
+signatures = ["REGR_SYY(_: DOUBLE, _: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_syy"
@@ -2393,7 +2393,7 @@ reasoning = "DuckDB describes regr_syy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as 
 
 [[rule]]
 id = "duckdb.catalog.repeat"
-signatures = ["REPEAT(VARBINARY, _...) -> VARBINARY"]
+signatures = ["REPEAT(VARBINARY: TEXT, _: BIGINT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): repeat"
@@ -2403,7 +2403,7 @@ reasoning = "DuckDB describes repeat(CAST('a' AS BLOB), CAST(1 AS BIGINT)) as VA
 
 [[rule]]
 id = "duckdb.catalog.repeat-2"
-signatures = ["REPEAT(@text, _...) -> VARCHAR"]
+signatures = ["REPEAT(@text: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): repeat"
@@ -2413,7 +2413,7 @@ reasoning = "DuckDB describes repeat(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as
 
 [[rule]]
 id = "duckdb.catalog.reverse"
-signatures = ["REVERSE(_...) -> VARCHAR"]
+signatures = ["REVERSE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): reverse"
@@ -2423,7 +2423,7 @@ reasoning = "DuckDB describes reverse(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.right"
-signatures = ["RIGHT(_...) -> VARCHAR"]
+signatures = ["RIGHT(_: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): right"
@@ -2433,7 +2433,7 @@ reasoning = "DuckDB describes right(CAST('a' AS VARCHAR), CAST(1 AS BIGINT)) as 
 
 [[rule]]
 id = "duckdb.catalog.right-grapheme"
-signatures = ["RIGHT_GRAPHEME(_...) -> VARCHAR"]
+signatures = ["RIGHT_GRAPHEME(_: TEXT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): right_grapheme"
@@ -2443,7 +2443,7 @@ reasoning = "DuckDB describes right_grapheme(CAST('a' AS VARCHAR), CAST(1 AS BIG
 
 [[rule]]
 id = "duckdb.catalog.rpad"
-signatures = ["RPAD(_...) -> VARCHAR"]
+signatures = ["RPAD(_: TEXT, _: INT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): rpad"
@@ -2453,7 +2453,7 @@ reasoning = "DuckDB describes rpad(CAST('a' AS VARCHAR), CAST(1 AS INTEGER), CAS
 
 [[rule]]
 id = "duckdb.catalog.rtrim"
-signatures = ["RTRIM(_...) -> VARCHAR"]
+signatures = ["RTRIM(_: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): rtrim"
@@ -2473,7 +2473,7 @@ reasoning = "DuckDB describes second(CAST('2024-01-02' AS DATE)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.sem"
-signatures = ["SEM(_...) -> DOUBLE"]
+signatures = ["SEM(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sem"
@@ -2483,7 +2483,7 @@ reasoning = "DuckDB describes sem(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.set-bit"
-signatures = ["SET_BIT(_...) -> BIT"]
+signatures = ["SET_BIT(_: BIT, _: INT, _: INT, _...) -> BIT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): set_bit"
@@ -2493,7 +2493,7 @@ reasoning = "DuckDB describes set_bit(CAST('101' AS BIT), CAST(1 AS INTEGER), CA
 
 [[rule]]
 id = "duckdb.catalog.sha1"
-signatures = ["SHA1(_...) -> VARCHAR"]
+signatures = ["SHA1(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sha1"
@@ -2503,7 +2503,7 @@ reasoning = "DuckDB describes sha1(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.sha256"
-signatures = ["SHA256(_...) -> VARCHAR"]
+signatures = ["SHA256(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sha256"
@@ -2533,7 +2533,7 @@ reasoning = "DuckDB describes signbit(CAST(1 AS FLOAT)) as BOOLEAN."
 
 [[rule]]
 id = "duckdb.catalog.sinh"
-signatures = ["SINH(_...) -> DOUBLE"]
+signatures = ["SINH(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sinh"
@@ -2543,7 +2543,7 @@ reasoning = "DuckDB describes sinh(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.skewness"
-signatures = ["SKEWNESS(_...) -> DOUBLE"]
+signatures = ["SKEWNESS(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): skewness"
@@ -2553,7 +2553,7 @@ reasoning = "DuckDB describes skewness(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.split"
-signatures = ["SPLIT(_...) -> ARRAY<VARCHAR>"]
+signatures = ["SPLIT(_: TEXT, _: TEXT, _...) -> ARRAY<VARCHAR>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): split"
@@ -2563,7 +2563,7 @@ reasoning = "DuckDB describes split(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR)) 
 
 [[rule]]
 id = "duckdb.catalog.sqrt"
-signatures = ["SQRT(_...) -> DOUBLE"]
+signatures = ["SQRT(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sqrt"
@@ -2573,7 +2573,7 @@ reasoning = "DuckDB describes sqrt(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.starts-with"
-signatures = ["STARTS_WITH(_...) -> BOOLEAN"]
+signatures = ["STARTS_WITH(_: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): starts_with"
@@ -2583,7 +2583,7 @@ reasoning = "DuckDB describes starts_with(CAST('a' AS VARCHAR), CAST('a' AS VARC
 
 [[rule]]
 id = "duckdb.catalog.str-split"
-signatures = ["STR_SPLIT(_...) -> ARRAY<VARCHAR>"]
+signatures = ["STR_SPLIT(_: TEXT, _: TEXT, _...) -> ARRAY<VARCHAR>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): str_split"
@@ -2653,7 +2653,7 @@ reasoning = "DuckDB describes strftime(CAST('a' AS VARCHAR), CAST('2024-01-02 10
 
 [[rule]]
 id = "duckdb.catalog.string-split"
-signatures = ["STRING_SPLIT(_...) -> ARRAY<VARCHAR>"]
+signatures = ["STRING_SPLIT(_: TEXT, _: TEXT, _...) -> ARRAY<VARCHAR>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): string_split"
@@ -2663,7 +2663,7 @@ reasoning = "DuckDB describes string_split(CAST('a' AS VARCHAR), CAST('a' AS VAR
 
 [[rule]]
 id = "duckdb.catalog.string-to-array"
-signatures = ["STRING_TO_ARRAY(_...) -> ARRAY<VARCHAR>"]
+signatures = ["STRING_TO_ARRAY(_: TEXT, _: TEXT, _...) -> ARRAY<VARCHAR>"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): string_to_array"
@@ -2673,7 +2673,7 @@ reasoning = "DuckDB describes string_to_array(CAST('a' AS VARCHAR), CAST('a' AS 
 
 [[rule]]
 id = "duckdb.catalog.strip-accents"
-signatures = ["STRIP_ACCENTS(_...) -> VARCHAR"]
+signatures = ["STRIP_ACCENTS(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strip_accents"
@@ -2683,7 +2683,7 @@ reasoning = "DuckDB describes strip_accents(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.strlen"
-signatures = ["STRLEN(_...) -> BIGINT"]
+signatures = ["STRLEN(_: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strlen"
@@ -2693,7 +2693,7 @@ reasoning = "DuckDB describes strlen(CAST('a' AS VARCHAR)) as BIGINT."
 
 [[rule]]
 id = "duckdb.catalog.strpos"
-signatures = ["STRPOS(_...) -> BIGINT"]
+signatures = ["STRPOS(_: TEXT, _: TEXT, _...) -> BIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strpos"
@@ -2703,7 +2703,7 @@ reasoning = "DuckDB describes strpos(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR))
 
 [[rule]]
 id = "duckdb.catalog.strptime"
-signatures = ["STRPTIME(_...) -> TIMESTAMP"]
+signatures = ["STRPTIME(_: TEXT, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): strptime"
@@ -2713,7 +2713,7 @@ reasoning = "DuckDB describes strptime(CAST('a' AS VARCHAR), CAST(NULL AS VARCHA
 
 [[rule]]
 id = "duckdb.catalog.substring-grapheme"
-signatures = ["SUBSTRING_GRAPHEME(_...) -> VARCHAR"]
+signatures = ["SUBSTRING_GRAPHEME(_: TEXT, _: BIGINT, _: BIGINT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): substring_grapheme"
@@ -2723,7 +2723,7 @@ reasoning = "DuckDB describes substring_grapheme(CAST('a' AS VARCHAR), CAST(1 AS
 
 [[rule]]
 id = "duckdb.catalog.suffix"
-signatures = ["SUFFIX(_...) -> BOOLEAN"]
+signatures = ["SUFFIX(_: TEXT, _: TEXT, _...) -> BOOLEAN"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): suffix"
@@ -2753,7 +2753,7 @@ reasoning = "DuckDB describes sum_no_overflow(CAST(1 AS DECIMAL)) as DECIMAL."
 
 [[rule]]
 id = "duckdb.catalog.sumkahan"
-signatures = ["SUMKAHAN(_...) -> DOUBLE"]
+signatures = ["SUMKAHAN(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "aggregate"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): sumkahan"
@@ -2763,7 +2763,7 @@ reasoning = "DuckDB describes sumkahan(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.tanh"
-signatures = ["TANH(_...) -> DOUBLE"]
+signatures = ["TANH(_: DOUBLE, _...) -> DOUBLE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): tanh"
@@ -2773,7 +2773,7 @@ reasoning = "DuckDB describes tanh(CAST(1 AS DOUBLE)) as DOUBLE."
 
 [[rule]]
 id = "duckdb.catalog.time-bucket"
-signatures = ["TIME_BUCKET(INTERVAL, DATE, _...) -> DATE"]
+signatures = ["TIME_BUCKET(INTERVAL: INTERVAL, DATE, _...) -> DATE"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
@@ -2783,7 +2783,7 @@ reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-
 
 [[rule]]
 id = "duckdb.catalog.time-bucket-2"
-signatures = ["TIME_BUCKET(INTERVAL, TIME, _...) -> TIME"]
+signatures = ["TIME_BUCKET(INTERVAL: INTERVAL, TIME, _...) -> TIME"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
@@ -2793,7 +2793,7 @@ reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('10:00
 
 [[rule]]
 id = "duckdb.catalog.time-bucket-3"
-signatures = ["TIME_BUCKET(INTERVAL, TIMESTAMP, _...) -> TIMESTAMP"]
+signatures = ["TIME_BUCKET(INTERVAL: INTERVAL, TIMESTAMP, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
@@ -2803,7 +2803,7 @@ reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-
 
 [[rule]]
 id = "duckdb.catalog.time-bucket-4"
-signatures = ["TIME_BUCKET(INTERVAL, TIMESTAMPTZ, _...) -> TIMESTAMPTZ"]
+signatures = ["TIME_BUCKET(INTERVAL: INTERVAL, TIMESTAMPTZ, _...) -> TIMESTAMPTZ"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): time_bucket"
@@ -2813,7 +2813,7 @@ reasoning = "DuckDB describes time_bucket(CAST('1 day' AS INTERVAL), CAST('2024-
 
 [[rule]]
 id = "duckdb.catalog.timetz-byte-comparable"
-signatures = ["TIMETZ_BYTE_COMPARABLE(_...) -> UBIGINT"]
+signatures = ["TIMETZ_BYTE_COMPARABLE(_: TIMETZ, _...) -> UBIGINT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): timetz_byte_comparable"
@@ -2903,7 +2903,7 @@ reasoning = "DuckDB describes timezone_minute(CAST('10:00:00' AS TIME)) as BIGIN
 
 [[rule]]
 id = "duckdb.catalog.to-base"
-signatures = ["TO_BASE(_...) -> VARCHAR"]
+signatures = ["TO_BASE(_: BIGINT, _: INT, _: INT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_base"
@@ -2913,7 +2913,7 @@ reasoning = "DuckDB describes to_base(CAST(1 AS BIGINT), CAST(1 AS INTEGER), CAS
 
 [[rule]]
 id = "duckdb.catalog.to-base64"
-signatures = ["TO_BASE64(_...) -> VARCHAR"]
+signatures = ["TO_BASE64(_: VARBINARY, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_base64"
@@ -2973,7 +2973,7 @@ reasoning = "DuckDB describes to_hex(CAST(1 AS UHUGEINT)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.to-hours"
-signatures = ["TO_HOURS(_...) -> INTERVAL"]
+signatures = ["TO_HOURS(_: BIGINT, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_hours"
@@ -2983,7 +2983,7 @@ reasoning = "DuckDB describes to_hours(CAST(1 AS BIGINT)) as INTERVAL."
 
 [[rule]]
 id = "duckdb.catalog.to-microseconds"
-signatures = ["TO_MICROSECONDS(_...) -> INTERVAL"]
+signatures = ["TO_MICROSECONDS(_: BIGINT, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_microseconds"
@@ -3003,7 +3003,7 @@ reasoning = "DuckDB describes to_millennia(CAST(1 AS INTEGER)) as INTERVAL."
 
 [[rule]]
 id = "duckdb.catalog.to-milliseconds"
-signatures = ["TO_MILLISECONDS(_...) -> INTERVAL"]
+signatures = ["TO_MILLISECONDS(_: DOUBLE, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_milliseconds"
@@ -3013,7 +3013,7 @@ reasoning = "DuckDB describes to_milliseconds(CAST(1 AS DOUBLE)) as INTERVAL."
 
 [[rule]]
 id = "duckdb.catalog.to-minutes"
-signatures = ["TO_MINUTES(_...) -> INTERVAL"]
+signatures = ["TO_MINUTES(_: BIGINT, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_minutes"
@@ -3043,7 +3043,7 @@ reasoning = "DuckDB describes to_quarters(CAST(1 AS INTEGER)) as INTERVAL."
 
 [[rule]]
 id = "duckdb.catalog.to-seconds"
-signatures = ["TO_SECONDS(_...) -> INTERVAL"]
+signatures = ["TO_SECONDS(_: DOUBLE, _...) -> INTERVAL"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_seconds"
@@ -3053,7 +3053,7 @@ reasoning = "DuckDB describes to_seconds(CAST(1 AS DOUBLE)) as INTERVAL."
 
 [[rule]]
 id = "duckdb.catalog.to-timestamp"
-signatures = ["TO_TIMESTAMP(_...) -> TIMESTAMPTZ"]
+signatures = ["TO_TIMESTAMP(_: DOUBLE, _...) -> TIMESTAMPTZ"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): to_timestamp"
@@ -3083,7 +3083,7 @@ reasoning = "DuckDB describes to_years(CAST(1 AS INTEGER)) as INTERVAL."
 
 [[rule]]
 id = "duckdb.catalog.translate"
-signatures = ["TRANSLATE(_...) -> VARCHAR"]
+signatures = ["TRANSLATE(_: TEXT, _: TEXT, _: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): translate"
@@ -3093,7 +3093,7 @@ reasoning = "DuckDB describes translate(CAST('a' AS VARCHAR), CAST('a' AS VARCHA
 
 [[rule]]
 id = "duckdb.catalog.try-strptime"
-signatures = ["TRY_STRPTIME(_...) -> TIMESTAMP"]
+signatures = ["TRY_STRPTIME(_: TEXT, _...) -> TIMESTAMP"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): try_strptime"
@@ -3103,7 +3103,7 @@ reasoning = "DuckDB describes try_strptime(CAST('a' AS VARCHAR), CAST(NULL AS VA
 
 [[rule]]
 id = "duckdb.catalog.ucase"
-signatures = ["UCASE(_...) -> VARCHAR"]
+signatures = ["UCASE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): ucase"
@@ -3113,7 +3113,7 @@ reasoning = "DuckDB describes ucase(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.unbin"
-signatures = ["UNBIN(_...) -> VARBINARY"]
+signatures = ["UNBIN(_: TEXT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unbin"
@@ -3123,7 +3123,7 @@ reasoning = "DuckDB describes unbin(CAST('a' AS VARCHAR)) as VARBINARY."
 
 [[rule]]
 id = "duckdb.catalog.unhex"
-signatures = ["UNHEX(_...) -> VARBINARY"]
+signatures = ["UNHEX(_: TEXT, _...) -> VARBINARY"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unhex"
@@ -3133,7 +3133,7 @@ reasoning = "DuckDB describes unhex(CAST('a' AS VARCHAR)) as VARBINARY."
 
 [[rule]]
 id = "duckdb.catalog.unicode"
-signatures = ["UNICODE(_...) -> INT"]
+signatures = ["UNICODE(_: TEXT, _...) -> INT"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): unicode"
@@ -3143,7 +3143,7 @@ reasoning = "DuckDB describes unicode(CAST('a' AS VARCHAR)) as INT."
 
 [[rule]]
 id = "duckdb.catalog.url-decode"
-signatures = ["URL_DECODE(_...) -> VARCHAR"]
+signatures = ["URL_DECODE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): url_decode"
@@ -3153,7 +3153,7 @@ reasoning = "DuckDB describes url_decode(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.url-encode"
-signatures = ["URL_ENCODE(_...) -> VARCHAR"]
+signatures = ["URL_ENCODE(_: TEXT, _...) -> VARCHAR"]
 dialects = ["duckdb"]
 nullability = "strict"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): url_encode"
@@ -3163,7 +3163,7 @@ reasoning = "DuckDB describes url_encode(CAST('a' AS VARCHAR)) as VARCHAR."
 
 [[rule]]
 id = "duckdb.catalog.uuid-extract-timestamp"
-signatures = ["UUID_EXTRACT_TIMESTAMP(_...) -> TIMESTAMPTZ"]
+signatures = ["UUID_EXTRACT_TIMESTAMP(_: UUID, _...) -> TIMESTAMPTZ"]
 dialects = ["duckdb"]
 nullability = "nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): uuid_extract_timestamp"

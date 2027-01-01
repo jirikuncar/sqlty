@@ -124,7 +124,7 @@ reasoning = "The documentation gives each of these a `timestamp with time zone` 
 
 [[rule]]
 id = "postgres.datetime.truncated"
-signatures = ["DATE_TRUNC(_...) -> @trunc(1)"]
+signatures = ["DATE_TRUNC(_: TEXT, _...) -> @trunc(1)"]
 dialects = ["postgres"]
 nullability = "strict"
 reference.postgres = "PostgreSQL 17 documentation, 9.9 Date/Time Functions and Operators, Table 9.33 Date/Time Functions"

@@ -12,9 +12,9 @@ reasoning = "The result is one of the branches, from the second argument on, res
 
 [[rule]]
 id = "sqlite.scalar.common"
-signatures = ["IFNULL(_...) -> @first-known"]
+signatures = ["IFNULL(_: @common...) -> @first-known"]
 dialects = ["sqlite"]
-nullability = "all-arguments"
+nullability = "fallback"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html#ifnull"
@@ -74,7 +74,10 @@ reasoning = "The function returns a floating-point value."
 
 [[rule]]
 id = "sqlite.scalar.text"
-signatures = ["LTRIM | RTRIM | HEX | CHAR | SOUNDEX | SQLITE_VERSION | SQLITE_SOURCE_ID | UNISTR(_...) -> TEXT"]
+signatures = [
+    "LTRIM | RTRIM(_: TEXT, _: TEXT, _...) -> TEXT",
+    "HEX | CHAR | SOUNDEX | SQLITE_VERSION | SQLITE_SOURCE_ID | UNISTR(_...) -> TEXT",
+]
 dialects = ["sqlite"]
 nullability = "strict"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"

@@ -83,7 +83,7 @@ reasoning = "The exact overload returns a DECIMAL."
 
 [[rule]]
 id = "cockroachdb.strings.ends"
-signatures = ["LEFT | RIGHT(_...) -> @text(0)"]
+signatures = ["LEFT | RIGHT(_: TEXT, _: INT, _...) -> @text(0)"]
 dialects = ["cockroachdb"]
 nullability = "strict"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, String and Byte Functions (left(input: bytes, return_set: int) → bytes, right)"
@@ -173,9 +173,9 @@ reasoning = "The result is one of the branches, from the second argument on, res
 
 [[rule]]
 id = "cockroachdb.conditional.common"
-signatures = ["IFNULL(_...) -> @first-known"]
+signatures = ["IFNULL(_: @common...) -> @first-known"]
 dialects = ["cockroachdb"]
-nullability = "all-arguments"
+nullability = "fallback"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Scalar Expressions, COALESCE and IFNULL expressions"
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "scalar-expressions#coalesce-and-ifnull-expressions"

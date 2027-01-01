@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import duckdb
-from signatures import function_rules
+from signatures import function_rules, parameters, slots
 
 from sqlty import core
 
@@ -139,6 +139,11 @@ def family(duckdb_type: str, known: set[str]) -> str | None:
     return "ARRAY" if sql and sql.startswith("ARRAY<") else sql
 
 
+def parameter(duckdb_type: str, known: set[str]) -> str | None:
+    sql = canonical(duckdb_type, known)
+    return "TEXT" if sql == "VARCHAR" else sql
+
+
 def literal(duckdb_type: str) -> str | None:
     base = re.sub(r"\(.*\)$", "", duckdb_type)
     if base in NUMBERS:
@@ -188,6 +193,7 @@ class Rule:
     keys: list[tuple[str, ...]]
     by: int
     example: str
+    parameters: list[str | None]
 
 
 def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
@@ -207,6 +213,9 @@ def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
     for name, typed in sorted(by_name.items()):
         if all(result is None for _, result in typed):
             continue
+        given = parameters(
+            [tuple(parameter(p, known) for p in overload.params) for overload, _ in typed]
+        )
         groups = None
         for by in (0, 1, 2):
             keyed: dict[tuple[str, ...], tuple[str | None, Overload]] = {}
@@ -236,7 +245,7 @@ def rules(conn: duckdb.DuckDBPyConnection) -> tuple[list[Rule], list[str]]:
             example = _call(overload, lambda p: literal(p) or f"CAST(NULL AS {p})")
             rule = merged.setdefault(
                 (result, nullability, key if by == 2 else ()),
-                Rule(name, result, nullability, [], by, example),
+                Rule(name, result, nullability, [], by, example, given),
             )
             rule.keys.append(key)
         out.extend(merged.values())
@@ -308,15 +317,15 @@ def _example(rule: Rule) -> str:
 def signature(rule: Rule) -> str:
     match rule.by:
         case 0:
-            slots = []
+            operands = []
         case 1:
-            slots = [sorted({t for key in rule.keys for t in predicate(key[0])})]
+            operands = [sorted({t for key in rule.keys for t in predicate(key[0])})]
         case _ if len(rule.keys) > 1:
             raise ValueError(f"{rule.name}: several argument pairs give {rule.result}")
         case _:
-            slots = [predicate(key) for key in rule.keys[0]]
-    operands = [*(" | ".join(types) for types in slots), "_..."]
-    return f"{rule.name.upper()}({', '.join(operands)}) -> {rule.result}"
+            operands = [predicate(key) for key in rule.keys[0]]
+    types = [" | ".join(operand) for operand in operands]
+    return f"{rule.name.upper()}({slots(types, rule.parameters)}) -> {rule.result}"
 
 
 def mdtest(rules: list[Rule]) -> str:

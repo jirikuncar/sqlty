@@ -448,3 +448,32 @@ SELECT E'it\'s ?', id FROM users WHERE name = %s
 SELECT %s::text
 -- params: 1: str (TEXT)
 ```
+
+## Function arguments
+
+The rule of a function types its placeholders by position.
+
+```sql
+SELECT lower(%s) AS a, left(%s, %s) AS b, to_char(born, %s) AS c FROM users
+-- params: 1: str (TEXT)
+-- params: 2: str (TEXT)
+-- params: 3: int (INT)
+-- params: 4: str (TEXT)
+
+SELECT trim(both %s from name) AS a, btrim('\x00'::bytea, %s) AS b FROM users
+-- params: 1: None (None)
+-- params: 2: bytes (BYTEA)
+
+SELECT coalesce(age, %s) AS a, nullif(%s, name) AS b, greatest(born, %s, %s) AS c FROM users
+-- params: 1: int (INT)
+-- params: 2: str (TEXT)
+-- params: 3: datetime.date (DATE)
+-- params: 4: datetime.date (DATE)
+
+SELECT coalesce(%s, %s) AS a
+-- params: 1: None (None) NULL
+-- params: 2: None (None)
+
+SELECT id FROM generate_series(%s, age) AS id, users
+-- params: 1: int (INT)
+```

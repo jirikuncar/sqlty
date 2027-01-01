@@ -2,8 +2,8 @@
 
 [[rule]]
 id = "common.conditional.common"
-signatures = ["COALESCE(_...) -> @first-known"]
-nullability = "all-arguments"
+signatures = ["COALESCE(_: @common...) -> @first-known"]
+nullability = "fallback"
 reference.postgres = "PostgreSQL 17 documentation, 9.18.2 COALESCE"
 versions.postgres = ">=0"
 docs.postgres = "functions-conditional.html#FUNCTIONS-COALESCE-NVL-IFNULL"
@@ -11,7 +11,7 @@ reasoning = "The arguments resolve to one common type, the first known argument'
 
 [[rule]]
 id = "common.conditional.nullif"
-signatures = ["NULLIF(_...) -> @same(0)"]
+signatures = ["NULLIF(_: @common, _: @common, _...) -> @same(0)"]
 nullability = "nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.18.3 NULLIF"
 versions.postgres = ">=0"

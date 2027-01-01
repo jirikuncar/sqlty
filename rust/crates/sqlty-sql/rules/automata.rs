@@ -123,8 +123,8 @@ impl Pool {
         }
         let given = |side: usize, state: usize| {
             live.iter().copied().filter(move |p| match side {
-                0 => p.rule.shape.left_parameter.is_some() && admits(&p.rule.shape.right, state),
-                _ => p.rule.shape.right_parameter.is_some() && admits(&p.rule.shape.left, state),
+                0 => p.rule.shape.parameter(0).is_some() && admits(&p.rule.shape.right, state),
+                _ => p.rule.shape.parameter(1).is_some() && admits(&p.rule.shape.left, state),
             })
         };
         let lefts: Vec<usize> = (right.members.iter())

@@ -12,7 +12,7 @@ reasoning = "`<=>` is NULL-safe equality: it gives 1 or 0, never NULL."
 
 [[rule]]
 id = "mysql.comparison.common"
-signatures = ["GREATEST | LEAST(_...) -> @first-known"]
+signatures = ["GREATEST | LEAST(_: @common...) -> @first-known"]
 dialects = ["mysql"]
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.4.2 Comparison Functions and Operators"

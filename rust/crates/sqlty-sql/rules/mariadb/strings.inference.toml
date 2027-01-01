@@ -2,7 +2,10 @@
 
 [[rule]]
 id = "mariadb.strings.text"
-signatures = ["CHR | NATURAL_SORT_KEY | TO_CHAR | PASSWORD | OLD_PASSWORD(_...) -> TEXT"]
+signatures = [
+    "CHR | NATURAL_SORT_KEY | PASSWORD | OLD_PASSWORD(_...) -> TEXT",
+    "TO_CHAR(_, _: TEXT, _...) -> TEXT",
+]
 dialects = ["mariadb"]
 nullability = "strict"
 reference.mariadb = "MariaDB Server 12.3 documentation, String functions"
@@ -132,7 +135,7 @@ reasoning = "The row number, BIGINT UNSIGNED."
 
 [[rule]]
 id = "mariadb.strings.nvl"
-signatures = ["NVL(_...) -> @first-known"]
+signatures = ["NVL(_: @common...) -> @first-known"]
 dialects = ["mariadb"]
 nullability = "code"
 reference.mariadb = "MariaDB Server 12.3 documentation, Control flow functions"

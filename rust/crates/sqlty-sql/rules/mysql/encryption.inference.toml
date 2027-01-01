@@ -2,7 +2,10 @@
 
 [[rule]]
 id = "mysql.encryption.text"
-signatures = ["MD5 | SHA | SHA1 | SHA2(_...) -> TEXT"]
+signatures = [
+    "MD5(_: TEXT, _...) -> TEXT",
+    "SHA | SHA1 | SHA2(_...) -> TEXT",
+]
 dialects = ["mysql"]
 nullability = "strict"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.13 Encryption and Compression Functions"
