@@ -69,6 +69,19 @@ b = SQL[tuple[int]]("--sql\nSELECT 1 FROM users p JOIN orders p ON true")
 c = SQL("--sql\nUPDATE users SET name = 'x' FROM orders WHERE id = 1")
 ```
 
+At most five FROM items are named and pointed at, and the rest are counted.
+
+```python
+from sqlty import SQL
+
+# error: [ambiguous-column] "column reference `id` is ambiguous: `a`, `b`, `c`, `d`, `e` all have it"
+five = SQL[tuple[int]]("--sql\nSELECT id FROM users a, users b, users c, users d, users e")
+# error: [ambiguous-column] "column reference `id` is ambiguous: `a`, `b`, `c`, `d`, `e` and 2 more all have it | related[44:51]: column `id` is here | related[53:60]: column `id` is here | related[62:69]: column `id` is here | related[71:78]: column `id` is here | related[80:87]: column `id` is here"
+seven = SQL[tuple[int]]("--sql\nSELECT id FROM users a, users b, users c, users d, users e, users f, users g")
+# error: [unknown-column] "column `nope` does not exist in `a`, `b`, `c`, `d`, `e` and 1 more"
+six = SQL[tuple[int]]("--sql\nSELECT nope FROM users a, users b, users c, users d, users e, users f")
+```
+
 ##### Duplicate FROM names in SQLite
 
 SQLite accepts duplicate names and reads a column from whichever item has it.
