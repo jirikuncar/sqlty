@@ -403,10 +403,12 @@ pub(crate) fn is_aggregate_call(expr: &Expr, dialect: SqlDialect) -> bool {
     let Expr::Function(func) = expr else {
         return false;
     };
+    if func.over.is_some() {
+        return false;
+    }
     let name = function_name(func);
-    func.over.is_none()
+    aggregate(&name, dialect).is_some()
         && !is_scalar_min_max(&name, positional_args(&func.args).len(), dialect)
-        && aggregate(&name, dialect).is_some()
 }
 
 pub(super) fn is_scalar_min_max(name: &str, args: usize, dialect: SqlDialect) -> bool {
