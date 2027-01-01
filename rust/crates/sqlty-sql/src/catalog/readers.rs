@@ -1,4 +1,6 @@
-use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::{BTreeMap, BTreeSet};
+
+use rustc_hash::FxHashMap;
 use sqlparser::ast::DataType;
 
 use super::names::{lookup_key, type_key};
@@ -7,7 +9,7 @@ use super::state::{Loader, RawFunction, RawReturn, RawTable, TypeDef};
 use super::Catalog;
 use crate::analyzer::SqlDialect;
 
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Reader {
     Relation(String),
     Function(String),
@@ -16,7 +18,7 @@ enum Reader {
 
 #[derive(Clone, Default)]
 pub(super) struct TypeReaders {
-    by_name: FxHashMap<String, FxHashSet<Reader>>,
+    by_name: BTreeMap<String, BTreeSet<Reader>>,
     builtin: bool,
 }
 

@@ -106,11 +106,11 @@ impl Loader {
             OpKind::View(view, table) => !self.create_view(view, *table, &path, force),
             OpKind::Domain(name, base, values, not_null) => {
                 let def = TypeDef::Domain(base.clone(), values.clone(), *not_null);
-                self.define_type(self.new_key(name, &path), def);
+                self.define_type(&self.new_key(name, &path), def);
                 false
             }
             OpKind::Type(name, def) => {
-                self.define_type(self.new_key(name, &path), def.clone());
+                self.define_type(&self.new_key(name, &path), def.clone());
                 false
             }
             OpKind::AlterTable(alter) => !self.alter_table(alter, &path),
@@ -824,14 +824,14 @@ impl Loader {
         self.allowance = schema.len() / 2;
     }
 
-    fn define_type(&mut self, key: String, def: TypeDef) {
-        let renamed = self.type_aliases.remove(&key);
-        self.enum_labels.remove(&key);
-        self.types.insert(key.clone(), def);
+    fn define_type(&mut self, key: &str, def: TypeDef) {
+        let renamed = self.type_aliases.remove(key);
+        self.enum_labels.remove(key);
+        self.types.insert(key.to_string(), def);
         if renamed.is_some() {
             self.cache = None;
         }
-        self.refresh_type(&key);
+        self.refresh_type(key);
     }
 
     fn drop_type(&mut self, key: &str) {

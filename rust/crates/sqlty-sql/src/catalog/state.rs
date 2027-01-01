@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{ControlFlow, Range};
 use std::sync::Arc;
 
@@ -320,7 +320,7 @@ pub(super) struct Loader {
     pub(super) type_aliases: FxHashMap<String, String>,
     pub(super) skipped: Vec<SkippedObject>,
     pub(super) overrides: Arc<TypeOverrides>,
-    pub(super) returned_by: FxHashMap<String, FxHashSet<String>>,
+    pub(super) returned_by: BTreeMap<String, BTreeSet<String>>,
     pub(super) readers: TypeReaders,
     pub(super) inherited: FxHashSet<String>,
     pub(super) held: usize,
@@ -361,7 +361,7 @@ impl Loader {
             stale_relations: FxHashSet::default(),
             skipped: Vec::new(),
             type_aliases: FxHashMap::default(),
-            returned_by: FxHashMap::default(),
+            returned_by: BTreeMap::default(),
             overrides: Arc::default(),
             readers: TypeReaders::default(),
             inherited: FxHashSet::default(),

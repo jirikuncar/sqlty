@@ -64,7 +64,8 @@ impl Layers<()> {
     pub(super) fn columns<'a>(&'a self, reference: &'a str) -> impl Iterator<Item = &'a str> {
         (self.maps())
             .filter_map(move |columns| columns.get(reference))
-            .flat_map(|columns| columns.keys().map(String::as_str))
+            .flatten()
+            .map(|(column, ())| column.as_str())
     }
 }
 
@@ -103,7 +104,7 @@ impl<T: Clone> Layers<T> {
     }
 
     pub(super) fn rename(&mut self, hides: impl Fn(&str) -> bool, name: impl Fn(String) -> String) {
-        if self.maps().flat_map(FxHashMap::keys).any(|r| hides(r)) {
+        if self.maps().flatten().any(|(r, _)| hides(r)) {
             let named = self.flat().into_iter().map(|(r, known)| (name(r), known));
             self.0 = Rc::new(Layer {
                 top: named.collect(),
