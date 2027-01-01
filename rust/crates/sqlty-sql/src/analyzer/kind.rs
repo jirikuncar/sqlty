@@ -65,6 +65,17 @@ impl Kind {
         }
     }
 
+    pub(super) fn sql(self) -> Option<&'static str> {
+        match self {
+            Kind::Integer => Some("INT"),
+            Kind::Float => Some("DOUBLE"),
+            Kind::Decimal => Some("DECIMAL"),
+            Kind::Boolean => Some("BOOLEAN"),
+            Kind::Text => Some("TEXT"),
+            _ => None,
+        }
+    }
+
     pub(super) fn read(python: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|kind| kind.python() == python)
     }

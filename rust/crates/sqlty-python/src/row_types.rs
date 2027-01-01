@@ -18,7 +18,7 @@ use foldhash::{HashMap, HashMapExt, HashSet};
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, ExprCall, ExprContext, ExprStringLiteral, Stmt, StmtClassDef};
 use ruff_text_size::Ranged;
-use sqlty_sql::analyzer::{self, Column};
+use sqlty_sql::analyzer::{self, Column, ColumnType};
 use sqlty_sql::{pattern, Pattern};
 
 use crate::edit::{apply_edits, Edit};
@@ -259,13 +259,8 @@ fn with_composites(
     class: &mut dyn FnMut(&str, Fields) -> Option<String>,
 ) -> Option<String> {
     let display = column.display_type()?;
-    let mut sql_type = column.sql_type.as_deref()?;
-    while let Some(item) = sql_type
-        .strip_prefix("ARRAY<")
-        .and_then(|rest| rest.strip_suffix('>'))
-    {
-        sql_type = item;
-    }
+    let sql_type = column.sql_type.as_deref()?;
+    let sql_type = ColumnType::new(sql_type).innermost().text();
     let fields = analyzer::composite_columns(sql_type, options.dialect.name(), options.schema?)?;
     if !fields.iter().all(|field| style.admits(&field.name)) {
         return None;

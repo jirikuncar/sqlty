@@ -16,6 +16,7 @@ mod branches;
 mod cardinality;
 mod cast_literals;
 mod column_rules;
+mod column_type;
 mod complete;
 mod conflict_target;
 mod context;
@@ -114,6 +115,7 @@ pub use api::{
     statement_ranges, Parsed, QueryAnalysis,
 };
 pub use cardinality::Rows;
+pub use column_type::ColumnType;
 pub use complete::{complete, Completions};
 pub use databases::{database_name, route, route_named, unknown_database, unknown_named, DEFAULT};
 pub use definition::{definition, Definition};
