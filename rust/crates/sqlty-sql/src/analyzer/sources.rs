@@ -89,7 +89,9 @@ struct Holders {
 
 const SCANNED: usize = 8;
 
-const INDEX_PRICE: usize = 2;
+const SEARCHED: usize = 32;
+
+const INDEX_PRICE: usize = 4;
 
 impl Scope {
     pub(super) fn new() -> Self {
@@ -122,7 +124,7 @@ impl Scope {
         let len = self.sources.len();
         let mut holders = self.holders.borrow_mut();
         holders.scanned += len;
-        if len <= SCANNED || holders.scanned <= SCANNED * len {
+        if len <= SEARCHED || holders.scanned <= SCANNED * len {
             return None;
         }
         let measured = std::mem::replace(&mut holders.measured, len);
