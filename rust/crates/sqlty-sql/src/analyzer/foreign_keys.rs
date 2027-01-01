@@ -452,8 +452,10 @@ impl<'s> Analyzer<'s> {
         };
         let catalog = self.schema.catalog();
         let entity = |column: &Column<'s, '_>| catalog.entity(column.table, column.name);
-        let unkeyed =
-            |column: &Column<'s, '_>| !catalog.identifies_a_row(column.table, column.name);
+        let unkeyed = |column: &Column<'s, '_>| match column.name.eq_ignore_ascii_case("id") {
+            true => entity(column).is_none(),
+            false => !catalog.identifies_a_row(column.table, column.name),
+        };
         let allowed = (left.table == right.table && left.name == right.name)
             || to_left.clone().any(|target| is(right, target))
             || to_right.clone().any(|target| is(left, target))

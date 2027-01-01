@@ -51,7 +51,8 @@ A foreign key column may be compared with:
 - a column holding the same keys: one referencing the same column, or reaching it
   through a chain of foreign keys (of several on one column, the one with the fewest columns),
 - a column of the same name that is no key by itself, as in a log or audit table, or the
-  tenant column of a composite key.
+  tenant column of a composite key. A column named `id` names a row of its own table, so one
+  in a composite key is no such column.
 
 The columns of a composite foreign key are compared with their referenced columns
 of one row, all of them. Once one row holds the whole key, other rows of that table in the

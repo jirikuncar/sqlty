@@ -178,6 +178,9 @@ CREATE TABLE seats (org_id INT, seat INT, UNIQUE (org_id, seat));
 CREATE TABLE usage_notes (id INT PRIMARY KEY, org_id INT, month INT, FOREIGN KEY (org_id, month) REFERENCES usage (org_id, month));
 CREATE TABLE accounts (org_id INT PRIMARY KEY);
 CREATE TABLE codes (org_id INT, code INT, PRIMARY KEY (org_id, code), UNIQUE (org_id));
+CREATE TABLE profiles (id INT PRIMARY KEY REFERENCES orgs (id));
+CREATE TABLE tasks (org_id INT, id INT, PRIMARY KEY (org_id, id));
+CREATE TABLE task_log (id INT, title TEXT);
 ```
 
 ```python
@@ -188,14 +191,17 @@ b = SQL[tuple[int]]("--sql\nSELECT u.total FROM usage u JOIN plans p USING (org_
 c = SQL[tuple[int]]("--sql\nSELECT 1 FROM seats s JOIN plans p ON p.org_id = s.org_id")
 d = SQL[tuple[int]]("--sql\nSELECT 1 FROM usage_notes n JOIN plans p ON p.org_id = n.org_id")
 e = SQL[tuple[int]]("--sql\nSELECT 1 FROM usage_notes n JOIN seats s ON s.org_id = n.org_id")
+i = SQL[tuple[int]]("--sql\nSELECT 1 FROM profiles p JOIN task_log t ON t.id = p.id")
 
-# Unique by itself, or another name:
+# Unique by itself, another name, or `id`, which names a row of its own table:
 # error: [foreign-key-mismatch] "plans.org_id references orgs.id, not accounts.org_id"
 f = SQL[tuple[int]]("--sql\nSELECT 1 FROM accounts a JOIN plans p ON p.org_id = a.org_id")
 # error: [foreign-key-mismatch] "plans.org_id references orgs.id, not codes.org_id"
 g = SQL[tuple[int]]("--sql\nSELECT 1 FROM codes c JOIN plans p ON p.org_id = c.org_id")
 # error: [foreign-key-mismatch] "plans.org_id references orgs.id, not usage.month"
 h = SQL[tuple[int]]("--sql\nSELECT u.total FROM usage u JOIN plans p ON p.org_id = u.month")
+# error: [foreign-key-mismatch] "profiles.id references orgs.id, not tasks.id"
+j = SQL[tuple[int]]("--sql\nSELECT 1 FROM profiles p JOIN tasks t ON t.id = p.id")
 ```
 
 ## Chains through every declared key
