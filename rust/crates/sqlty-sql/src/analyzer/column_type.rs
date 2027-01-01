@@ -1,4 +1,5 @@
 use super::dialect::SqlDialect;
+use super::sql_type::array_element;
 
 /// A SQL type as the analyzer spells it: what a host reads to choose a type of its own language.
 ///
@@ -33,8 +34,7 @@ impl<'t> ColumnType<'t> {
 
     /// The type of an array's elements.
     pub fn element(self) -> Option<Self> {
-        let element = self.0.strip_prefix("ARRAY<")?.strip_suffix('>')?;
-        Some(ColumnType(element))
+        array_element(self.0).map(ColumnType)
     }
 
     /// The type of the elements of arrays in arrays, or the type itself.

@@ -68,6 +68,7 @@ fn an_array_gives_its_elements() {
     assert_eq!(array.innermost().name(), "VARCHAR");
     assert_eq!(array.name(), "ARRAY<ARRAY<VARCHAR(9)>>");
     assert_eq!(ColumnType::new("INT").innermost().text(), "INT");
+    assert_eq!(ColumnType::new("ARRAY<INT>[3]").innermost().text(), "INT");
 }
 
 #[test]

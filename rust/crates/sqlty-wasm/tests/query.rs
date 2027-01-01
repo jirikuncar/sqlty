@@ -1015,9 +1015,9 @@ fn typescript_types_follow_the_kind_of_each_sql_type() {
         types(
             "pg",
             "duckdb",
-            "CREATE TABLE k (a TINYINT NOT NULL, b UTINYINT NOT NULL, c DATETIME NOT NULL)"
+            "CREATE TABLE k (a TINYINT NOT NULL, b UTINYINT NOT NULL, c DATETIME NOT NULL, d INT[3] NOT NULL)"
         ),
-        ["TINYINT: number", "UTINYINT: number", "DATETIME: Date"]
+        ["TINYINT: number", "UTINYINT: number", "DATETIME: Date", "ARRAY<INT>[3]: number[]"]
     );
     assert_eq!(
         types(
