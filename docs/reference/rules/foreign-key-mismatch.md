@@ -49,13 +49,13 @@ A foreign key column may be compared with:
 - the column it references,
 - the same column of another row, as in a self-join,
 - a column holding the same keys: one referencing the same column, or reaching it
-  through a chain of foreign keys,
+  through a chain of foreign keys (of several on one column, the one with the fewest columns),
 - a column of the same name that is no key by itself, as in a log or audit table, or the
   tenant column of a composite key.
 
 The columns of a composite foreign key are compared with their referenced columns
-of one row, all of them. Once one row holds the whole key, other rows of that table may be
-compared with part of it. A key column and its referenced column equal to the same
+of one row, all of them. Once one row holds the whole key, other rows of that table in the
+same query may be compared with part of it. A key column and its referenced column equal to the same
 constant or parameter, as a tenant id often is, count as compared:
 
 ```python

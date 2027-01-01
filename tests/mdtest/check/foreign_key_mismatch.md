@@ -250,6 +250,46 @@ e = SQL[tuple[int]]("--sql\nSELECT 1 FROM users u JOIN key_limits l ON l.org_id 
 f = SQL[tuple[int]]("--sql\nSELECT 1 FROM posts p JOIN orgs o ON o.id = p.author_id")
 ```
 
+### A column in several keys
+
+The chain follows the key with the fewest columns, and of two alike the one that is not
+deferred: a tenant's own key leads to the tenant.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orgs (id INT PRIMARY KEY);
+CREATE TABLE projects (id INT PRIMARY KEY, org_id INT NOT NULL, default_env INT, UNIQUE (org_id, id));
+CREATE TABLE envs (
+    id INT PRIMARY KEY, org_id INT NOT NULL, project_id INT, UNIQUE (org_id, id),
+    FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id),
+    FOREIGN KEY (org_id) REFERENCES orgs (id)
+);
+ALTER TABLE projects ADD FOREIGN KEY (org_id, default_env) REFERENCES envs (org_id, id) DEFERRABLE INITIALLY DEFERRED;
+ALTER TABLE projects ADD FOREIGN KEY (org_id) REFERENCES orgs (id);
+CREATE TABLE logs (org_id INT, project_id INT, FOREIGN KEY (org_id, project_id) REFERENCES projects (org_id, id));
+CREATE TABLE drafts (id INT PRIMARY KEY);
+CREATE TABLE teams (
+    id INT PRIMARY KEY,
+    FOREIGN KEY (id) REFERENCES drafts (id) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (id) REFERENCES orgs (id)
+);
+CREATE TABLE seats (team_id INT REFERENCES teams (id));
+```
+
+```toml
+[tool.sqlty]
+dialect = "postgres"
+schema = "schema.sql"
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nSELECT 1 FROM logs l JOIN orgs o ON o.id = l.org_id")
+b = SQL[tuple[int]]("--sql\nSELECT 1 FROM seats s JOIN orgs o ON o.id = s.team_id")
+```
+
 ## Composite keys
 
 Every column with its own referenced column, of one row, in any order, with `AND` and any
@@ -436,6 +476,27 @@ b = SQL[tuple[int]]("--sql\nSELECT 1 FROM transfers t JOIN accounts f ON f.tenan
 
 # error: [foreign-key-mismatch] "transfers (tenant_id, to_id) references one accounts row, compared with f.tenant_id and g.id"
 c = SQL[tuple[int]]("--sql\nSELECT 1 FROM transfers t JOIN accounts f ON f.tenant_id = t.tenant_id AND f.id = t.from_id JOIN accounts g ON g.id = t.to_id")
+```
+
+#### Every column in a key of its own
+
+`schema.sql`:
+
+```sql
+CREATE TABLE orgs (id INT PRIMARY KEY);
+CREATE TABLE users (id INT PRIMARY KEY, org_id INT REFERENCES orgs (id), UNIQUE (org_id, id));
+CREATE TABLE tasks (
+    id INT PRIMARY KEY, org_id INT REFERENCES orgs (id), owner_id INT REFERENCES users (id),
+    FOREIGN KEY (org_id, owner_id) REFERENCES users (org_id, id)
+);
+```
+
+```python
+from sqlty import SQL
+
+a = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t, users u, users v WHERE u.org_id = t.org_id AND v.org_id = t.org_id")
+# error: [foreign-key-mismatch] "tasks (org_id, owner_id) references one users row, compared with u.org_id and v.id"
+b = SQL[tuple[int]]("--sql\nSELECT t.id FROM tasks t, users u, users v WHERE u.org_id = t.org_id AND v.id = t.owner_id")
 ```
 
 ### An outer join's `ON`

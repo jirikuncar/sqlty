@@ -641,7 +641,7 @@ impl<'s> Analyzer<'s> {
     }
 
     fn across_rows(&self, m: &Match) -> bool {
-        if m.rows().len() < 2 || m.shared() {
+        if m.rows().len() < 2 || m.shared() && !m.covers_the_key() {
             return false;
         }
         let compared: Vec<String> = m
@@ -899,6 +899,11 @@ impl<'s, 'n, 'g> Match<'s, 'n, 'g> {
                     .iter()
                     .any(|(row, column)| row == other && **column == **referred)
         })
+    }
+
+    fn covers_the_key(&self) -> bool {
+        let compared: BTreeSet<usize> = self.columns.iter().map(|(at, _, _)| *at).collect();
+        compared.len() == self.fk.columns.len()
     }
 
     fn shared(&self) -> bool {

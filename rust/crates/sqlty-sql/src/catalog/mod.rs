@@ -900,16 +900,18 @@ impl Catalog {
     }
 
     fn referenced<'c>(&'c self, (table, column): (&str, &str)) -> Option<(&'c str, &'c str)> {
-        let keys = &self.table_at(table)?.declared_foreign_keys;
-        keys.iter().find_map(|fk| {
+        let held = self.table_at(table)?;
+        let keys = held.foreign_keys.iter().chain(&held.declared_foreign_keys);
+        let links = keys.filter_map(|fk| {
             let at = fk.columns.iter().position(|c| *c == column)?;
             let referred = fk.referred.get(at)?;
             let (parent, target) = self.relations.get_key_value(fk.table.as_str())?;
             let next = (&**parent, referred.as_str());
             let current =
                 matches!(target, Relation::Table(target) if target.position(referred).is_some());
-            (current && next != (table, column)).then_some(next)
-        })
+            (current && next != (table, column)).then_some((fk.columns.len(), next))
+        });
+        links.min_by_key(|(width, _)| *width).map(|(_, next)| next)
     }
 
     pub(crate) fn is_unmodelled_system_relation(&self, name: &str) -> bool {
