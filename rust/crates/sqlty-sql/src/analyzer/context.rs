@@ -94,16 +94,6 @@ impl<'a> Analyzer<'a> {
         self.virtuals.get(table).or_else(|| self.schema.view(table))
     }
 
-    pub(super) fn virtual_column(&self, table: &str, column: &str) -> Option<Option<&Column>> {
-        let columns = self.virtual_columns(table)?;
-        let index = self.name_index(table, columns);
-        let same = |name: &str| self.same_column(name, column);
-        Some(match index {
-            Some(index) => index.find(columns, column, same),
-            None => columns.iter().find(|col| same(&col.name)),
-        })
-    }
-
     pub(super) fn view_column<'c>(
         &self,
         view: &str,
@@ -469,7 +459,22 @@ pub(super) type Numbers = FxHashMap<Location, usize>;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
+    use super::super::layers::Layers;
     use super::*;
+
+    #[test]
+    fn layers_keep_what_each_copy_learned() {
+        let mut known = Layers::default();
+        let copies = [(); 24].map(|()| {
+            let at = known.columns("t").count();
+            known.insert("t".into(), format!("c{at}"), ());
+            known.clone()
+        });
+        for (at, copy) in copies.iter().enumerate() {
+            assert!(copy.has("t", "c0") && copy.has("t", &format!("c{at}")));
+            assert!(!copy.has("t", &format!("c{}", at + 1)));
+        }
+    }
 
     #[test]
     fn virtuals_share_until_inserted_into() {
