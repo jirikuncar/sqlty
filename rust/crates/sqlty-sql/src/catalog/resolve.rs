@@ -504,6 +504,7 @@ impl<'a> Resolver<'a> {
         self.user_type(dt).is_some_and(|user| user.not_null)
     }
 
+    #[recursive::recursive]
     pub(super) fn resolve(&self, dt: &DataType) -> Resolved {
         let mut resolved = self.resolve_declared(dt);
         if matches!(dt, DataType::Array(element) if *element != ArrayElemTypeDef::None) {
