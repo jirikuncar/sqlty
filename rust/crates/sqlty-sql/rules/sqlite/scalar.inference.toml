@@ -2,13 +2,13 @@
 
 [[rule]]
 id = "sqlite.scalar.branches"
-signatures = ["IF | IIF(_...) -> @first-known(1)"]
+signatures = ["IF | IIF(_, _: @common...) -> @branches"]
 dialects = ["sqlite"]
-nullability = "code"
+nullability = "branches"
 reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions (if() is an alias for iif(), since 3.48.0)"
 versions.sqlite = ">=3.32"
 docs.sqlite = "lang_corefunc.html#iif"
-reasoning = "The result is one of the branches, from the second argument on, resolved to their common type. Its nullability depends on the window frame or the condition, which `analyzer/nullability.rs` reads."
+reasoning = "The result is that of the first condition that holds, else the last argument, of their common type."
 
 [[rule]]
 id = "sqlite.scalar.common"

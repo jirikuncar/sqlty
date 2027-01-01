@@ -63,10 +63,11 @@ static TYPES: LazyLock<SqlTypes> = LazyLock::new(|| {
 
 const ARGUMENT_STATES: [&str; 2] = ["@untyped", "@absent"];
 
-const NODES: [&str; 18] = [
+const NODES: [&str; 19] = [
     "AllOp",
     "AnyOp",
     "Between",
+    "Case",
     "Exists",
     "Extract",
     "ILike",
@@ -108,7 +109,7 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 32] = [
+const FUNCTION_RESULTS: [(&str, &str); 33] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
@@ -128,8 +129,12 @@ const FUNCTION_RESULTS: [(&str, &str); 32] = [
     ("@array(k)", "FunctionType::Returns(Returns::ArrayOf({}))"),
     ("@first-known", "FunctionType::Returns(Returns::FirstKnown)"),
     (
-        "@first-known(k)",
-        "FunctionType::Returns(Returns::Branches({}))",
+        "@branches",
+        "FunctionType::Returns(Returns::Branches(Guard::Holds))",
+    ),
+    (
+        "@branches-present",
+        "FunctionType::Returns(Returns::Branches(Guard::Present))",
     ),
     (
         "@str-to-date(k)",
@@ -188,7 +193,7 @@ fn positional(table: &[(&str, &str)], value: &str) -> Option<String> {
     })
 }
 
-const FUNCTION_NULLABILITIES: [(&str, &str); 11] = [
+const FUNCTION_NULLABILITIES: [(&str, &str); 12] = [
     ("non-null", "FunctionNullability::NonNull"),
     ("nullable", "FunctionNullability::Nullable"),
     (
@@ -211,6 +216,7 @@ const FUNCTION_NULLABILITIES: [(&str, &str); 11] = [
     ("all-arguments", "FunctionNullability::AllArguments"),
     ("fallback", "FunctionNullability::Fallback"),
     ("leading(k)", "FunctionNullability::Leading({})"),
+    ("branches", "FunctionNullability::Branches"),
     ("code", "FunctionNullability::Code"),
 ];
 

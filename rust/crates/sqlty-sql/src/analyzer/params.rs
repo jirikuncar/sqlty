@@ -1,5 +1,5 @@
 use std::cell::{Cell, OnceCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 
@@ -19,7 +19,6 @@ use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
 use crate::placeholders::Styles;
 
-use super::ast::case_results;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
@@ -1052,28 +1051,9 @@ impl<'a> Analyzer<'a> {
             Expr::Case {
                 operand,
                 conditions,
-                else_result,
                 ..
             } => {
-                let results = case_results(conditions, else_result.as_deref());
-                let mut placeholders = BTreeSet::new();
-                let mut others = Vec::new();
-                for result in results {
-                    match self.param_index(result) {
-                        Some(index) => {
-                            placeholders.insert(index);
-                        }
-                        None => others.push(result),
-                    }
-                }
-                if !placeholders.is_empty() {
-                    let typed = self.distinct_types(others.into_iter(), scope);
-                    for index in placeholders {
-                        for typed in &typed {
-                            out.add_compared(index, typed.clone());
-                        }
-                    }
-                }
+                self.syntax_params(expr, scope, out);
                 if let Some(operand) = operand {
                     for when in conditions {
                         self.hint_pair(&when.condition, operand, false, operands, out);
@@ -1141,12 +1121,14 @@ impl<'a> Analyzer<'a> {
                 }
             }
             Expr::Function(function) => self.function_params(function, scope, out),
-            _ => {
-                if let Some(syntax) = self.syntax(expr) {
-                    let args: Vec<Option<&Expr>> = syntax.args.into_iter().map(Some).collect();
-                    self.argument_params(syntax.rules, &args, scope, out);
-                }
-            }
+            _ => self.syntax_params(expr, scope, out),
+        }
+    }
+
+    fn syntax_params(&self, expr: &Expr, scope: &Scope, out: &mut Hints) {
+        if let Some(syntax) = self.syntax(expr) {
+            let args: Vec<Option<&Expr>> = syntax.args.into_iter().map(Some).collect();
+            self.argument_params(syntax.rules, &args, scope, out);
         }
     }
 

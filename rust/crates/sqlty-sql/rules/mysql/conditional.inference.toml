@@ -2,13 +2,13 @@
 
 [[rule]]
 id = "mysql.conditional.branches"
-signatures = ["IF(_...) -> @first-known(1)"]
+signatures = ["IF(_, _: @common...) -> @branches"]
 dialects = ["mysql"]
-nullability = "code"
+nullability = "branches"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.5 Flow Control Functions"
 versions.mysql = ">=0"
 docs.mysql = "flow-control-functions.html#function_if"
-reasoning = "The result is one of the branches, from the second argument on, resolved to their common type. Its nullability depends on the window frame or the condition, which `analyzer/nullability.rs` reads."
+reasoning = "The result is that of the first condition that holds, else the last argument, of their common type."
 
 [[rule]]
 id = "mysql.conditional.common"

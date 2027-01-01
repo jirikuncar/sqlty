@@ -145,13 +145,13 @@ reasoning = "IFNULL by another name."
 
 [[rule]]
 id = "mariadb.strings.nvl2"
-signatures = ["NVL2(_...) -> @first-known(1)"]
+signatures = ["NVL2(_, _: @common...) -> @branches-present"]
 dialects = ["mariadb"]
-nullability = "code"
+nullability = "branches"
 reference.mariadb = "MariaDB Server 12.3 documentation, Control flow functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/control-flow-functions/nvl2"
-reasoning = "The second argument when the first is not NULL, else the third."
+reasoning = "The result is the second argument where the first is not NULL, else the third, of their common type."
 
 [[rule]]
 id = "mariadb.strings.value"

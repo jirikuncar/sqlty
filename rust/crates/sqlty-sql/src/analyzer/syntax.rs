@@ -1,6 +1,7 @@
 use sqlparser::ast::Expr;
 
 use super::ast::tests_null;
+use super::branches::Branches;
 use super::context::Analyzer;
 use super::facts::Facts;
 use super::functions::RuleArguments;
@@ -29,6 +30,7 @@ fn named(expr: &Expr) -> Option<&'static str> {
         Expr::AllOp { .. } => "AllOp",
         Expr::AnyOp { .. } => "AnyOp",
         Expr::Between { .. } => "Between",
+        Expr::Case { .. } => "Case",
         Expr::Exists { .. } => "Exists",
         Expr::Extract { .. } => "Extract",
         Expr::ILike { .. } => "ILike",
@@ -103,6 +105,7 @@ fn arguments(expr: &Expr) -> Vec<&Expr> {
         | Expr::ILike { expr, pattern, .. }
         | Expr::SimilarTo { expr, pattern, .. }
         | Expr::RLike { expr, pattern, .. } => vec![expr, pattern],
+        Expr::Case { .. } => Branches::of_case(expr).results().collect(),
         Expr::MemberOf(member) => vec![&member.value, &member.array],
         _ => Vec::new(),
     }

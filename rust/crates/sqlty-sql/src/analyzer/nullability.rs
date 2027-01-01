@@ -9,6 +9,7 @@ use sqlparser::ast::{
 };
 
 use super::ast::{conjuncts, has_placeholder, strip};
+use super::branches::Branches;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
@@ -18,7 +19,7 @@ use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
     aggregate, function_rules, symbol, typed_by_rule, Aggregate, BinaryRule, FunctionNullability,
-    RuleNullability,
+    FunctionType, Returns, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
 use super::json::Extracted;
@@ -624,18 +625,7 @@ impl<'a> Analyzer<'a> {
                     Nulls::NULLABLE
                 }
             }
-            Expr::Case {
-                operand,
-                conditions,
-                else_result,
-                ..
-            } => self.case_nullability(
-                operand.as_deref(),
-                conditions,
-                else_result.as_deref(),
-                scope,
-                facts,
-            ),
+            Expr::Case { .. } => self.branches_nulls(&Branches::of_case(expr), scope, facts),
             Expr::CompoundFieldAccess { root, access_chain } => {
                 self.access_nullability(root, access_chain, scope, facts)
             }
@@ -1118,65 +1108,6 @@ impl<'a> Analyzer<'a> {
             .map_or(Nulls::UNKNOWN, Column::nulls)
     }
 
-    fn case_nullability(
-        &self,
-        operand: Option<&Expr>,
-        conditions: &[sqlparser::ast::CaseWhen],
-        else_result: Option<&Expr>,
-        scope: &Scope,
-        facts: &Facts,
-    ) -> Nulls {
-        let reached = |branch: &Facts| !branch.contradicts() || facts.contradicts();
-        let mut skipped = facts.clone();
-        let mut results = Vec::new();
-        for when in conditions {
-            let condition = match operand {
-                Some(operand) => Expr::BinaryOp {
-                    left: Box::new(operand.clone()),
-                    op: BinaryOperator::Eq,
-                    right: Box::new(when.condition.clone()),
-                },
-                None => when.condition.clone(),
-            };
-            {
-                let taken = skipped.with(self.learn(&condition, true, scope));
-                if reached(&taken) {
-                    results.push(self.branch_nullability(&when.result, scope, &taken));
-                }
-            }
-            let unmatched = self.learn_not_true(&condition, scope, &skipped);
-            skipped = skipped
-                .and(unmatched)
-                .and(self.learn_skipped(&condition, scope));
-        }
-        if reached(&skipped) {
-            results.push(else_result.map_or(Nulls::NULLABLE, |expr| {
-                self.branch_nullability(expr, scope, &skipped)
-            }));
-        }
-        any_nullable(results)
-    }
-
-    fn branch_nullability(&self, result: &Expr, scope: &Scope, facts: &Facts) -> Nulls {
-        let nullability = self.nullability(result, scope, facts);
-        let checked = self.checked(vec![Learned::default()], scope, facts);
-        if nullability.is_non_null() || checked.len() < 2 {
-            return nullability;
-        }
-        let arms = checked
-            .into_iter()
-            .map(|arm| facts.with(arm))
-            .filter(|arm| !arm.contradicts());
-        let mut arms = arms.peekable();
-        if arms.peek().is_some()
-            && arms.all(|arm| self.nullability(result, scope, &arm).is_non_null())
-        {
-            nullability.narrowed()
-        } else {
-            nullability
-        }
-    }
-
     fn function_nullability(
         &self,
         func: &sqlparser::ast::Function,
@@ -1215,6 +1146,9 @@ impl<'a> Analyzer<'a> {
             .any(|rule| declared(rule.nullability))
         {
             if let Ok(Some((rule, _))) = self.function_rule(&name, &args, scope) {
+                if let FunctionType::Returns(Returns::Branches(guard)) = rule.result {
+                    return self.branches_nulls(&Branches::of_call(guard, &args), scope, facts);
+                }
                 match rule.nullability {
                     FunctionNullability::NonNull
                     | FunctionNullability::Aggregate(Aggregate::NonNull) => {
@@ -1292,7 +1226,6 @@ impl<'a> Analyzer<'a> {
         match name.as_str() {
             "NVL" if self.coalesces_checked_group(&args, scope, facts) => Nulls::declared(true),
             "NVL" => all_nullable(args.iter().map(|arg| of(arg))),
-            "IF" | "IIF" | "NVL2" if args.len() == 3 => any_nullable([of(args[1]), of(args[2])]),
             "LAG" | "LEAD" => match args.as_slice() {
                 [value, _, default] => any_nullable([of(value), of(default)]),
                 _ => Nulls::NULLABLE,

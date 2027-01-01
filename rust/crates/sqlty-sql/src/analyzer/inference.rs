@@ -137,7 +137,7 @@ pub(crate) enum Returns {
     Elem(usize),
     ArrayOf(usize),
     FirstKnown,
-    Branches(usize),
+    Branches(Guard),
     StrToDate(usize),
     DatePart(usize),
     Bound,
@@ -154,6 +154,12 @@ pub(crate) enum Returns {
     Range(usize),
     Multirange(usize),
     Sequence(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Guard {
+    Holds,
+    Present,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +192,7 @@ pub(crate) enum FunctionNullability {
     AllArguments,
     Fallback,
     Leading(usize),
+    Branches,
     Code,
 }
 

@@ -5,6 +5,7 @@ use sqlparser::ast::{
     Value,
 };
 
+use super::branches::Branches;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
@@ -13,7 +14,7 @@ use super::inference::{
 };
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
-    common_of, compared, is_text, mysql_date_add, mysql_date_shift, operand_type, strip, value_set,
+    common_of, compared, is_text, mysql_date_add, mysql_date_shift, operand_type, strip,
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};
@@ -112,28 +113,11 @@ impl<'a> Analyzer<'a> {
                 for expr in args {
                     typed_args.push(self.expr(expr, scope)?);
                 }
-                if let Some(common) = common_of(typed_args.iter().cloned(), self.dialect) {
-                    return Ok(common);
-                }
-                if self.reject_unmatched("argument", &typed_args) {
-                    return Ok(Typed::UNKNOWN);
-                }
-                let first = typed_args
-                    .iter()
-                    .find(|typed| typed.is_known())
-                    .cloned()
-                    .unwrap_or(Typed::UNKNOWN);
-                Ok(if value_set(&first).is_some() {
-                    strip(first, self.dialect)
-                } else {
-                    first
-                })
+                Ok(self.unified("argument", &typed_args))
             }
-            Returns::Branches(i) => self.function_type(
-                Returns::FirstKnown,
-                args.get(i..).unwrap_or_default(),
-                scope,
-            ),
+            Returns::Branches(guard) => {
+                self.branches_typed("argument", &Branches::of_call(guard, args), scope)
+            }
             Returns::StrToDate(i) => Ok(self.named_by(args.get(i), str_to_date_type)),
             Returns::DatePart(i) => Ok(self.named_by(args.get(i), date_part_type)),
             Returns::Sequence(i) => {

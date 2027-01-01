@@ -163,13 +163,13 @@ reasoning = "CockroachDB numbers buckets with INT8, PostgreSQL with INT4."
 
 [[rule]]
 id = "cockroachdb.conditional.branches"
-signatures = ["IF(_...) -> @first-known(1)"]
+signatures = ["IF(_, _: @common...) -> @branches"]
 dialects = ["cockroachdb"]
-nullability = "code"
+nullability = "branches"
 reference.cockroachdb = "CockroachDB v26.4 documentation, Scalar Expressions, IF expressions"
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "scalar-expressions#if-expressions"
-reasoning = "The result is one of the branches, from the second argument on, resolved to their common type."
+reasoning = "The result is that of the first condition that holds, else the last argument, of their common type."
 
 [[rule]]
 id = "cockroachdb.conditional.common"

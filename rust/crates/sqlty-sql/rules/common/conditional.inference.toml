@@ -23,3 +23,18 @@ reference.sqlite = "SQLite documentation, Built-In Scalar SQL Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_corefunc.html#nullif"
 reasoning = "The result is the first argument or NULL, so it keeps its type and values. It is NULL for some non-null arguments too: no match, an index out of range or an empty array."
+
+[[rule]]
+id = "common.conditional.case"
+signatures = ["Case(_: @common...) -> @branches"]
+nullability = "branches"
+reference.postgres = "PostgreSQL 17 documentation, 9.18.1 CASE and 10.5 UNION, CASE, and Related Constructs"
+versions.postgres = ">=0"
+docs.postgres = "functions-conditional.html#FUNCTIONS-CASE"
+reference.mysql = "MySQL 8.4 Reference Manual, 14.5 Flow Control Functions (CASE)"
+versions.mysql = ">=0"
+docs.mysql = "flow-control-functions.html#operator_case"
+reference.sqlite = "SQLite documentation, SQL Language Expressions, 7 The CASE expression"
+versions.sqlite = ">=0"
+docs.sqlite = "lang_expr.html#the_case_expression"
+reasoning = "The result is that of the first condition that holds, else of `ELSE`, of their common type; without `ELSE` it is NULL where none holds."

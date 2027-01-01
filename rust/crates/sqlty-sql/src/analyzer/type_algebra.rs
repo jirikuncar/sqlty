@@ -20,10 +20,6 @@ pub(super) fn constant(value: Lit) -> Typed {
     Typed::of_values(ValueSet::new([value], Reliance::Nothing), None).unwrap_or(Typed::UNKNOWN)
 }
 
-pub(super) fn value_set(typed: &Typed) -> Option<Vec<Lit>> {
-    typed.values.as_deref().map(<[Lit]>::to_vec)
-}
-
 pub(super) fn python_kind(typed: &Typed) -> Option<&str> {
     let python = typed.python()?;
     Some(values::base(python).unwrap_or(python))

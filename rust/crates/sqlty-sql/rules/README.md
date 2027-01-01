@@ -134,7 +134,8 @@ only. `CONCAT(any @binary...)` types MySQL `CONCAT('a', bytes_col)` as a binary 
 | `aggregate-nullable` | as `aggregate`, or a group has too few rows (`STDDEV` of one) |
 | `aggregate-valued` | an aggregate's group is empty: NULL values are kept (`ARRAY_AGG`) |
 | `aggregate-non-null` | never, over no rows either (`COUNT`) |
-| `code` | `analyzer/nullability.rs` decides from the call (`LAG`'s default, `IF`'s branches) |
+| `branches` | a result that can be reached is, or none is and there is no `otherwise`; goes with `@branches` |
+| `code` | `analyzer/nullability.rs` decides from the call (`LAG`'s default) |
 
 A dialect that differs from `common/` overrides it with its own rule: `common/` makes
 `CONCAT` `non-null`, and `mysql/` makes it `strict`. An `aggregate*` rule is
@@ -162,7 +163,8 @@ argument `k`, counting from 0:
 | `@element(k)` | The element type of array argument `k` (`UNNEST`) |
 | `@array(k)` | An array of argument `k`'s type (`ARRAY_AGG`) |
 | `@first-known` | The first argument of known type, skipping `NULL` and placeholders (`COALESCE`) |
-| `@first-known(k)` | `@first-known` of the arguments from `k` on (`IF(cond, a, b)`) |
+| `@branches` | The common type of the results, as in `IF(condition, result, ..., otherwise)` and `CASE`, each read under what its condition proves |
+| `@branches-present` | `@branches`, where the condition is that the argument is not NULL (`NVL2`) |
 | `@str-to-date(k)` | MySQL `STR_TO_DATE`: `DATE`, `TIME` or `DATETIME`, by the parts the literal format at `k` reads |
 | `@bound` | The element type of a range argument, else `TEXT` (PostgreSQL `lower`, `upper`) |
 | `@mean` | `DOUBLE` for floats, `INTERVAL` for intervals, else `DECIMAL` (`AVG`) |

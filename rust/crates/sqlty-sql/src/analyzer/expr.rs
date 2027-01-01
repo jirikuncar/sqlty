@@ -1,5 +1,5 @@
 use sqlparser::ast::{
-    AccessExpr, BinaryOperator, CaseWhen, DataType, Expr, Function, FunctionArgumentClause,
+    AccessExpr, BinaryOperator, DataType, Expr, Function, FunctionArgumentClause,
     FunctionArguments, Ident, ObjectName, SelectItem, Subscript, UnaryOperator, Value,
 };
 
@@ -8,6 +8,7 @@ use crate::diagnostics::{Rule, NO_HOST_TYPE};
 use sqlparser::ast::Spanned;
 use sqlparser::tokenizer::Span;
 
+use super::branches::Branches;
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::functions::{arg_list, positional_args, RuleArguments};
@@ -20,7 +21,7 @@ use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
 use super::type_algebra::{
-    common_of, constant, operand_type, python_kind, rule_type, settled, strip, unmatched, value_set,
+    common_of, constant, operand_type, python_kind, rule_type, settled, strip, unmatched,
 };
 use super::typed::Typed;
 use super::versions::added;
@@ -236,31 +237,7 @@ impl<'a> Analyzer<'a> {
                         .map_or(Typed::UNKNOWN, Column::typed),
                 )
             }
-            Expr::Case {
-                operand: None,
-                conditions,
-                else_result,
-                ..
-            } => self.case_typed(conditions, else_result.as_deref(), scope),
-            Expr::Case {
-                operand: Some(operand),
-                conditions,
-                else_result,
-                ..
-            } => {
-                let searched: Vec<CaseWhen> = conditions
-                    .iter()
-                    .map(|when| CaseWhen {
-                        condition: Expr::BinaryOp {
-                            left: operand.clone(),
-                            op: BinaryOperator::Eq,
-                            right: Box::new(when.condition.clone()),
-                        },
-                        result: when.result.clone(),
-                    })
-                    .collect();
-                self.case_typed(&searched, else_result.as_deref(), scope)
-            }
+            Expr::Case { .. } => self.branches_typed("CASE", &Branches::of_case(expr), scope),
             Expr::Function(func) => self.call_typed(func, scope),
             _ => match self.syntax(expr) {
                 Some(syntax) => self.syntax_typed(&syntax, scope),
@@ -395,61 +372,6 @@ impl<'a> Analyzer<'a> {
             }
             _ => known("str"),
         }
-    }
-
-    fn case_typed(
-        &self,
-        conditions: &[CaseWhen],
-        else_result: Option<&Expr>,
-        scope: &Scope,
-    ) -> Inferred<Typed> {
-        let mut results = Vec::new();
-        let mut skipped = self.clone();
-        for when in conditions {
-            let learned = skipped.learn(&when.condition, true, scope);
-            if learned.limits_values() {
-                let mut inner = skipped.clone();
-                inner.facts = skipped.facts.with(learned);
-                results.push(inner.expr(&when.result, scope)?);
-            } else {
-                results.push(skipped.expr(&when.result, scope)?);
-            }
-            let rest = skipped.learn_skipped(&when.condition, scope);
-            if rest.limits_values() {
-                skipped.facts = skipped.facts.with(rest);
-            }
-        }
-        if let Some(expr) = else_result {
-            results.push(skipped.expr(expr, scope)?);
-        }
-        if matches!(self.dialect, SqlDialect::Postgres(_)) {
-            let mut ordered = results.clone();
-            if else_result.is_some() {
-                ordered.rotate_right(1);
-            }
-            let first = common_of(ordered, self.dialect);
-            let common = match common_of(results.iter().cloned(), self.dialect) {
-                Some(common) if first.as_ref().is_some_and(|first| first.sql != common.sql) => {
-                    first
-                }
-                common => common,
-            };
-            if let Some(common) = common {
-                return Ok(common);
-            }
-        }
-        if let Some(common) = common_of(results.iter().cloned(), self.dialect) {
-            return Ok(common);
-        }
-        if self.reject_unmatched("CASE", &results) {
-            return Ok(Typed::UNKNOWN);
-        }
-        let first = results.first().cloned().unwrap_or(Typed::UNKNOWN);
-        Ok(if value_set(&first).is_some() {
-            strip(first, self.dialect)
-        } else {
-            first
-        })
     }
 
     pub(super) fn reject_unmatched(&self, what: &str, types: &[Typed]) -> bool {
