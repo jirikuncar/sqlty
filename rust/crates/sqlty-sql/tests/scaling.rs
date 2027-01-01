@@ -113,6 +113,29 @@ fn actions(n: usize, action: impl Fn(usize) -> String) -> String {
     format!("ALTER TABLE t {}", actions.join(", "))
 }
 
+fn steps_between_views(n: usize) -> Measured {
+    let steps = [
+        ("types", "CREATE TYPE pair# AS (l int, r text);"),
+        ("domains", "CREATE DOMAIN d# AS text; DROP DOMAIN d#;"),
+        ("paths", "CREATE SCHEMA s#; SET search_path TO s#, public;"),
+        ("indexes", "CREATE INDEX i# ON t (id); DROP INDEX i#;"),
+        (
+            "renames",
+            "CREATE TABLE a# (id int); ALTER TABLE a# RENAME TO b#;",
+        ),
+        ("sequences", "DROP SEQUENCE IF EXISTS q#;"),
+        ("extensions", "DROP EXTENSION IF EXISTS q#;"),
+    ];
+    let script = |step: &str| {
+        let each = format!("{step} CREATE VIEW public.v# AS SELECT id FROM t;");
+        let steps: String = (0..n).map(|i| each.replace('#', &i.to_string())).collect();
+        format!("CREATE TABLE t (id int); {steps}")
+    };
+    (steps.iter())
+        .map(|(name, step)| (*name, loaded(&script(step))[0].1))
+        .collect()
+}
+
 fn migrated(n: usize) -> Measured {
     let columns: Vec<String> = (0..n)
         .map(|i| format!("c{i} TIMESTAMP(3) CHECK (true)"))
@@ -591,7 +614,7 @@ fn calls_of_overloads(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 37] = [
+const CASES: [Case; 38] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -628,6 +651,7 @@ const CASES: [Case; 37] = [
     Case { name: "bare names over joins", small: 64, large: 1024, measure: bare_names_over_joins },
     Case { name: "overloads", small: 1000, large: 16_000, measure: overloads },
     Case { name: "calls of overloads", small: 128, large: 2048, measure: calls_of_overloads },
+    Case { name: "steps between views", small: 64, large: 1024, measure: steps_between_views },
     Case { name: "cases over checks", small: 64, large: 1024, measure: cases_over_checks },
 ];
 

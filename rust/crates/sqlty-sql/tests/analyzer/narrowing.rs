@@ -141,3 +141,32 @@ fn test_having_narrows_groups() {
         "--"
     );
 }
+
+#[test]
+fn a_long_case_keeps_what_each_when_proved() {
+    let columns: Vec<String> = (0..25).map(|i| format!("c{i}")).collect();
+    let ddl = format!("CREATE TABLE w ({} INT)", columns.join(" INT, "));
+    let schema = load_schema(&ddl, "postgres");
+    let nullability = |proved: usize, read: usize| {
+        let whens: String = (columns[..proved].iter())
+            .map(|column| format!("WHEN {column} IS NULL THEN 0 "))
+            .collect();
+        let sql = format!(
+            "SELECT CASE {whens}ELSE {} END FROM w",
+            columns[..read].join(" + ")
+        );
+        analyze_select(&sql, "postgres", Some(&schema)).unwrap()[0].nullability
+    };
+    for proved in 1..25 {
+        assert_eq!(
+            nullability(proved, proved),
+            Nullability::NonNull,
+            "{proved}"
+        );
+        assert_eq!(
+            nullability(proved, proved + 1),
+            Nullability::Nullable,
+            "{proved}"
+        );
+    }
+}

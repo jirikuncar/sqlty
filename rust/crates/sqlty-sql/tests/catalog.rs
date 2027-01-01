@@ -1311,3 +1311,71 @@ fn views_over_a_changed_table_leave_room_for_later_statements() {
         [Nullability::NonNull]
     );
 }
+
+#[test]
+fn a_view_sees_the_types_of_its_place_in_the_script() {
+    let script = |steps: &[(&str, &str)]| {
+        let mut sql = String::from(
+            "CREATE SCHEMA s; CREATE TABLE t (a dom); CREATE VIEW first AS SELECT a FROM t;",
+        );
+        sql += "CREATE FUNCTION f() RETURNS dom LANGUAGE sql AS 'select 1';";
+        sql += "CREATE FUNCTION g(x dom) RETURNS TABLE (b dom) LANGUAGE sql AS 'select 1';";
+        for (i, (step, _)) in steps.iter().enumerate() {
+            sql += &format!("{step}; CREATE VIEW public.v{i} AS SELECT a, f() AS f FROM t;");
+            sql += &format!("CREATE VIEW public.w{i} AS SELECT b FROM g(NULL);");
+        }
+        let c = pg(&sql);
+        for (i, (step, expected)) in steps.iter().enumerate() {
+            let found = cols(&c, &format!("v{i}"));
+            let columns = [format!("a:{expected}"), format!("f:{expected}")];
+            assert_eq!(found, columns, "{step}");
+            let found = cols(&c, &format!("w{i}"));
+            assert_eq!(found, [format!("b:{expected}")], "{step}");
+        }
+    };
+    script(&[
+        ("SELECT 1", "DOM"),
+        ("CREATE DOMAIN dom AS int", "INT"),
+        ("DROP DOMAIN dom", "DOM"),
+        ("CREATE DOMAIN s.dom AS text", "DOM"),
+        ("SET search_path TO s, public", "TEXT"),
+        ("CREATE DOMAIN public.dom AS int", "TEXT"),
+        ("SET search_path TO public", "INT"),
+        ("SET search_path TO pg_catalog, s, public", "TEXT"),
+    ]);
+    script(&[
+        ("CREATE DOMAIN base AS int", "DOM"),
+        ("CREATE DOMAIN dom AS base", "INT"),
+        ("DROP DOMAIN base", "BASE"),
+        ("CREATE TYPE base AS (l int)", "BASE"),
+        ("ALTER TYPE base RENAME TO other", "BASE"),
+        ("CREATE DOMAIN base AS text", "TEXT"),
+        ("DROP DOMAIN dom", "DOM"),
+        ("CREATE DOMAIN dom AS base", "TEXT"),
+    ]);
+}
+
+#[test]
+fn a_view_sees_the_functions_of_its_place_in_the_script() {
+    let c = pg("CREATE SCHEMA s;
+        CREATE TABLE item (a int);
+        CREATE TABLE s.item (b text);
+        CREATE FUNCTION f() RETURNS SETOF item LANGUAGE sql AS 'select 1';
+        CREATE FUNCTION g(x int) RETURNS int LANGUAGE sql AS 'select 1';
+        CREATE FUNCTION g(x int, y int) RETURNS text LANGUAGE sql AS 'select 1';
+        CREATE VIEW v0 AS SELECT * FROM public.f();
+        SET search_path TO s, public;
+        CREATE VIEW public.v1 AS SELECT * FROM public.f();
+        DROP FUNCTION IF EXISTS public.g(text);
+        CREATE VIEW public.v2 AS SELECT public.g(1) AS one, public.g(1, 2) AS two;
+        DROP FUNCTION public.g(int);
+        CREATE VIEW public.v4 AS SELECT two, public.g(1, 2) AS again FROM public.v2;
+        CREATE FUNCTION public.h() RETURNS int LANGUAGE sql AS 'select 1';
+        SET search_path TO pg_catalog, s, public;
+        CREATE VIEW public.v5 AS SELECT public.h() AS h;");
+    assert_eq!(cols(&c, "v5"), ["h:INT"]);
+    assert_eq!(cols(&c, "v0"), ["a:INT"]);
+    assert_eq!(cols(&c, "v1"), ["b:TEXT"]);
+    assert_eq!(cols(&c, "v2"), ["one:INT", "two:TEXT"]);
+    assert_eq!(cols(&c, "v4"), ["two:TEXT", "again:TEXT"]);
+}

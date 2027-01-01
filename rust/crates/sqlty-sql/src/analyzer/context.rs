@@ -454,22 +454,7 @@ pub(super) type Numbers = FxHashMap<Location, usize>;
 #[cfg(test)]
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
-    use super::super::layers::Layers;
     use super::*;
-
-    #[test]
-    fn layers_keep_what_each_copy_learned() {
-        let mut known = Layers::default();
-        let copies = [(); 24].map(|()| {
-            let at = known.columns("t").count();
-            known.insert("t".into(), format!("c{at}"), ());
-            known.clone()
-        });
-        for (at, copy) in copies.iter().enumerate() {
-            assert!(copy.has("t", "c0") && copy.has("t", &format!("c{at}")));
-            assert!(!copy.has("t", &format!("c{}", at + 1)));
-        }
-    }
 
     #[test]
     fn virtuals_share_until_inserted_into() {
