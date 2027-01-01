@@ -28,6 +28,7 @@ use super::inference::{
 };
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
+use super::operand_types;
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
@@ -154,7 +155,7 @@ impl Hints {
     }
 
     fn add_shifted(&mut self, index: usize, typed: Typed, untyped: Option<&'static str>) {
-        if !is_typed(&typed) {
+        if !typed.is_known() {
             return;
         }
         if operand_type(&typed) == Some(TypeName::Interval) {
@@ -442,13 +443,8 @@ fn target_column(name: &ObjectName, dialect: SqlDialect) -> String {
         .map_or_else(String::new, |ident| fold(ident, dialect))
 }
 
-fn is_typed(typed: &Typed) -> bool {
-    typed.is_known()
-}
-
 fn is_comparison(op: &BinaryOperator) -> bool {
-    use BinaryOperator::*;
-    matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq | Spaceship)
+    operand_types::is_comparison(op) || *op == BinaryOperator::Spaceship
 }
 
 impl<'a> Analyzer<'a> {
@@ -784,7 +780,7 @@ impl<'a> Analyzer<'a> {
             .and_then(|columns| columns.iter().find(|col| col.name == column))
         {
             let typed = col.typed(self.dialect);
-            if is_typed(&typed) && !is_text(&typed) {
+            if typed.is_known() && !is_text(&typed) {
                 out.add_untyped_text(index);
             }
         }
@@ -855,7 +851,7 @@ impl<'a> Analyzer<'a> {
             return;
         }
         let mut typed = operands.typed(self, other);
-        if !is_typed(&typed) {
+        if !typed.is_known() {
             return;
         }
         if equal && matches!(other, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
@@ -1098,7 +1094,7 @@ impl<'a> Analyzer<'a> {
                     let columns = columns.unwrap_or_else(|never| match never {});
                     if let Some([column]) = columns.as_deref() {
                         let typed = column.typed(self.dialect);
-                        if is_typed(&typed) {
+                        if typed.is_known() {
                             out.add(index, typed, Nullability::Unknown);
                         }
                     }
@@ -1115,7 +1111,7 @@ impl<'a> Analyzer<'a> {
             Expr::Cast { expr: inner, .. } => {
                 if let (Some(index), Ok(typed)) = (self.param_index(inner), self.expr(expr, scope))
                 {
-                    if is_typed(&typed) {
+                    if typed.is_known() {
                         out.add_cast(index, typed);
                     }
                 }
@@ -1171,7 +1167,7 @@ impl<'a> Analyzer<'a> {
         for (arg, typed) in args.iter().zip(types) {
             if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
                 let typed = Typed::stored(typed, self.dialect);
-                if is_typed(&typed) {
+                if typed.is_known() {
                     out.add_argument(index, typed);
                 }
             }
@@ -1261,10 +1257,7 @@ impl<'a> Analyzer<'a> {
         exprs
             .filter_map(|expr| self.expr(expr, scope).ok())
             .filter(|typed| {
-                is_typed(typed) && {
-                    let values = typed.values.as_deref().map(<[_]>::to_vec);
-                    seen.insert((typed.ty.clone(), typed.host.clone(), values))
-                }
+                typed.is_known() && seen.insert((typed.python(), typed.sql().map(str::to_string)))
             })
             .collect()
     }

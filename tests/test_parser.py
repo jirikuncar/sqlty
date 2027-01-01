@@ -49,7 +49,9 @@ def _type_table() -> dict[str, str]:
     python["Any"] = "typing.Any"
     names = _names_by_kind("common_kind") | _names_by_kind("postgres_kind")
     skipped = {"ENUM", "BIT", "VARBIT"}
-    return {name: python[kind] for name, kind in names.items() if kind in python and name not in skipped}
+    return {
+        name: python[kind] for name, kind in names.items() if kind in python and name not in skipped
+    }
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "mysql", "sqlite"])

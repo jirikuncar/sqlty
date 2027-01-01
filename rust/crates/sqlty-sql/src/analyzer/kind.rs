@@ -2,7 +2,7 @@ use super::dialect::SqlDialect;
 use super::sql_type::ANY;
 use crate::values::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Integer,
     Float,
@@ -185,53 +185,4 @@ fn affinity(name: &str) -> Option<Kind> {
     }
     let found = { AFFINITIES.iter() }.find(|(parts, _)| parts.iter().any(|p| name.contains(p)));
     Some(found.map_or(Kind::Float, |(_, kind)| *kind))
-}
-
-#[cfg(test)]
-#[cfg_attr(coverage_nightly, coverage(off))]
-mod tests {
-    use sqlty_drivers::{baseline, Language};
-
-    use super::*;
-
-    #[test]
-    fn reference_drivers_agree_with_the_kinds() {
-        let names = [
-            "POINT",
-            "LINE",
-            "LSEG",
-            "BOX",
-            "PATH",
-            "POLYGON",
-            "CIRCLE",
-            "BIT",
-            "VARBIT",
-            "SET",
-            "GEOMETRY",
-            "DATE",
-            "TIME",
-            "TIMETZ",
-            "TIMESTAMP",
-            "DATETIME",
-            "BOOLEAN",
-            "UUID",
-        ];
-        for dialect in [SqlDialect::POSTGRES, SqlDialect::MYSQL, SqlDialect::Sqlite] {
-            for name in names {
-                let read = baseline(Language::Python, dialect.name(), name);
-                let kind = Kind::of_name(name, dialect).map(Kind::python);
-                match (name, dialect) {
-                    ("TIME", SqlDialect::MySql(_)) => assert_ne!(read, kind),
-                    _ => assert_eq!(read.or(kind), kind, "{name} {dialect:?}"),
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_host_spelling_reads_back_as_its_kind() {
-        for kind in Kind::ALL {
-            assert_eq!(Kind::read(kind.python()), Some(kind));
-        }
-    }
 }

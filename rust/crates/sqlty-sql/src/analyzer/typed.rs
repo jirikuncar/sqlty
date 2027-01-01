@@ -9,7 +9,7 @@ use crate::values::{self, ValueSet};
 
 pub(super) type Inferred<T> = Result<T, std::convert::Infallible>;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) enum Ty {
     #[default]
     Unknown,
@@ -19,13 +19,13 @@ pub(super) enum Ty {
     Sql(Sql),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Member {
     Kind(Kind),
     Declared(Rc<str>),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) enum Host {
     #[default]
     OfType,

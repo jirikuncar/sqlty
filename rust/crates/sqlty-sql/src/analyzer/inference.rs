@@ -398,6 +398,17 @@ impl Operand {
 }
 
 impl TypeName {
+    fn named(sql: &str) -> TypeName {
+        let at = TYPE_NAMES.binary_search_by_key(&sql, |(name, _)| name);
+        at.ok()
+            .and_then(|at| TYPE_NAMES.get(at))
+            .map_or(TypeName::Other, |(_, name)| *name)
+    }
+
+    pub(crate) fn text(self) -> Option<&'static str> {
+        TYPE_NAMES.get(self as usize).map(|(text, _)| *text)
+    }
+
     pub(crate) fn of(sql: &str) -> TypeName {
         TypeName::named(type_base(sql))
     }

@@ -1,6 +1,5 @@
 use std::cell::{OnceCell, RefCell};
 use std::fmt;
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
@@ -248,7 +247,7 @@ impl SqlType {
         let fields = |prefix: &str| {
             let inner = sql_type.strip_prefix(prefix)?.strip_suffix(')')?;
             Some(
-                split_top_level(inner)
+                split_top_level(inner, ',')
                     .into_iter()
                     .map(|field| match field.split_once(' ') {
                         Some((name, ty)) => (Some(name.to_string()), SqlType::parse(ty.trim())),
@@ -277,7 +276,7 @@ impl SqlType {
             .strip_prefix("MAP(")
             .and_then(|s| s.strip_suffix(')'))
         {
-            if let [key, value] = split_top_level(inner).as_slice() {
+            if let [key, value] = split_top_level(inner, ',').as_slice() {
                 return SqlType::Map(
                     Box::new(SqlType::parse(key)),
                     Box::new(SqlType::parse(value)),
@@ -424,7 +423,7 @@ fn field_name(field: &StructField, index: usize) -> String {
 pub(super) fn union(parts: impl IntoIterator<Item = String>) -> String {
     let mut members: Vec<String> = Vec::new();
     for part in parts {
-        for member in top_level_members(&part) {
+        for member in split_top_level(&part, '|') {
             if !members.iter().any(|m| m == member) {
                 members.push(member.to_string());
             }
@@ -433,40 +432,17 @@ pub(super) fn union(parts: impl IntoIterator<Item = String>) -> String {
     members.join(" | ")
 }
 
-fn top_level_members(union: &str) -> Vec<&str> {
-    let mut members = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
-    for (i, c) in union.char_indices() {
+fn split_top_level(text: &str, separator: char) -> Vec<&str> {
+    let mut depth = 0i32;
+    let outside = |c: char| {
         match c {
-            '[' => depth += 1,
-            ']' => depth -= 1,
-            '|' if depth == 0 => {
-                members.push(union[start..i].trim());
-                start = i + 1;
-            }
+            '(' | '<' | '[' => depth += 1,
+            ')' | '>' | ']' => depth -= 1,
             _ => {}
         }
-    }
-    members.push(union[start..].trim());
-    members
-}
-
-fn split_top_level(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let (mut depth, mut start) = (0i32, 0);
-    for (i, c) in text.char_indices() {
-        match c {
-            '(' | '<' => depth += 1,
-            ')' | '>' => depth -= 1,
-            ',' if depth == 0 => {
-                parts.push(text[start..i].trim());
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    parts.push(text[start..].trim());
-    parts
+        c == separator && depth == 0
+    };
+    text.split(outside).map(str::trim).collect()
 }
 
 fn scalar(dt: &DataType, dialect: SqlDialect) -> String {
@@ -678,12 +654,6 @@ impl PartialEq for Sql {
 }
 
 impl Eq for Sql {}
-
-impl Hash for Sql {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.text().hash(state);
-    }
-}
 
 impl Interned {
     fn new(text: &str, dialect: SqlDialect) -> Self {

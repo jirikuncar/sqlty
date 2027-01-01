@@ -38,7 +38,7 @@ fn has_operator(op: &BinaryOperator, left: Category, right: Category) -> bool {
     left == right || matches!((left, right), (Time, Interval) | (Interval, Time))
 }
 
-fn is_comparison(op: &BinaryOperator) -> bool {
+pub(super) fn is_comparison(op: &BinaryOperator) -> bool {
     use BinaryOperator::*;
     matches!(op, Eq | NotEq | Lt | LtEq | Gt | GtEq)
 }

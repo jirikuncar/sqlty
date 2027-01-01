@@ -57,7 +57,8 @@ struct SqlTypes {
 }
 
 static TYPES: LazyLock<SqlTypes> = LazyLock::new(|| {
-    let types: SqlTypes = toml::from_str(include_str!("types.toml")).unwrap();
+    let mut types: SqlTypes = toml::from_str(include_str!("types.toml")).unwrap();
+    types.names.sort_unstable();
     assert!(types.names.len() + ARGUMENT_STATES.len() < 128);
     types
 });
@@ -843,14 +844,13 @@ fn generate_names() -> String {
     };
     let variants =
         arms(|_, variant| format!("    {},\n", variant.trim_start_matches("TypeName::")));
-    let named = arms(|name, variant| format!("            {name:?} => {variant},\n"));
-    let text = arms(|name, variant| format!("            {variant} => {name:?},\n"));
+    let names = arms(|name, variant| format!("    ({name:?}, {variant}),\n"));
     format!(
         "\n/// A SQL type name `types.toml` lists, or another.\n\
          #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum TypeName {{\n{variants}    Other,\n}}\n\n\
-         impl TypeName {{\n    pub(crate) fn named(sql: &str) -> TypeName {{\n        match sql {{\n{named}            \
-         _ => TypeName::Other,\n        }}\n    }}\n\n    pub(crate) fn text(self) -> Option<&'static str> {{\n        \
-         Some(match self {{\n{text}            TypeName::Other => return None,\n        }})\n    }}\n}}\n"
+         /// Every listed name, sorted, at the index of its variant.\n\
+         static TYPE_NAMES: [(&str, TypeName); {}] = [\n{names}];\n",
+        TYPES.names.len(),
     )
 }
 
