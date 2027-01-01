@@ -200,10 +200,10 @@ impl Reading {
                 (loader, skipped) = again(overrides).applied();
             } else {
                 loader.overrides = overrides;
-                loader.cache = None;
             }
         }
         skipped.append(&mut loader.skipped);
+        loader.cache = None;
         let mut catalog = loader.build();
         catalog.sources = loader.sources(&catalog);
         catalog.view_writes = loader.view_writes();
