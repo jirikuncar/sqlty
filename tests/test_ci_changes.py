@@ -250,6 +250,42 @@ def test_lint_checks_every_file_when_a_hook_changes(
     assert ("range=--all-files" in output.read_text().splitlines()) == every_file
 
 
+# fmt: off
+@pytest.mark.parametrize(("event", "head", "draft", "expected"), [
+    ("pull_request", "fix", "true", set()),
+    ("pull_request", "fix", "false", {"fidelity", "bench"}),
+    ("pull_request", "mergify/merge-queue/x", "true", {"fidelity", "bench"}),
+    ("push", "", "", {"bench"}),
+    ("schedule", "", "", {"fidelity", "bench"}),
+])
+# fmt: on
+def test_a_pull_request_meets_the_servers_and_the_budget_before_the_queue(
+    tmp_path: Path, event: str, head: str, draft: str, expected: set[str]
+) -> None:
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "tests.yml").read_text())["jobs"]
+    [step] = [step for step in jobs["changes"]["steps"] if step.get("id") == "lane"]
+    output = tmp_path / "output"
+    env = {**os.environ, "EVENT": event, "HEAD": head, "DRAFT": draft, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-e", "-c", step["run"]], env=env, check=True)
+    outputs = {
+        **dict.fromkeys(ci_changes.PACKAGES, "true"),
+        **dict(line.split("=") for line in output.read_text().splitlines()),
+    }
+
+    def runs(job: str) -> bool:
+        clauses = [clause.strip(" ()").split(" || ") for clause in jobs[job]["if"].split("&&")]
+        return all(any(map(holds, clause)) for clause in clauses)
+
+    def holds(term: str) -> bool:
+        name, operator, value = term.split()
+        actual = outputs[name.removeprefix("needs.changes.outputs.")]
+        return (actual == value.strip("'")) == (operator == "==")
+
+    assert {job for job in ("fidelity", "bench") if runs(job)} == expected
+
+
 def test_the_coverage_workspace_build_leaves_out_the_extension() -> None:
     import tomllib
 

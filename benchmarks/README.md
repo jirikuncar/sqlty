@@ -141,8 +141,8 @@ Commit `baseline.json` with the change that moved the numbers. To add the
 ## CodSpeed
 
 The `bench` job in `.github/workflows/tests.yml` runs `test_benchmarks.py` under
-[CodSpeed](https://codspeed.io) on every push to `main` and in the merge queue, and
-comments the change per benchmark on the queue's pull request.
+[CodSpeed](https://codspeed.io) on every push to `main`, on ready pull requests and in
+the merge queue, and comments the change per benchmark on the pull request.
 
 The upload needs the repository enabled on codspeed.io, and the job only measures
 once the repository variable `CODSPEED` is `true`. Until then it runs each benchmark

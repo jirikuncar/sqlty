@@ -1,10 +1,11 @@
 name: Tests
 
 # Four lanes (the `changes` job): a draft pull request runs lint, docs and the tests of what
-# it changes; a ready one also the WebAssembly builds; the merge queue (Mergify's
-# mergify/merge-queue/ pull requests), the nightly run and a run by hand run every job the
-# change reaches; a push to main, already tested in the queue, runs lint and the
-# benchmarks, and only builds for the other jobs, to warm their caches.
+# it changes; a ready one also the WebAssembly builds, the database comparisons and the
+# benchmarks, since Mergify tests no pull request again that is up to date; the merge queue
+# (Mergify's mergify/merge-queue/ pull requests), the nightly run and a run by hand run every
+# job the change reaches; a push to main runs lint and the benchmarks, and only builds for the
+# other jobs, to warm their caches.
 on:
   push:
     branches: [main]
@@ -526,7 +527,7 @@ jobs:
   fidelity:
     name: Database column names, types and nullability
     needs: changes
-    if: needs.changes.outputs.lane == 'full' && (needs.changes.outputs.pg-fidelity == 'true' || needs.changes.outputs.mysql-fidelity == 'true')
+    if: (needs.changes.outputs.lane == 'pr' || needs.changes.outputs.lane == 'full') && (needs.changes.outputs.pg-fidelity == 'true' || needs.changes.outputs.mysql-fidelity == 'true')
     runs-on: ubuntu-latest
 
     services:
@@ -658,8 +659,8 @@ jobs:
   bench:
     name: Performance budget and CodSpeed
     needs: changes
-    # Also on main, the baseline CodSpeed compares the queue's runs with.
-    if: needs.changes.outputs.light != 'true' && needs.changes.outputs.bench == 'true'
+    # Also on main, the baseline CodSpeed compares the pull requests' runs with.
+    if: needs.changes.outputs.lane != 'draft' && needs.changes.outputs.bench == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

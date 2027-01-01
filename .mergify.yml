@@ -11,8 +11,8 @@ queue_rules:
               - "#approved-reviews-by >= 1"
               - "#changes-requested-reviews-by = 0"
     merge_method: squash
-    # Batches test in a mergify/merge-queue/ pull request, never in place: tests.yml runs
-    # every job there (the queue lane), and only the ready pull request's own jobs before.
+    # Batches test in a mergify/merge-queue/ pull request: tests.yml runs every job there (the
+    # queue lane). A pull request alone in the queue and up to date merges on its own jobs.
     batch_size: 3
 priority_rules:
   - name: hotfix
