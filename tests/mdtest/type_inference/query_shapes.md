@@ -681,7 +681,7 @@ SELECT o.n AS x FROM c LEFT JOIN (SELECT count(*) AS n FROM p) o ON (TRUE)
 
 SELECT c.id / (1) AS x, c.id / 'a' AS y FROM c
 -- columns: x: int (INT)
--- columns: y: None (None)
+-- columns: y: int (INT)
 
 SELECT c.id + 1 AS x FROM c GROUP BY ROLLUP (c.id + 1)
 -- columns: x: int | None (INT)

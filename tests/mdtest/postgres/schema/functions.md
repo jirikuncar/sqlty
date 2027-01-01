@@ -20,6 +20,58 @@ SELECT answer(), full_name('a'), full_name('a', 'b'), app.tags(), touch()
 -- inferred: tuple[int | None, str | None, str | None, list[str] | None, None]
 ```
 
+## Aggregates
+
+`CREATE AGGREGATE` gives calls the type of the state, or of the final function when the
+schema defines it. A call is an aggregate: its argument needs no `GROUP BY` key, and `WHERE`
+does not allow it.
+
+```toml
+[tool.sqlty.rules]
+stale-rewrite = "ignore"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE sales (shop text NOT NULL, amount integer NOT NULL);
+CREATE FUNCTION as_text(integer) RETURNS text LANGUAGE sql AS 'SELECT $1::text';
+CREATE AGGREGATE total(integer) (SFUNC = int4pl, STYPE = integer, INITCOND = '0');
+CREATE AGGREGATE total_text(integer) (SFUNC = int4pl, STYPE = integer, FINALFUNC = as_text);
+CREATE AGGREGATE total_abs(integer) (SFUNC = int4pl, STYPE = integer, FINALFUNC = int4abs);
+CREATE AGGREGATE tally(*) (SFUNC = int8inc, STYPE = bigint, INITCOND = '0');
+CREATE AGGREGATE old_total (BASETYPE = integer, SFUNC = int4pl, STYPE = integer);
+CREATE AGGREGATE all_of(VARIADIC integer[]) (SFUNC = array_cat, STYPE = integer[]);
+CREATE FUNCTION nth_step(integer[], integer) RETURNS integer[] LANGUAGE sql AS 'SELECT $1 || $2';
+CREATE FUNCTION nth_final(integer[], integer) RETURNS integer LANGUAGE sql AS 'SELECT $1[$2]';
+CREATE AGGREGATE nth(integer ORDER BY integer) (SFUNC = nth_step, STYPE = integer[], FINALFUNC = nth_final);
+CREATE AGGREGATE unread(integer) (SFUNC = int4pl, NOPE = 1);
+```
+
+```sql
+SELECT shop, total(amount) AS a, total_text(amount) AS b, tally(*) AS c, old_total(amount) AS d, all_of(amount, 2) AS e, nth(1) WITHIN GROUP (ORDER BY amount) AS f, total_abs(amount) AS g FROM sales GROUP BY shop
+-- columns: shop: str (TEXT)
+-- columns: a: int | None (INT)
+-- columns: b: str | None (TEXT)
+-- columns: c: int | None (BIGINT)
+-- columns: d: int | None (INT)
+-- columns: e: list[int] | None (ARRAY<INT>)
+-- columns: f: int | None (INT)
+-- columns: g: None (None)
+```
+
+```python
+from sqlty import SQL
+
+a = SQL("--sql\nSELECT shop, total(amount) AS a FROM sales GROUP BY shop HAVING total(amount) > 1")
+b = SQL("--sql\nSELECT shop, total(amount) OVER (PARTITION BY shop) AS a FROM sales")
+# error: [ungrouped-column] "column `sales.shop` must appear in GROUP BY or be used in an aggregate function"
+c = SQL("--sql\nSELECT shop, total(amount) AS a FROM sales")
+# error: [rejected-query] "PostgreSQL rejects aggregate functions in WHERE"
+d = SQL("--sql\nSELECT shop FROM sales WHERE total(amount) > 1")
+e = SQL("--sql\nSELECT unread(amount) AS a FROM sales")
+```
+
 ## Nullability
 
 A function may return NULL whatever its arguments, so a call is nullable. A `STRICT`

@@ -4,7 +4,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::inference::{operand, prefix_symbol, symbol, BinaryRule, Operand, RuleType};
-use super::operand_types::reads_unknown;
+use super::operand_types::{reads_unknown, untyped_string};
 use super::sources::Scope;
 use super::type_algebra::{is_arithmetic, mysql_date_add, rule_type, ruled, strip};
 use super::typed::Typed;
@@ -37,7 +37,10 @@ impl Analyzer<'_> {
             }
         }
         let (rule, operands) = self.binary_lookup(left, op, right, typed)?;
-        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown);
+        let untyped = rule.is_none_or(|rule| rule.result == RuleType::Unknown)
+            || [left, right]
+                .into_iter()
+                .any(|side| untyped_string(side).is_some());
         if let Some((l, r)) = operands.as_ref().filter(|_| untyped && is_arithmetic(op)) {
             self.check_operands((left, l), op, (right, r), || {
                 !reads_unknown(left) && !reads_unknown(right)
@@ -139,6 +142,22 @@ impl Analyzer<'_> {
         Ok(rule.map(|rule| (rule, operands)))
     }
 
+    fn beside_literal<'t>(
+        &self,
+        left: &Expr,
+        right: &Expr,
+        (l, r): &'t (Typed, Typed),
+    ) -> Option<&'t Typed> {
+        if !matches!(self.dialect, SqlDialect::Postgres(_)) {
+            return None;
+        }
+        match (untyped_string(left), untyped_string(right)) {
+            (Some(_), None) => Some(r),
+            (None, Some(_)) => Some(l),
+            _ => None,
+        }
+    }
+
     fn binary_lookup(
         &self,
         left: &Expr,
@@ -153,6 +172,12 @@ impl Analyzer<'_> {
         let server = (self.dialect, self.schema.server());
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
             let operands = self.rule_operands(left, op, right, typed)?;
+            if let Some(other) = self.beside_literal(left, right, &operands) {
+                let operand = rule_operand(other);
+                if let Some(rule) = symbol.rule(server, operand, operand) {
+                    return Ok((Some(rule), Some((other.clone(), other.clone()))));
+                }
+            }
             let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
             return Ok((symbol.rule(server, l, r), Some(operands)));
         }

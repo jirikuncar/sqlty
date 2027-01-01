@@ -1,6 +1,16 @@
 # PostgreSQL aggregate functions.
 
 [[rule]]
+id = "postgres.aggregate.times"
+signatures = ["SUM | AVG(TIME, _...) -> INTERVAL"]
+dialects = ["postgres"]
+nullability = "aggregate"
+reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (sum ( interval ) → interval, avg ( interval ) → interval)"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
+reasoning = "A time of day is summed and averaged as an interval."
+
+[[rule]]
 id = "postgres.aggregate.sum-integers"
 signatures = ["SUM(SMALLINT | INT, _...) -> BIGINT"]
 dialects = ["postgres"]

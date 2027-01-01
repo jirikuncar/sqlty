@@ -110,12 +110,13 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 33] = [
+const FUNCTION_RESULTS: [(&str, &str); 34] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
     ("@ordered", "FunctionType::Ordered"),
     ("@ordered-mean", "FunctionType::OrderedMean"),
+    ("@ordered-median", "FunctionType::OrderedMedian"),
     ("@argument", "FunctionType::Argument(0)"),
     ("@argument(k)", "FunctionType::Argument({})"),
     ("@void", "FunctionType::Returns(Returns::Void)"),

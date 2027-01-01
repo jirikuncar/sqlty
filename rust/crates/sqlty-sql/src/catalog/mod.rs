@@ -112,6 +112,7 @@ pub(crate) struct Function {
     pub returns: FunctionReturn,
     /// `STRICT`: NULL exactly when an argument is. Any other function may return NULL.
     pub strict: bool,
+    pub aggregate: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -929,6 +930,16 @@ impl Catalog {
             .peekable();
         fits.peek()?;
         Some(fits.all(|f| f.strict))
+    }
+
+    pub(crate) fn defines_aggregate(&self, name: &str, args: usize) -> bool {
+        lookup_key(&self.functions, &self.search_path, self.norm(name))
+            .and_then(|key| self.functions.get(key))
+            .is_some_and(|overloads| {
+                overloads
+                    .iter()
+                    .any(|f| f.aggregate && f.required <= args && args <= f.max)
+            })
     }
 
     pub(crate) fn defines_function(&self, name: &str) -> bool {

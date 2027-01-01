@@ -170,6 +170,7 @@ pub(crate) enum FunctionType {
     Code,
     Ordered,
     OrderedMean,
+    OrderedMedian,
     Argument(usize),
     ArgumentAs(&'static str),
     Returns(Returns),

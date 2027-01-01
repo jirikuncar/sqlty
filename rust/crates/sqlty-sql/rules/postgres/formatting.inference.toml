@@ -21,6 +21,16 @@ docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
 reasoning = "The documentation gives the function a `numeric` result."
 
 [[rule]]
+id = "postgres.formatting.text-of-time"
+signatures = ["TO_CHAR(@temporal | INTERVAL, _: TEXT, _...) -> TEXT"]
+dialects = ["postgres"]
+nullability = "code"
+reference.postgres = "PostgreSQL 17 documentation, 9.8 Data Type Formatting Functions, Table 9.26 Formatting Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-formatting.html#FUNCTIONS-FORMATTING-TABLE"
+reasoning = "The server returns NULL for an empty format, so only a literal one proves a text."
+
+[[rule]]
 id = "postgres.formatting.text"
 signatures = ["TO_CHAR(_, _: TEXT, _...) -> TEXT"]
 dialects = ["postgres"]

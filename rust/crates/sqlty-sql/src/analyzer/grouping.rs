@@ -2,21 +2,37 @@ use std::ops::ControlFlow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{
-    visit_expressions_mut, Expr, GroupByExpr, Ident, Query, Select, SelectItem,
+    visit_expressions_mut, Expr, Function, GroupByExpr, Ident, Query, Select, SelectItem,
     SelectItemQualifiedWildcardKind, TableWithJoins, UnaryOperator, Value, Visit, Visitor,
 };
 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::functions::is_aggregate_call;
+use super::functions::{arg_list, is_aggregate_call};
 use super::misplaced_calls::any_call;
-use super::names::{column_name, object_name};
+use super::names::{column_name, object_name, table_key};
 use super::query::names_result_column;
 use super::sources::{any_merging_join, Scope, Source};
 use crate::catalog::{fold, SchemaColumn};
 use crate::diagnostics::Rule;
 
 impl Analyzer<'_> {
+    pub(super) fn is_aggregate(&self, call: &Expr) -> bool {
+        is_aggregate_call(call, self.dialect)
+            || matches!(call, Expr::Function(func)
+                if func.over.is_none() && self.defines_aggregate(func))
+    }
+
+    pub(super) fn defines_aggregate(&self, func: &Function) -> bool {
+        let name = table_key(&func.name, self.dialect);
+        self.schema
+            .defines_aggregate(&name, arg_list(&func.args).len())
+    }
+
+    pub(super) fn has_aggregate(&self, expr: &Expr) -> bool {
+        any_call(expr, |call, _| self.is_aggregate(call))
+    }
+
     pub(super) fn check_grouping(&self, select: &Select, scope: &Scope) {
         let Some(grouped) = self.grouped(select, scope) else {
             return;
@@ -115,7 +131,7 @@ impl Analyzer<'_> {
             .collect();
         if keys.is_empty()
             && select.having.is_none()
-            && !items.iter().any(|expr| has_aggregate(expr, self.dialect))
+            && !items.iter().any(|expr| self.has_aggregate(expr))
         {
             return None;
         }
@@ -299,7 +315,7 @@ impl Visitor for Ungrouped<'_, '_> {
         if !self.skipping.is_empty() || self.queries > 0 {
             return ControlFlow::Continue(());
         }
-        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || is_aggregate_call(expr, self.analyzer.dialect))
+        let skip = matches!(expr, Expr::Function(func) if func.over.is_some() || self.analyzer.is_aggregate(expr))
             || (!self.grouped.expressions.is_empty()
                 && self
                     .grouped
@@ -345,10 +361,6 @@ impl Visitor for Ungrouped<'_, '_> {
         self.skipping.pop_if(|skipped| std::ptr::eq(*skipped, left));
         ControlFlow::Continue(())
     }
-}
-
-pub(super) fn has_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
-    any_call(expr, |call, _| is_aggregate_call(call, dialect))
 }
 
 pub(super) fn grouping_keys(keys: &[Expr]) -> Vec<&Expr> {

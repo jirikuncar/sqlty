@@ -14,7 +14,7 @@ use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::is_binary_charset;
 use super::facts::{merge, Facts, Joins, Learned};
-use super::functions::{arg_list, function_name, positional_args};
+use super::functions::{arg_list, function_name, is_scalar_min_max, positional_args};
 use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
@@ -27,6 +27,7 @@ use super::memo::{first_column, Reporting};
 use super::merged_star::MAX_JOINED;
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
+use super::operand_types::untyped_string;
 use super::resolve::{ColumnRef, Resolved};
 use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
@@ -236,6 +237,57 @@ impl Analyzer<'_> {
         })
     }
 
+    pub(super) fn rows_pass_where(&self, select: &Select) -> bool {
+        select.having.is_none() && (is_grouped(select) || !self.aggregates_rows(select))
+    }
+
+    pub(super) fn aggregates_rows(&self, select: &Select) -> bool {
+        select.projection.iter().any(|item| match item {
+            SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
+                self.contains_aggregate(expr)
+            }
+            _ => false,
+        })
+    }
+
+    fn contains_aggregate(&self, expr: &Expr) -> bool {
+        let within = |inner: &Expr| self.contains_aggregate(inner);
+        match expr {
+            Expr::Function(func) => {
+                let mysql_any_value = matches!(self.dialect, SqlDialect::MySql(_))
+                    && function_name(func) == "ANY_VALUE";
+                (!mysql_any_value && self.is_aggregate(expr))
+                    || positional_args(&func.args).into_iter().any(within)
+            }
+            Expr::Nested(inner)
+            | Expr::UnaryOp { expr: inner, .. }
+            | Expr::Cast { expr: inner, .. }
+            | Expr::IsNull(inner)
+            | Expr::IsNotNull(inner) => within(inner),
+            Expr::BinaryOp { left, right, .. } => within(left) || within(right),
+            Expr::Case {
+                operand,
+                conditions,
+                else_result,
+                ..
+            } => {
+                operand.as_deref().is_some_and(within)
+                    || conditions
+                        .iter()
+                        .any(|when| within(&when.condition) || within(&when.result))
+                    || else_result.as_deref().is_some_and(within)
+            }
+            _ => false,
+        }
+    }
+
+    fn always_formats(&self, args: &[&Expr], scope: &Scope) -> bool {
+        let format = args.get(1).and_then(|format| untyped_string(format));
+        format.is_some_and(|format| !format.is_empty())
+            || !matches!(self.function_rule("TO_CHAR", args, scope),
+                Ok(Some((rule, _))) if rule.nullability == FunctionNullability::Code)
+    }
+
     fn finds_its_reference(&self, query: &Query, scope: &Scope, facts: &Facts) -> bool {
         let SetExpr::Select(select) = query.body.as_ref() else {
             return false;
@@ -251,7 +303,7 @@ impl Analyzer<'_> {
         };
         if !from.joins.is_empty()
             || is_grouped(select)
-            || aggregates(select, self.dialect)
+            || self.aggregates_rows(select)
             || select.distinct.is_some()
         {
             return false;
@@ -353,55 +405,6 @@ fn frame_holds_current_row(over: Option<&sqlparser::ast::WindowType>) -> bool {
     }
 }
 
-pub(super) fn rows_pass_where(select: &Select, dialect: SqlDialect) -> bool {
-    select.having.is_none() && (is_grouped(select) || !aggregates(select, dialect))
-}
-
-pub(super) fn aggregates(select: &Select, dialect: SqlDialect) -> bool {
-    select.projection.iter().any(|item| match item {
-        SelectItem::UnnamedExpr(expr) | SelectItem::ExprWithAlias { expr, .. } => {
-            contains_aggregate(expr, dialect)
-        }
-        _ => false,
-    })
-}
-
-fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
-    let within = |inner: &Expr| contains_aggregate(inner, dialect);
-    match expr {
-        Expr::Function(func) => {
-            let name = function_name(func);
-            let args = positional_args(&func.args);
-            let scalar_min_max = matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2;
-            let mysql_any_value = matches!(dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE";
-            (func.over.is_none()
-                && !scalar_min_max
-                && !mysql_any_value
-                && aggregate(&name, dialect).is_some())
-                || args.into_iter().any(within)
-        }
-        Expr::Nested(inner)
-        | Expr::UnaryOp { expr: inner, .. }
-        | Expr::Cast { expr: inner, .. }
-        | Expr::IsNull(inner)
-        | Expr::IsNotNull(inner) => within(inner),
-        Expr::BinaryOp { left, right, .. } => within(left) || within(right),
-        Expr::Case {
-            operand,
-            conditions,
-            else_result,
-            ..
-        } => {
-            operand.as_deref().is_some_and(within)
-                || conditions
-                    .iter()
-                    .any(|when| within(&when.condition) || within(&when.result))
-                || else_result.as_deref().is_some_and(within)
-        }
-        _ => false,
-    }
-}
-
 fn is_nonzero_number(expr: &Expr) -> bool {
     match expr {
         Expr::Nested(inner) => is_nonzero_number(inner),
@@ -466,7 +469,7 @@ impl<'a> Analyzer<'a> {
         facts.join_all(self.outer_joins(&select.from));
         facts = self.with_using(facts);
         facts.grouped = is_grouped(select);
-        facts.one_group = !facts.grouped && aggregates(select, self.dialect);
+        facts.one_group = !facts.grouped && self.aggregates_rows(select);
         facts.given_rows = facts.one_group && self.rows_are_given(select);
         let sets = rolled_up(select);
         facts.by_sets = !sets.is_empty();
@@ -1176,7 +1179,7 @@ impl<'a> Analyzer<'a> {
         if let ("ARRAY", FunctionArguments::Subquery(query)) = (name.as_str(), &func.args) {
             return self.non_null_over(|| self.subquery_column(query, scope));
         }
-        if matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2 {
+        if is_scalar_min_max(&name, args.len(), self.dialect) {
             return any_nullable(args.iter().map(|arg| of(arg)));
         }
         if matches!(self.dialect, SqlDialect::MySql(_)) && name == "ANY_VALUE" && !facts.one_group {
@@ -1236,6 +1239,7 @@ impl<'a> Analyzer<'a> {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }
             "MOD" if !postgres => Nulls::NULLABLE,
+            "TO_CHAR" if !self.always_formats(&args, scope) => Nulls::NULLABLE,
             "FIRST_VALUE" | "LAST_VALUE" if frame_holds_current_row(func.over.as_ref()) => first(),
             "FIRST_VALUE" | "LAST_VALUE" => Nulls::NULLABLE,
             "DATE" | "TIME" | "DATETIME" | "JULIANDAY" | "UNIXEPOCH"
@@ -1247,6 +1251,7 @@ impl<'a> Analyzer<'a> {
                     _ => Nulls::NULLABLE,
                 }
             }
+            _ if self.defines_aggregate(func) => null_over_first(),
             _ if typed_by_rule(&name, self.dialect, self.schema.server()) && all_positional => {
                 any_nullable(args.iter().map(|arg| of(arg)))
             }

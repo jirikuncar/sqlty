@@ -305,6 +305,7 @@ fn read_statement(
         Some("type") => read_type(stmt, dialect, push, skipped),
         Some("view") => read_view(stmt, dialect, push, skipped),
         Some("function") if postgres => read_function(stmt, dialect, push),
+        Some("aggregate") if postgres => read_aggregate(stmt, dialect, push),
         Some("extension") if postgres => read_extension(stmt, dialect, push),
         Some("policy") if postgres => read_policy(stmt, dialect, push, skipped),
         _ if commented && stmt.target("comment").is_some() => read_comment(stmt, dialect, push),
@@ -539,6 +540,16 @@ fn read_function(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnM
         _ => push(OpKind::Taint(
             Taint::Function,
             stmt.name_parts_after("function"),
+        )),
+    }
+}
+
+fn read_aggregate(stmt: &ddl::Statement, dialect: SqlDialect, push: &mut impl FnMut(OpKind)) {
+    match parse_ddl(&stmt.sql(), dialect).and_then(|stmts| stmts.into_iter().next()) {
+        Some(Statement::CreateAggregate(create)) => push(OpKind::Aggregate(Box::new(create))),
+        _ => push(OpKind::Taint(
+            Taint::Function,
+            stmt.name_parts_after("aggregate"),
         )),
     }
 }

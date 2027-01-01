@@ -3,9 +3,10 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use sqlparser::ast::{
-    ArgMode, ColumnOption, CommentDef, CreateFunction, CreateTable, CreateTableLikeKind,
-    CreateTableOptions, CreateView, DataType, Expr, FunctionCalledOnNull, FunctionReturnType,
-    ObjectName, ObjectType, Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
+    ArgMode, ColumnOption, CommentDef, CreateAggregate, CreateAggregateArgs, CreateAggregateOption,
+    CreateFunction, CreateTable, CreateTableLikeKind, CreateTableOptions, CreateView, DataType,
+    Expr, FunctionCalledOnNull, FunctionReturnType, ObjectName, ObjectType, OperateFunctionArg,
+    Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
 };
 
 use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
@@ -132,6 +133,10 @@ impl Loader {
             }
             OpKind::Function(create) => {
                 self.create_function(create, &path);
+                false
+            }
+            OpKind::Aggregate(create) => {
+                self.create_aggregate(create, &path);
                 false
             }
             OpKind::Extension(name, schema) => {
@@ -988,7 +993,55 @@ impl Loader {
                 create.called_on_null,
                 Some(FunctionCalledOnNull::Strict | FunctionCalledOnNull::ReturnsNullOnNullInput)
             ),
+            aggregate: false,
         };
+        self.add_function(key, function);
+    }
+
+    pub(super) fn create_aggregate(&mut self, create: &CreateAggregate, path: &[String]) {
+        let (mut state, mut finished, mut base) = (None, None, None);
+        for option in &create.options {
+            match option {
+                CreateAggregateOption::StateDataType(ty) => state = Some(ty),
+                CreateAggregateOption::FinalFunction(name) => finished = Some(name),
+                CreateAggregateOption::BaseType(ty) => base = Some(ty),
+                _ => {}
+            }
+        }
+        let given: &[OperateFunctionArg] = match &create.args {
+            CreateAggregateArgs::List(args) => args,
+            CreateAggregateArgs::OrderedSet { direct, .. } => direct,
+            CreateAggregateArgs::Star | CreateAggregateArgs::Legacy => &[],
+        };
+        let whole = match &create.args {
+            CreateAggregateArgs::Star => Some(DataType::Unspecified),
+            _ => base.cloned(),
+        };
+        let returns = match finished {
+            Some(name) => self
+                .lookup(&self.functions, &parts(name, self.dialect), path)
+                .and_then(|key| match self.functions.get(&key)?.as_slice() {
+                    [only] => Some(only.returns.clone()),
+                    _ => None,
+                }),
+            None => state.cloned().map(RawReturn::Scalar),
+        };
+        let variadic = |arg: &&OperateFunctionArg| matches!(arg.mode, Some(ArgMode::Variadic));
+        let function = RawFunction {
+            required: given.iter().filter(|arg| !variadic(arg)).count()
+                + usize::from(whole.is_some()),
+            variadic: given.iter().any(|arg| variadic(&arg)),
+            args: (given.iter().map(|arg| arg.data_type.clone()))
+                .chain(whole)
+                .collect(),
+            returns: returns.unwrap_or(RawReturn::Scalar(DataType::Unspecified)),
+            strict: false,
+            aggregate: true,
+        };
+        self.add_function(self.new_key(&create.name, path), function);
+    }
+
+    fn add_function(&mut self, key: String, function: RawFunction) {
         self.unknown_functions.remove(&key);
         let dialect = self.dialect;
         let signature = |f: &RawFunction| -> Vec<String> {
