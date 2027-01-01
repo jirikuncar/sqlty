@@ -908,22 +908,16 @@ impl Loader {
                 else {
                     continue;
                 };
-                let wanted: Option<Vec<String>> = desc.args.as_ref().map(|args| {
+                let wanted = desc.args.as_ref().map(|args| {
                     args.iter()
                         .filter(|a| !matches!(a.mode, Some(ArgMode::Out)))
-                        .map(|a| canonical_type(&a.data_type, self.dialect))
-                        .collect()
+                        .map(|a| a.data_type.clone())
+                        .collect::<Vec<_>>()
                 });
-                let dialect = self.dialect;
+                let wanted = wanted.map(|args| signature(&args, self.dialect));
                 let overloads = self.functions.entry(key.clone()).or_default();
                 overloads.retain(|f| match &wanted {
-                    Some(wanted) => {
-                        f.args
-                            .iter()
-                            .map(|dt| canonical_type(dt, dialect))
-                            .collect::<Vec<_>>()
-                            != *wanted
-                    }
+                    Some(wanted) => f.signature != *wanted,
                     None => false,
                 });
                 if overloads.is_empty() {
@@ -979,8 +973,10 @@ impl Loader {
             self.refresh_function(key);
             return;
         };
+        let args: Vec<_> = inputs.iter().map(|a| a.data_type.clone()).collect();
         let function = RawFunction {
-            args: inputs.iter().map(|a| a.data_type.clone()).collect(),
+            signature: signature(&args, self.dialect),
+            args,
             required: inputs
                 .iter()
                 .filter(|a| a.default_expr.is_none() && !matches!(a.mode, Some(ArgMode::Variadic)))
@@ -1027,13 +1023,15 @@ impl Loader {
             None => state.cloned().map(RawReturn::Scalar),
         };
         let variadic = |arg: &&OperateFunctionArg| matches!(arg.mode, Some(ArgMode::Variadic));
+        let args: Vec<_> = (given.iter().map(|arg| arg.data_type.clone()))
+            .chain(whole.clone())
+            .collect();
         let function = RawFunction {
+            signature: signature(&args, self.dialect),
             required: given.iter().filter(|arg| !variadic(arg)).count()
                 + usize::from(whole.is_some()),
             variadic: given.iter().any(|arg| variadic(&arg)),
-            args: (given.iter().map(|arg| arg.data_type.clone()))
-                .chain(whole)
-                .collect(),
+            args,
             returns: returns.unwrap_or(RawReturn::Scalar(DataType::Unspecified)),
             strict: false,
             aggregate: true,
@@ -1044,12 +1042,6 @@ impl Loader {
     fn add_function(&mut self, key: String, function: RawFunction) {
         self.unknown_functions.remove(&key);
         let dialect = self.dialect;
-        let signature = |f: &RawFunction| -> Vec<String> {
-            f.args
-                .iter()
-                .map(|dt| canonical_type(dt, dialect))
-                .collect()
-        };
         if let RawReturn::Scalar(ty) | RawReturn::SetOf(ty) = &function.returns {
             if let Some(name) = type_key(ty, dialect) {
                 self.returned_by
@@ -1059,11 +1051,15 @@ impl Loader {
             }
         }
         let overloads = self.functions.entry(key.clone()).or_default();
-        let wanted = signature(&function);
-        overloads.retain(|f| signature(f) != wanted);
+        overloads.retain(|f| f.signature != function.signature);
         overloads.push(function);
         self.refresh_function(key);
     }
+}
+
+fn signature(args: &[DataType], dialect: SqlDialect) -> Box<str> {
+    let types: Vec<_> = args.iter().map(|ty| canonical_type(ty, dialect)).collect();
+    types.join("\n").into()
 }
 
 fn has_other_engine(create: &CreateTable) -> bool {

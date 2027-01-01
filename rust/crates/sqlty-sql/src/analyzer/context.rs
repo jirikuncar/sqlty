@@ -18,6 +18,7 @@ use super::merged::Merges;
 use super::misplaced_calls::Clause;
 use super::sent::Accepted;
 use super::sources::Scope;
+use super::text_names::SourceText;
 use super::{Inferred, SchemaData};
 use crate::column::Column;
 
@@ -31,7 +32,7 @@ pub(super) struct Analyzer<'a> {
     pub(super) merged: Rc<Merges>,
     pub(super) facts: Facts,
     pub(super) explain: Option<Explained>,
-    pub(super) source: Option<Rc<str>>,
+    pub(super) source: Option<Rc<SourceText>>,
     pub(super) view_names: Rc<RefCell<HashMap<String, Rc<NameIndex>>>>,
     pub(super) tenant_sink: Option<Rc<TenantSink>>,
     pub(super) cte_orders: CteOrders,

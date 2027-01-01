@@ -81,7 +81,11 @@ pub(super) struct Input<'a> {
 
 impl Input<'_> {
     pub(super) fn text(&self) -> &str {
-        self.respelled.as_deref().unwrap_or(&self.source)
+        self.respelled().unwrap_or(&self.source)
+    }
+
+    pub(super) fn respelled(&self) -> Option<&str> {
+        self.respelled.as_deref()
     }
 
     pub(super) fn original(&self, offset: usize, end: bool) -> usize {

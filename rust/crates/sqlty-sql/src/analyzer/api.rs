@@ -30,7 +30,7 @@ use super::preprocess::{
 use super::sql_type::ANY;
 use super::star_expand::star_columns;
 use super::subjects::Searched;
-use super::text_names::Offsets;
+use super::text_names::{Offsets, SourceText};
 use super::views::{empty, view_columns};
 use super::{vendor_syntax, Schema, SchemaData, SkippedObject};
 use crate::column::{Column, Nulls};
@@ -533,14 +533,14 @@ impl Parsed {
         self.as_written
             && self.first().is_some()
             && !self.placeholders.is_empty()
-            && text_source(&self.input.source, self.dialect).is_none()
+            && text_source(&self.input, self.dialect).is_none()
     }
 
     fn analyzer<'s>(&self, schema: Option<&'s SchemaData>) -> Analyzer<'s> {
         let schema = schema.unwrap_or_else(|| empty(self.dialect));
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::collecting();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer.source = text_source(&self.input, self.dialect);
         analyzer
     }
 
@@ -718,7 +718,7 @@ impl Parsed {
         let mut analyzer =
             Analyzer::new(schema.unwrap_or_else(|| empty(self.dialect)), self.dialect);
         analyzer.diag = Diagnostics::naming();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer.source = text_source(&self.input, self.dialect);
         for stmt in stmts {
             let _ = analyzer.statement_columns(stmt, None);
         }
@@ -754,7 +754,7 @@ impl Parsed {
     pub(super) fn probe(&self, schema: &SchemaData) -> Option<Vec<super::Candidate>> {
         let mut analyzer = Analyzer::new(schema, self.dialect);
         analyzer.diag = Diagnostics::probing();
-        analyzer.source = text_source(&self.input.source, self.dialect);
+        analyzer.source = text_source(&self.input, self.dialect);
         let _ = analyzer.statement_columns(self.first()?, None);
         analyzer.diag.probed()
     }
@@ -860,8 +860,9 @@ pub fn returns_rows(sql: &str, dialect: &str) -> bool {
     }
 }
 
-pub(super) fn text_source(input: &str, dialect: SqlDialect) -> Option<Rc<str>> {
-    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite).then(|| Rc::from(input))
+pub(super) fn text_source(input: &Input<'_>, dialect: SqlDialect) -> Option<Rc<SourceText>> {
+    matches!(dialect, SqlDialect::MySql(_) | SqlDialect::Sqlite)
+        .then(|| Rc::new(SourceText::new(input, dialect)))
 }
 
 #[derive(Default)]

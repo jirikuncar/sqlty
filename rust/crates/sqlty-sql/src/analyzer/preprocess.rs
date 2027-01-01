@@ -20,7 +20,7 @@ use super::cross_join::reads_beyond;
 use super::dialect::SqlDialect;
 use super::flavor_ddl::flavored_ddl;
 use super::input::{iso_types, parser_input, respelled_words, DO_SELECT};
-use super::text_names::{line_starts, offset};
+use super::text_names::Offsets;
 use super::tokens::has_pair;
 
 pub(super) static QMARK: Pattern =
@@ -243,7 +243,7 @@ struct Prepare<'a> {
     sql: &'a str,
     dialect: SqlDialect,
     bare_functions: bool,
-    integers: Option<Vec<usize>>,
+    integers: Option<Offsets<'a>>,
     depth: usize,
     chained: usize,
     placeholders: Option<Vec<(Location, String)>>,
@@ -255,7 +255,7 @@ impl<'a> Prepare<'a> {
             sql,
             dialect,
             bare_functions: matches!(dialect, SqlDialect::Postgres(_)) && names_bare_function(sql),
-            integers: spells_integers(sql).then(|| line_starts(sql)),
+            integers: spells_integers(sql).then(|| Offsets::new(sql)),
             depth: 0,
             chained: 0,
             placeholders: None,
@@ -321,8 +321,8 @@ impl VisitorMut for Prepare<'_> {
         if self.dialect == SqlDialect::Sqlite {
             sqlite_is(expr);
         }
-        if let Some(lines) = &self.integers {
-            integer_literal(expr, self.sql, lines, self.dialect);
+        if let Some(offsets) = &mut self.integers {
+            integer_literal(expr, self.sql, offsets, self.dialect);
         }
         ControlFlow::Continue(())
     }
@@ -387,7 +387,7 @@ fn spells_integers(sql: &str) -> bool {
     })
 }
 
-fn integer_literal(expr: &mut Expr, sql: &str, lines: &[usize], dialect: SqlDialect) {
+fn integer_literal(expr: &mut Expr, sql: &str, offsets: &mut Offsets<'_>, dialect: SqlDialect) {
     let Expr::Value(ValueWithSpan { value, span }) = expr else {
         return;
     };
@@ -402,7 +402,9 @@ fn integer_literal(expr: &mut Expr, sql: &str, lines: &[usize], dialect: SqlDial
         },
         Value::HexStringLiteral(hex)
             if dialect == SqlDialect::Sqlite
-                && offset(sql, lines, span.start).is_some_and(|at| sql[at..].starts_with("0x")) =>
+                && offsets
+                    .offset(span.start)
+                    .is_some_and(|at| sql[at..].starts_with("0x")) =>
         {
             let hex = hex.replace('_', "");
             let Ok(n) = u64::from_str_radix(&hex, 16) else {
@@ -424,7 +426,8 @@ fn sqlite_is(expr: &mut Expr) {
     else {
         return;
     };
-    let (left, right) = (left.clone(), right.clone());
+    let taken = |side: &mut Expr| Box::new(std::mem::replace(side, Expr::Tuple(Vec::new())));
+    let (left, right) = (taken(left), taken(right));
     *expr = if *op == BinaryOperator::Is {
         Expr::IsNotDistinctFrom(left, right)
     } else {

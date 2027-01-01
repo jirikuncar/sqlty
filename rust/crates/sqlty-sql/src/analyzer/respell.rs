@@ -583,9 +583,11 @@ fn update_tables(sql: &str, tokens: &[Token], update: usize) -> Vec<(usize, usiz
             Kind::Comma if depth == 0 => {
                 commas.push((token.start, token.end, " CROSS JOIN".to_string()));
             }
-            Kind::Word if depth == 0 && sql[token.start..token.end].eq_ignore_ascii_case("SET") => {
-                return commas;
-            }
+            Kind::Word if depth == 0 => match &sql[token.start..token.end] {
+                word if word.eq_ignore_ascii_case("SET") => return commas,
+                word if word.eq_ignore_ascii_case("UPDATE") => break,
+                _ => {}
+            },
             Kind::Other if &sql[token.start..token.end] == ";" => break,
             _ => {}
         }

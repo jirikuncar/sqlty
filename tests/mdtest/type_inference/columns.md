@@ -97,6 +97,9 @@ SELECT max(id), COUNT( * ), id  +  1, 'it''s', "dq", (ID), u.name FROM users u G
 SELECT ID, u.Name FROM users u
 -- columns: ID: int (INT)
 -- columns: Name: str (TEXT)
+
+WITH a AS (SELECT id MOD 2 FROM users), b AS (SELECT id + 1 FROM users) SELECT * FROM b
+-- columns: id + 1: int (INT)
 ```
 
 ### SQLite

@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::rc::Rc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use sqlparser::ast::{Expr, Ident, Spanned, TableFactor, TableWithJoins};
 use sqlparser::tokenizer::Span;
@@ -742,13 +742,12 @@ impl<'a> Analyzer<'a> {
         if unreadable {
             return self.diag.explain_silently();
         }
-        let mut tables: Vec<&str> = Vec::new();
-        for source in &candidates {
-            let reference = shown(&source.reference);
-            if !tables.contains(&reference) {
-                tables.push(reference);
-            }
-        }
+        let mut named = FxHashSet::default();
+        let tables: Vec<&str> = candidates
+            .iter()
+            .map(|source| shown(&source.reference))
+            .filter(|reference| named.insert(*reference))
+            .collect();
         let suggestion = self.suggestion(column, &candidates);
         let mut message = match (&qualifier, tables.is_empty()) {
             (Some(qualifier), _) => {
