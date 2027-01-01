@@ -1,7 +1,5 @@
 use sqlty_drivers::{by_dialect, Driver, Language};
-use sqlty_sql::analyzer::SqlDialect;
-
-use crate::kind::kind;
+use sqlty_sql::analyzer::{ColumnType, SqlDialect};
 
 const TEXT: &[&str] = &["string", "[]byte"];
 
@@ -9,16 +7,13 @@ fn driver(dialect: Option<SqlDialect>) -> Option<&'static Driver> {
     by_dialect(Language::Go, dialect.map_or("postgres", SqlDialect::name))
 }
 
-fn by_sql_type(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
-    if let Some(element) = sql_type
-        .strip_prefix("ARRAY<")
-        .and_then(|rest| rest.strip_suffix('>'))
-    {
+fn by_sql_type(dialect: Option<SqlDialect>, sql_type: ColumnType<'_>) -> Option<Vec<String>> {
+    if let Some(element) = sql_type.element() {
         let elements = by_sql_type(dialect, element)?;
         return Some(elements.iter().map(|e| format!("[]{e}")).collect());
     }
     driver(dialect)?
-        .read(sql_type, kind(dialect, sql_type))
+        .read(sql_type.text(), sql_type.kind(dialect))
         .map(owned)
 }
 
@@ -28,7 +23,7 @@ fn owned(types: &[&str]) -> Vec<String> {
 
 pub(crate) fn scans(
     dialect: Option<SqlDialect>,
-    sql_type: &str,
+    sql_type: ColumnType<'_>,
     python_type: Option<&str>,
 ) -> Option<Vec<String>> {
     by_sql_type(dialect, sql_type).or_else(|| {
@@ -40,9 +35,9 @@ pub(crate) fn scans(
     })
 }
 
-pub(crate) fn binds(dialect: Option<SqlDialect>, sql_type: &str) -> Option<Vec<String>> {
+pub(crate) fn binds(dialect: Option<SqlDialect>, sql_type: ColumnType<'_>) -> Option<Vec<String>> {
     let mut found = by_sql_type(dialect, sql_type)?;
-    let extra = driver(dialect).and_then(|driver| driver.binds(sql_type, None));
+    let extra = driver(dialect).and_then(|driver| driver.binds(sql_type.text(), None));
     found.extend(extra.map(owned).unwrap_or_default());
     Some(found)
 }

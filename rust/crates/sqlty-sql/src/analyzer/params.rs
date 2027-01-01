@@ -19,6 +19,7 @@ use crate::catalog::fold;
 use crate::diagnostics::Diagnostics;
 use crate::placeholders::Styles;
 
+use super::column_type::ColumnType;
 use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
@@ -71,6 +72,13 @@ pub struct Param {
     /// The SQL types of two uses PostgreSQL cannot match, which it rejects:
     /// `id = $1 OR name = $1` is `("INT", "TEXT")`.
     pub conflict: Option<(String, String)>,
+}
+
+impl Param {
+    /// The SQL type a host derives its own type from.
+    pub fn sql(&self) -> Option<ColumnType<'_>> {
+        self.sql_type.as_deref().map(ColumnType::new)
+    }
 }
 
 #[derive(Default)]

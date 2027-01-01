@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlty_python::utf16::Utf16;
-use sqlty_sql::analyzer::{route, SchemaData, SqlDialect};
+use sqlty_sql::analyzer::{route, ColumnType, SchemaData, SqlDialect};
 use sqlty_sql::placeholders::{has_double_colon, pgx_names, Rewritten};
 
 /// What a Go host declares for a query: its row type and the parameters of `P`.
@@ -534,12 +534,9 @@ impl Judge {
 
     fn composite(&mut self, column: &Value, fields: &[Value], name: &str, field: &Field) {
         let column_name = text(column, "name");
-        let mut sql_type = text(column, "sql_type");
+        let mut sql_type = ColumnType::new(text(column, "sql_type"));
         let mut at = field;
-        while let Some(inner) = sql_type
-            .strip_prefix("ARRAY<")
-            .and_then(|t| t.strip_suffix('>'))
-        {
+        while let Some(inner) = sql_type.element() {
             let Some(elem) = at.elem.as_deref() else {
                 break;
             };
@@ -548,7 +545,7 @@ impl Judge {
         let exported = at
             .exported
             .as_ref()
-            .filter(|_| !at.whole && !sql_type.starts_with("ARRAY<"));
+            .filter(|_| !at.whole && sql_type.element().is_none());
         let Some(exported) = exported else {
             if !(at.interface
                 || at.custom
@@ -559,7 +556,17 @@ impl Judge {
             return;
         };
         if exported.len() != fields.len() {
-            self.report("column-count-mismatch", &format!("composite {sql_type} has {} fields, but {} has {} exported fields, scanned in order", fields.len(), at.base, exported.len()), None);
+            self.report(
+                "column-count-mismatch",
+                &format!(
+                    "composite {} has {} fields, but {} has {} exported fields, scanned in order",
+                    sql_type.text(),
+                    fields.len(),
+                    at.base,
+                    exported.len()
+                ),
+                None,
+            );
             return;
         }
         for (inner, part) in fields.iter().zip(exported) {

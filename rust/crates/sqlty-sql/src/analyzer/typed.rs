@@ -251,6 +251,7 @@ impl Column {
             values: None,
             null: false,
             untyped_null: false,
+            constant: None,
         };
         column.set_typed(typed);
         column
@@ -272,6 +273,10 @@ impl Column {
         self.python_type = typed.python().map(|python| python.to_string());
         self.sql_type = typed.sql().map(str::to_string);
         self.untyped_null = typed.is_null();
+        self.constant = match typed.ty {
+            Ty::Constant(kind) => kind.sql(),
+            _ => None,
+        };
         self.values = typed.values;
     }
 }
