@@ -106,7 +106,10 @@ impl Analyzer<'_> {
     pub(super) fn carried(&self, columns: &[Column]) -> Option<Carried> {
         let sink = self.tenant_sink.as_ref()?;
         let found = std::mem::take(&mut *sink.found.borrow_mut());
-        let names: Vec<String> = columns.iter().map(|c| self.column_key(&c.name).into_owned()).collect();
+        let names: Vec<String> = columns
+            .iter()
+            .map(|c| self.column_key(&c.name).into_owned())
+            .collect();
         let unique = names.iter().collect::<HashSet<_>>().len() == names.len();
         let whole = unique
             && (found.iter())
@@ -684,7 +687,9 @@ impl Analyzer<'_> {
                         .any(|(_, carrier)| *carrier == column);
                 (column, keyed)
             }
-            None if self.virtual_columns(&table).is_some() => (self.column_key(&column).into_owned(), false),
+            None if self.virtual_columns(&table).is_some() => {
+                (self.column_key(&column).into_owned(), false)
+            }
             None => {
                 let keys = self.schema.catalog().tenant_keys(&table);
                 let keyed =

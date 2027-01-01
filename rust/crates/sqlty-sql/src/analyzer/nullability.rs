@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use sqlparser::ast::InTarget;
 use sqlparser::ast::{
-    AccessExpr, BinaryOperator, CastKind, DataType, Expr, FunctionArguments, Join,
-    JoinConstraint, JoinOperator, Query, Select, SelectItem, SetExpr, Subscript, TableFactor,
-    TableWithJoins, Value,
+    AccessExpr, BinaryOperator, CastKind, DataType, Expr, FunctionArguments, Join, JoinConstraint,
+    JoinOperator, Query, Select, SelectItem, SetExpr, Subscript, TableFactor, TableWithJoins,
+    Value,
 };
 
 use super::ast::{conjuncts, has_placeholder, strip};
