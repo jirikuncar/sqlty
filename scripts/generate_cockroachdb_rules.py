@@ -130,14 +130,14 @@ def rules(dsn: str) -> list[tuple[str, str, str, str, int]]:
         theirs = {rule.result for rule in ruled.get(name, [])}
         if theirs and (sql in theirs or any(t.startswith("@") for t in theirs)):
             continue
-        nullability = {rule.nullability for rule in ruled.get(name, [])}
+        nullability = {rule.nullability: None for rule in ruled.get(name, [])}
         match (kind, strict, len(nullability)):
             case _ if name in NEVER_NULL:
-                null = "non-null"
+                null = "aggregate-non-null" if kind == "a" else "non-null"
             case ("a", _, _):
-                null = "aggregate"
+                null = next(iter(nullability), "aggregate")
             case (_, _, 1):
-                null = nullability.pop()
+                null = next(iter(nullability))
             case (_, True, _) if not MAY_FIND_NOTHING.search(name):
                 null = "strict"
             case _:

@@ -340,6 +340,10 @@ SELECT a:::INT8 AS a FROM widths
 SELECT ntile(2) OVER (ORDER BY a) AS n FROM widths
 -- columns: n: int (BIGINT)
 -- rules: n: cockroachdb.window.ntile / cockroachdb.window.ntile
+
+SELECT array_cat_agg(ARRAY[1]) AS joined
+-- rules: joined: cockroachdb.aggregates.array-cat / cockroachdb.aggregates.array-cat
+-- columns: joined: list[int] | None (ARRAY<BIGINT>)
 ```
 
 ```python

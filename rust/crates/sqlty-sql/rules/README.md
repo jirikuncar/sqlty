@@ -123,12 +123,16 @@ only. `CONCAT(any @binary...)` types MySQL `CONCAT('a', bytes_col)` as a binary 
 | `strict` | an argument is (`LOWER`) |
 | `all-arguments` | every argument is (`COALESCE`) |
 | `leading(k)` | one of the first `k` arguments is (`CONCAT_WS`, `leading(1)`) |
-| `aggregate` | an aggregate's group is empty or all NULL, in `analyzer/nullability.rs` |
+| `aggregate` | an aggregate's group is empty or all NULL |
+| `aggregate-nullable` | as `aggregate`, or a group has too few rows (`STDDEV` of one) |
+| `aggregate-valued` | an aggregate's group is empty: NULL values are kept (`ARRAY_AGG`) |
+| `aggregate-non-null` | never, over no rows either (`COUNT`) |
 | `code` | `analyzer/nullability.rs` decides from the call (`LAG`'s default, `IF`'s branches) |
 
 A dialect that differs from `common/` overrides it with its own rule: `common/` makes
-`CONCAT` `non-null`, and `mysql/` makes it `strict`. A call whose rule is `strict` or
-`aggregate` narrows `WHERE f(col) IS NOT NULL` to `col`: `lower` of a text column does,
+`CONCAT` `non-null`, and `mysql/` makes it `strict`. An `aggregate*` rule is
+also what makes a name an aggregate in its dialect. A call whose rule is `strict`,
+`aggregate` or `aggregate-nullable` narrows `WHERE f(col) IS NOT NULL` to `col`: `lower` of a text column does,
 `lower` of a range, which is `nullable`, does not.
 
 The result is a SQL type (`TEXT`, `ARRAY<INT>`, ...) or computed. A `(k)` names
@@ -140,6 +144,8 @@ argument `k`, counting from 0:
 | `@unknown` | Untyped |
 | `@void` | `void`: Python `None` |
 | `@code` | `SUM` of what no rule types keeps its schema lookup |
+| `@ordered` | The type of the `WITHIN GROUP` value, else of argument 0; an array of it for an array of fractions (`PERCENTILE_DISC`) |
+| `@ordered-mean` | `@ordered`, but `DOUBLE` for anything except an interval (`PERCENTILE_CONT`) |
 | `@argument`, `@argument(k)` | The type of argument 0 or `k` (0 or 1), value set included, as `MIN` and `MAX` return one of the values |
 | `@argument-as TYPE` | The first argument's Python type under another SQL type |
 | `@argument-type(k)` | The type of argument `k`, whatever value it computes (`ABS`) |

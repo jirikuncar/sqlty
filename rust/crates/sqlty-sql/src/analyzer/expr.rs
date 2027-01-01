@@ -603,30 +603,41 @@ impl<'a> Analyzer<'a> {
                         typed.values,
                     )
                 }
+                FunctionType::Ordered | FunctionType::OrderedMean => {
+                    self.ordered_typed(rule.result, func, arg, scope)?
+                }
                 FunctionType::Code => self.sum(argument(), arg, scope)?,
                 FunctionType::Returns(returns) => {
                     self.function_type_of(returns, &args, &typed, scope)?
                 }
             });
         }
-        match name.as_str() {
-            "PERCENTILE_CONT" | "PERCENTILE_DISC" | "MODE" if !func.within_group.is_empty() => {
-                let ordered = self.expr(&func.within_group[0].expr, scope)?;
-                let typed = match name.as_str() {
-                    "PERCENTILE_CONT" if operand_type(&ordered) == Some("INTERVAL") => ordered,
-                    "PERCENTILE_CONT" => from_sql_type("DOUBLE", self.dialect),
-                    _ => strip(ordered, self.dialect),
-                };
-                Ok(match (arg, typed.sql()) {
-                    (Some(Expr::Array(_)), Some(sql)) if name != "MODE" => {
-                        from_sql_type(&format!("ARRAY<{sql}>"), self.dialect)
-                    }
-                    (Some(Expr::Array(_)), _) if name != "MODE" => Typed::UNKNOWN,
-                    _ => typed,
-                })
-            }
-            _ => Ok(self.user_call_typed(func)),
-        }
+        Ok(self.user_call_typed(func))
+    }
+
+    fn ordered_typed(
+        &self,
+        result: FunctionType,
+        func: &Function,
+        arg: Option<&Expr>,
+        scope: &Scope,
+    ) -> Inferred<Typed> {
+        let within = func.within_group.first().map(|order| &order.expr);
+        let Some(value) = within.or(arg) else {
+            return Ok(Typed::UNKNOWN);
+        };
+        let ordered = self.expr(value, scope)?;
+        let typed = match (result, operand_type(&ordered)) {
+            (FunctionType::OrderedMean, Some("INTERVAL")) => ordered,
+            (FunctionType::OrderedMean, _) => from_sql_type("DOUBLE", self.dialect),
+            _ => strip(ordered, self.dialect),
+        };
+        let several = within.is_some() && matches!(arg, Some(Expr::Array(_)));
+        Ok(match (several, typed.sql()) {
+            (true, Some(sql)) => from_sql_type(&format!("ARRAY<{sql}>"), self.dialect),
+            (true, None) => Typed::UNKNOWN,
+            (false, _) => typed,
+        })
     }
 
     fn user_call_typed(&self, func: &Function) -> Typed {

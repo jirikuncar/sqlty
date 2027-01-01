@@ -226,7 +226,7 @@ SELECT
     corr(NULL::double precision, NULL::double precision) AS aggregate_aggregate_double
 -- rules: aggregate_argument_type: postgres.aggregate.argument-type / postgres.aggregate.argument-type
 -- rules: aggregate_array: postgres.aggregate.array / postgres.aggregate.array
--- rules: aggregate_mean: postgres.aggregate.mean / postgres.aggregate.mean
+-- rules: aggregate_mean: postgres.aggregate.mean-sample / postgres.aggregate.mean-sample
 -- rules: aggregate_argument: postgres.aggregate.argument / postgres.aggregate.argument
 -- rules: aggregate_bigint: postgres.aggregate.bigint / postgres.aggregate.bigint
 -- rules: aggregate_boolean: postgres.aggregate.boolean / postgres.aggregate.boolean
@@ -724,6 +724,16 @@ FROM t
 
 MERGE INTO t USING t AS s ON t.i4 = s.i4 WHEN MATCHED THEN DELETE RETURNING merge_action() AS merge_action
 -- rules: merge_action: postgres.merge.action / postgres.merge.action
+
+SELECT stddev_pop(1) AS mean_, percentile_cont(0.5) WITHIN GROUP (ORDER BY 1) AS percentile, percentile_cont(ARRAY[0.5]) WITHIN GROUP (ORDER BY 1) AS percentiles, mode() WITHIN GROUP (ORDER BY 'a'::text) AS ordered
+-- rules: mean_: postgres.aggregate.mean / postgres.aggregate.mean
+-- rules: percentile: postgres.aggregate.percentile / postgres.aggregate.percentile
+-- rules: percentiles: postgres.aggregate.percentile / postgres.aggregate.percentile
+-- rules: ordered: postgres.aggregate.ordered / postgres.aggregate.ordered
+-- columns: mean_: decimal.Decimal | None (DECIMAL)
+-- columns: percentile: float | None (DOUBLE)
+-- columns: percentiles: list[float] | None (ARRAY<DOUBLE>)
+-- columns: ordered: str | None (TEXT)
 ```
 
 ## MySQL
@@ -803,7 +813,8 @@ SELECT std(1) AS aggregate_double, json_arrayagg(1) AS aggregate_json
 SELECT BIT_COUNT(127) AS bits_bigint
 -- rules: bits_bigint: mysql.bits.bigint / mysql.bits.bigint
 
-SELECT stddev(1) AS aggregate_double
+SELECT stddev(1) AS sample, stddev_pop(1) AS aggregate_double
+-- rules: sample: common.aggregate.double-sample / common.aggregate.double-sample
 -- rules: aggregate_double: common.aggregate.double / common.aggregate.double
 
 SELECT GREATEST(2,0) AS comparison_common, ISNULL(1+1) AS comparison_bigint
@@ -1131,6 +1142,28 @@ SELECT to_json(i) AS json FROM t
 -- rules: json: duckdb.json.to-json / duckdb.json.to-json
 -- columns: json: typing.Any (JSON)
 
+SELECT bit_and(i) AS bits, array_agg(i) AS array_, json_group_array(i) AS json, median(i) AS middle, median(d) AS middle_date, median(ts) AS middle_time FROM t
+-- rules: bits: duckdb.aggregate.bits / duckdb.aggregate.bits
+-- rules: array_: duckdb.aggregate.array / duckdb.aggregate.array
+-- rules: json: duckdb.aggregate.json / duckdb.aggregate.json
+-- rules: middle: duckdb.aggregate.median-numbers / duckdb.aggregate.median-numbers
+-- rules: middle_date: duckdb.aggregate.median-date / duckdb.aggregate.median-date
+-- rules: middle_time: duckdb.aggregate.median / duckdb.aggregate.median
+-- columns: bits: int | None (INT)
+-- columns: array_: list[int] | None (ARRAY<INT>)
+-- columns: json: typing.Any (JSON)
+-- columns: middle: float | None (DOUBLE)
+-- columns: middle_date: datetime.datetime | None (TIMESTAMP)
+-- columns: middle_time: datetime.datetime | None (TIMESTAMP)
+
+SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY i) AS mean, mode(i) AS common, mode() WITHIN GROUP (ORDER BY d) AS ordered FROM t
+-- rules: mean: duckdb.aggregate.percentile / duckdb.aggregate.percentile
+-- rules: common: duckdb.aggregate.ordered / duckdb.aggregate.ordered
+-- rules: ordered: duckdb.aggregate.ordered / duckdb.aggregate.ordered
+-- columns: mean: float | None (DOUBLE)
+-- columns: common: int | None (INT)
+-- columns: ordered: datetime.date | None (DATE)
+
 SELECT date_part('year', ts) AS year, date_part('epoch', ts) AS epoch FROM t
 -- rules: year: duckdb.datetime.date-part / duckdb.datetime.date-part
 -- rules: epoch: duckdb.datetime.date-part / duckdb.datetime.date-part
@@ -1153,6 +1186,16 @@ dialect = "clickhouse"
 ```
 
 ```sql
+SELECT any_value(i) AS any_, bit_or(i) AS bits, array_agg(i) AS array_, corr(i, i) AS double FROM t
+-- rules: any_: clickhouse.aggregate.any / clickhouse.aggregate.any
+-- rules: bits: clickhouse.aggregate.bits / clickhouse.aggregate.bits
+-- rules: array_: clickhouse.aggregate.array / clickhouse.aggregate.array
+-- rules: double: clickhouse.aggregate.double / clickhouse.aggregate.double
+-- columns: any_: int | None (INT)
+-- columns: bits: int | None (INT)
+-- columns: array_: list[int] | None (ARRAY<INT>)
+-- columns: double: float | None (DOUBLE)
+
 SELECT i / 2 AS division, 1 = 1 AS eq, 1 = 1 AND b AS both_, b AND b AS bools, NOT b AS not_bool, 'a' ~ 'a' AS regex, 0.5 AS half, (1 = 1) OR b AS nested, 1 AND b AS number FROM t
 -- rules: division: clickhouse.arithmetic.division / clickhouse.arithmetic.division
 -- rules: eq: common.comparison / common.comparison

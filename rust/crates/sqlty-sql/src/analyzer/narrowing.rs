@@ -12,10 +12,9 @@ use super::dialect::SqlDialect;
 use super::facts::{merge, restrict, restricted, shown, ColumnValues, Facts, Learned};
 use super::functions::{function_name, is_aggregate_call, positional_args};
 use super::hashing::ExprKey;
-use super::inference::FunctionNullability;
+use super::inference::{Aggregate, FunctionNullability};
 use super::json::is_null_literal;
 use super::nullability::rows_pass_where;
-use super::registry::{behavior, Behavior};
 use super::sources::Scope;
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
@@ -613,9 +612,10 @@ impl<'a> Analyzer<'a> {
             self.function_rule(name, args, scope),
             Ok(Some((rule, _))) if matches!(
                 rule.nullability,
-                FunctionNullability::Strict | FunctionNullability::Aggregate
+                FunctionNullability::Strict
+                    | FunctionNullability::Aggregate(Aggregate::Values | Aggregate::Nullable)
             )
-        ) && behavior(name, self.dialect) != Behavior::AlwaysValued
+        )
     }
 
     #[recursive::recursive]

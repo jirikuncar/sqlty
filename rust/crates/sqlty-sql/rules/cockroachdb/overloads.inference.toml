@@ -190,3 +190,13 @@ reference.cockroachdb = "CockroachDB v26.4 documentation, Scalar Expressions, IF
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "scalar-expressions#iferror-expressions"
 reasoning = "The result is the first argument, or the second when evaluating the first fails."
+
+[[rule]]
+id = "cockroachdb.aggregates.array-cat"
+signatures = ["ARRAY_CAT_AGG(_...) -> @argument-type(0)"]
+dialects = ["cockroachdb"]
+nullability = "aggregate"
+reference.cockroachdb = "CockroachDB v26.4 documentation, Functions and Operators, Aggregate Functions (array_cat_agg(arg1: anyelement[]) → anyelement[])"
+versions.cockroachdb = ">=0"
+docs.cockroachdb = "functions-and-operators#aggregate-functions"
+reasoning = "Joining arrays gives an array of the same type."

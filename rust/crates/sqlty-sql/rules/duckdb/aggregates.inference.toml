@@ -39,3 +39,83 @@ reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (sum(arg)); du
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
 reasoning = "Summing integers or booleans widens to a 128-bit integer so the sum fits."
+
+[[rule]]
+id = "duckdb.aggregate.bits"
+signatures = ["BIT_AND | BIT_OR | BIT_XOR(_...) -> @argument-type(0)"]
+dialects = ["duckdb"]
+nullability = "aggregate"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (bit_and(arg), bit_or(arg), bit_xor(arg))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The bits of integers or bit strings keep the argument's type."
+
+[[rule]]
+id = "duckdb.aggregate.array"
+signatures = ["ARRAY_AGG(_...) -> @array(0)"]
+dialects = ["duckdb"]
+nullability = "aggregate-valued"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (array_agg(arg))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "A list of the values, NULL ones included, which is NULL only over no rows."
+
+[[rule]]
+id = "duckdb.aggregate.json"
+signatures = ["JSON_GROUP_ARRAY | JSON_GROUP_OBJECT(_...) -> JSON"]
+dialects = ["duckdb"]
+nullability = "aggregate-valued"
+reference.duckdb = "DuckDB 2.0 documentation, JSON Aggregate Functions"
+versions.duckdb = ">=0"
+docs.duckdb = "../data/json/json_functions.html"
+reasoning = "A JSON array or object of the values, NULL only over no rows."
+
+[[rule]]
+id = "duckdb.aggregate.median-numbers"
+signatures = ["MEDIAN(@integer | @unsigned | INT128 | UINT128 | DOUBLE, _...) -> DOUBLE"]
+dialects = ["duckdb"]
+nullability = "aggregate-nullable"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (median(x))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The mean of the two middle values of an even count is a double."
+
+[[rule]]
+id = "duckdb.aggregate.median-date"
+signatures = ["MEDIAN(DATE, _...) -> TIMESTAMP"]
+dialects = ["duckdb"]
+nullability = "aggregate-nullable"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (median(x))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The point between two dates is a timestamp."
+
+[[rule]]
+id = "duckdb.aggregate.median"
+signatures = ["MEDIAN(_...) -> @argument-type(0)"]
+dialects = ["duckdb"]
+nullability = "aggregate-nullable"
+reference.duckdb = "DuckDB 2.0 documentation, Aggregate Functions (median(x))"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html"
+reasoning = "The median of any other type is a value of that type."
+
+[[rule]]
+id = "duckdb.aggregate.percentile"
+signatures = ["PERCENTILE_CONT(_...) -> @ordered-mean"]
+dialects = ["duckdb"]
+nullability = "aggregate-nullable"
+reference.duckdb = "DuckDB 2.0 documentation, Ordered Set Aggregate Functions"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html#ordered-set-aggregate-functions"
+reasoning = "An interpolated value is a double."
+
+[[rule]]
+id = "duckdb.aggregate.ordered"
+signatures = ["PERCENTILE_DISC | MODE(_...) -> @ordered"]
+dialects = ["duckdb"]
+nullability = "aggregate-nullable"
+reference.duckdb = "DuckDB 2.0 documentation, Ordered Set Aggregate Functions"
+versions.duckdb = ">=0"
+docs.duckdb = "aggregates.html#ordered-set-aggregate-functions"
+reasoning = "The result is one of the values, which `WITHIN GROUP` or the argument gives."

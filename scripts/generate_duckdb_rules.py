@@ -53,6 +53,7 @@ PARSED = {
     "ceiling",
     "floor",
 }
+NULL_ON_FEW_ROWS = re.compile(r"^(corr|covar_|kurtosis|regr_|skewness)")
 MAY_FIND_NOTHING = re.compile(
     r"^try_|extract|^json_|element_at|position|indexof|^nullif$|getvariable|current_setting|"
     r"^(list|array)_(min|max|first|last|any_value|aggr|aggregate|reduce)|^map_|^struct_|^union_"
@@ -250,7 +251,9 @@ def _nullability(conn: duckdb.DuckDBPyConnection, overload: Overload) -> str:
     nulls = _call(overload, lambda p: f"CAST(NULL AS {p})")
     if overload.kind == "aggregate":
         ok, empty = value(conn, f"SELECT {nulls} FROM range(0)")
-        return "non-null" if ok and empty is not None else "aggregate"
+        if ok and empty is not None:
+            return "aggregate-non-null"
+        return "aggregate-nullable" if NULL_ON_FEW_ROWS.search(overload.name) else "aggregate"
     if not all(literal(p) for p in overload.params):
         return "nullable"
     ok, from_null = value(conn, f"SELECT {nulls}")

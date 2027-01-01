@@ -8,8 +8,7 @@ use sqlparser::ast::{
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{function_rules, operand, FunctionRule, Returns};
-use super::registry::{behavior, Behavior};
+use super::inference::{aggregate, function_rules, operand, FunctionRule, Returns};
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
     common_of, compared, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type,
@@ -423,8 +422,5 @@ pub(crate) fn is_aggregate_call(expr: &Expr, dialect: SqlDialect) -> bool {
     let name = function_name(func);
     let scalar_min_max =
         matches!(name.as_str(), "MIN" | "MAX") && positional_args(&func.args).len() >= 2;
-    func.over.is_none()
-        && !scalar_min_max
-        && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-            || behavior(&name, dialect) != Behavior::Scalar)
+    func.over.is_none() && !scalar_min_max && aggregate(&name, dialect).is_some()
 }

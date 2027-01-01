@@ -1,0 +1,41 @@
+# ClickHouse aggregate functions.
+
+[[rule]]
+id = "clickhouse.aggregate.any"
+signatures = ["ANY_VALUE(_...) -> @argument-type(0)"]
+dialects = ["clickhouse"]
+nullability = "aggregate"
+reference.clickhouse = "ClickHouse documentation, Aggregate Functions (any, alias any_value)"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/aggregate-functions/reference/any"
+reasoning = "The result is one of the argument's values."
+
+[[rule]]
+id = "clickhouse.aggregate.bits"
+signatures = ["BIT_AND | BIT_OR | BIT_XOR(_...) -> @argument-type(0)"]
+dialects = ["clickhouse"]
+nullability = "aggregate"
+reference.clickhouse = "ClickHouse documentation, Aggregate Functions (groupBitAnd, groupBitOr, groupBitXor)"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/aggregate-functions/reference/groupbitand"
+reasoning = "The bits of integers keep the integer's type."
+
+[[rule]]
+id = "clickhouse.aggregate.array"
+signatures = ["ARRAY_AGG(_...) -> @array(0)"]
+dialects = ["clickhouse"]
+nullability = "aggregate-valued"
+reference.clickhouse = "ClickHouse documentation, Aggregate Functions (groupArray, alias array_agg)"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/aggregate-functions/reference/grouparray"
+reasoning = "An array of the values."
+
+[[rule]]
+id = "clickhouse.aggregate.double"
+signatures = ["CORR | COVAR_POP | COVAR_SAMP | MEDIAN(_...) -> DOUBLE"]
+dialects = ["clickhouse"]
+nullability = "aggregate-nullable"
+reference.clickhouse = "ClickHouse documentation, Aggregate Functions (corr, covarPop, covarSamp, median)"
+versions.clickhouse = ">=0"
+docs.clickhouse = "https://clickhouse.com/docs/sql-reference/aggregate-functions/reference/corr"
+reasoning = "Each gives a Float64."

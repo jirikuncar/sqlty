@@ -4,7 +4,7 @@
 id = "sqlite.aggregate.double"
 signatures = ["TOTAL(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.sqlite = "SQLite documentation, Built-in Aggregate Functions"
 versions.sqlite = ">=0"
 docs.sqlite = "lang_aggfunc.html#sumunc"
@@ -14,7 +14,7 @@ reasoning = "The function returns a floating-point value."
 id = "sqlite.aggregate.percentile"
 signatures = ["MEDIAN | PERCENTILE | PERCENTILE_CONT | PERCENTILE_DISC(_...) -> DOUBLE"]
 dialects = ["sqlite"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.sqlite = "SQLite documentation, The Percentile Extension, 2. Aggregate Functions Implemented By Percentile (https://www.sqlite.org/percentile.html)"
 versions.sqlite = ">=3.51"
 docs.sqlite = "lang_aggfunc.html"

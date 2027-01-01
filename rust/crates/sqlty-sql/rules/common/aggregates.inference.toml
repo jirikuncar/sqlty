@@ -4,7 +4,7 @@
 [[rule]]
 id = "common.aggregate.count"
 signatures = ["COUNT(_...) -> BIGINT"]
-nullability = "non-null"
+nullability = "aggregate-non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.21, Table 9.60 General-Purpose Aggregate Functions (count ( * ) → bigint)"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -99,8 +99,17 @@ reasoning = "The documentation gives each of these a `bigint` result. It never r
 
 [[rule]]
 id = "common.aggregate.double"
-signatures = ["STDDEV | STDDEV_POP | STDDEV_SAMP | VARIANCE | VAR_POP | VAR_SAMP(_...) -> DOUBLE"]
+signatures = ["STDDEV_POP | VAR_POP(_...) -> DOUBLE"]
 nullability = "aggregate"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
+reasoning = "The documentation gives each of these a `double precision` result."
+
+[[rule]]
+id = "common.aggregate.double-sample"
+signatures = ["STDDEV | STDDEV_SAMP | VARIANCE | VAR_SAMP(_...) -> DOUBLE"]
+nullability = "aggregate-nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"

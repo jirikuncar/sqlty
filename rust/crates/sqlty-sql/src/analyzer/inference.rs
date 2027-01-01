@@ -163,16 +163,26 @@ pub(crate) enum FunctionType {
     Any,
     Unknown,
     Code,
+    Ordered,
+    OrderedMean,
     Argument(usize),
     ArgumentAs(&'static str),
     Returns(Returns),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Aggregate {
+    Values,
+    Valued,
+    Nullable,
+    NonNull,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FunctionNullability {
     NonNull,
     Nullable,
-    Aggregate,
+    Aggregate(Aggregate),
     Strict,
     AllArguments,
     Leading(usize),
@@ -249,15 +259,21 @@ impl FunctionRule {
         self.dialects.is_empty() || self.dialects.contains(&dialect)
     }
 
-    pub(crate) fn aggregates(&self, dialect: SqlDialect) -> bool {
-        self.nullability == FunctionNullability::Aggregate && self.covers(dialect)
-    }
-
     pub(crate) fn available(&self, dialect: SqlDialect, server: Server) -> bool {
         self.covers(dialect)
             && server.extensions.admit(self.extension)
             && self.references.hold(dialect, server.oldest)
     }
+}
+
+pub(crate) fn aggregate(name: &str, dialect: SqlDialect) -> Option<Aggregate> {
+    function_rules(name)
+        .iter()
+        .filter(|rule| rule.covers(dialect))
+        .find_map(|rule| match rule.nullability {
+            FunctionNullability::Aggregate(aggregate) => Some(aggregate),
+            _ => None,
+        })
 }
 
 pub(crate) fn typed_by_rule(name: &str, dialect: SqlDialect, server: Server) -> bool {

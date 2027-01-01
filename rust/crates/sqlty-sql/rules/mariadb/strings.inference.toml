@@ -169,3 +169,23 @@ reference.mariadb = "MariaDB Server 12.3 documentation, Window functions"
 versions.mariadb = ">=0"
 docs.mariadb = "sql-functions/special-functions/window-functions/median"
 reasoning = "MEDIAN is PERCENTILE_CONT(0.5), a DOUBLE."
+
+[[rule]]
+id = "mariadb.strings.percentile-cont"
+signatures = ["PERCENTILE_CONT(_...) -> @ordered-mean"]
+dialects = ["mariadb"]
+nullability = "aggregate-nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Window functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/window-functions/percentile_cont"
+reasoning = "An interpolated value is a DOUBLE."
+
+[[rule]]
+id = "mariadb.strings.percentile-disc"
+signatures = ["PERCENTILE_DISC(_...) -> @ordered"]
+dialects = ["mariadb"]
+nullability = "aggregate-nullable"
+reference.mariadb = "MariaDB Server 12.3 documentation, Window functions"
+versions.mariadb = ">=0"
+docs.mariadb = "sql-functions/special-functions/window-functions/percentile_disc"
+reasoning = "The result is one of the ordered values."

@@ -74,7 +74,7 @@ reasoning = "The result has the type of the first argument."
 id = "postgres.aggregate.array"
 signatures = ["ARRAY_AGG(_...) -> @array(0)"]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -82,9 +82,19 @@ reasoning = "The result is an array of the argument's type."
 
 [[rule]]
 id = "postgres.aggregate.mean"
-signatures = ["STDDEV | STDDEV_POP | STDDEV_SAMP | VARIANCE | VAR_POP | VAR_SAMP(_...) -> @mean"]
+signatures = ["STDDEV_POP | VAR_POP(_...) -> @mean"]
 dialects = ["postgres"]
 nullability = "aggregate"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
+reasoning = "The statistic is `double precision` for floating-point input and `numeric` otherwise, an interval's an interval."
+
+[[rule]]
+id = "postgres.aggregate.mean-sample"
+signatures = ["STDDEV | STDDEV_SAMP | VARIANCE | VAR_SAMP(_...) -> @mean"]
+dialects = ["postgres"]
+nullability = "aggregate-nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
@@ -104,7 +114,7 @@ reasoning = "The result is one of the first argument's values, so it keeps its t
 id = "postgres.aggregate.bigint"
 signatures = ["REGR_COUNT(_...) -> BIGINT"]
 dialects = ["postgres"]
-nullability = "non-null"
+nullability = "aggregate-non-null"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
@@ -126,7 +136,7 @@ signatures = ["""
     CORR | COVAR_POP | COVAR_SAMP | REGR_SLOPE | REGR_INTERCEPT | REGR_R2 | REGR_AVGX |
     REGR_AVGY | REGR_SXX | REGR_SYY | REGR_SXY(_...) -> DOUBLE"""]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.61 Aggregate Functions for Statistics"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-STATISTICS-TABLE"
@@ -146,7 +156,7 @@ reasoning = "The documentation gives the function an `integer` result. It never 
 id = "postgres.aggregate.json-agg"
 signatures = ["JSON_AGG | JSON_OBJECT_AGG(_...) -> JSON"]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -156,7 +166,7 @@ reasoning = "The documentation gives each of these a `json` result."
 id = "postgres.aggregate.jsonb-agg"
 signatures = ["JSONB_AGG | JSONB_OBJECT_AGG(_...) -> JSONB"]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -166,7 +176,7 @@ reasoning = "The documentation gives each of these a `jsonb` result."
 id = "postgres.aggregate.json"
 signatures = ["JSON_ARRAYAGG | JSON_OBJECTAGG(_...) -> JSON"]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -178,7 +188,7 @@ signatures = ["""
     JSON_AGG_STRICT | JSON_OBJECT_AGG_STRICT | JSON_OBJECT_AGG_UNIQUE |
     JSON_OBJECT_AGG_UNIQUE_STRICT(_...) -> JSON"""]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -190,7 +200,7 @@ signatures = ["""
     JSONB_AGG_STRICT | JSONB_OBJECT_AGG_STRICT | JSONB_OBJECT_AGG_UNIQUE |
     JSONB_OBJECT_AGG_UNIQUE_STRICT(_...) -> JSONB"""]
 dialects = ["postgres"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.60 General-Purpose Aggregate Functions"
 versions.postgres = ">=16"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
@@ -215,3 +225,23 @@ reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Tab
 versions.postgres = ">=0"
 docs.postgres = "functions-aggregate.html#FUNCTIONS-AGGREGATE-TABLE"
 reasoning = "The result is the multirange type of the argument, a range or a multirange. It is NULL when every input is."
+
+[[rule]]
+id = "postgres.aggregate.percentile"
+signatures = ["PERCENTILE_CONT(_...) -> @ordered-mean"]
+dialects = ["postgres"]
+nullability = "aggregate-nullable"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.62 Ordered-Set Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE"
+reasoning = "An interpolated value is a `double precision` or an `interval`, and an array for an array of fractions."
+
+[[rule]]
+id = "postgres.aggregate.ordered"
+signatures = ["PERCENTILE_DISC | MODE(_...) -> @ordered"]
+dialects = ["postgres"]
+nullability = "aggregate-nullable"
+reference.postgres = "PostgreSQL 17 documentation, 9.21 Aggregate Functions, Table 9.62 Ordered-Set Aggregate Functions"
+versions.postgres = ">=0"
+docs.postgres = "functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE"
+reasoning = "The result is one of the ordered values, or an array of them for an array of fractions."

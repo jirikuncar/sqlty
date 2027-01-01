@@ -46,7 +46,7 @@ reasoning = "The manual describes the function as returning a DOUBLE."
 id = "mysql.aggregate.json"
 signatures = ["JSON_ARRAYAGG | JSON_OBJECTAGG(_...) -> JSON"]
 dialects = ["mysql"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html"

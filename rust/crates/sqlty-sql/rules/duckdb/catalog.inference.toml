@@ -255,7 +255,7 @@ reasoning = "DuckDB describes contains(CAST('a' AS VARCHAR), CAST('a' AS VARCHAR
 id = "duckdb.catalog.corr"
 signatures = ["CORR(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): corr"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -305,7 +305,7 @@ reasoning = "DuckDB describes countif(CAST('true' AS BOOLEAN)) as INT128."
 id = "duckdb.catalog.covar-pop"
 signatures = ["COVAR_POP(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_pop"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -315,7 +315,7 @@ reasoning = "DuckDB describes covar_pop(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as
 id = "duckdb.catalog.covar-samp"
 signatures = ["COVAR_SAMP(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): covar_samp"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -1705,7 +1705,7 @@ reasoning = "DuckDB describes kahan_sum(CAST(1 AS DOUBLE)) as DOUBLE."
 id = "duckdb.catalog.kurtosis"
 signatures = ["KURTOSIS(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -1715,7 +1715,7 @@ reasoning = "DuckDB describes kurtosis(CAST(1 AS DOUBLE)) as DOUBLE."
 id = "duckdb.catalog.kurtosis-pop"
 signatures = ["KURTOSIS_POP(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): kurtosis_pop"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2315,7 +2315,7 @@ reasoning = "DuckDB describes regexp_escape(CAST('a' AS VARCHAR)) as VARCHAR."
 id = "duckdb.catalog.regr-avgx"
 signatures = ["REGR_AVGX(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgx"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2325,7 +2325,7 @@ reasoning = "DuckDB describes regr_avgx(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as
 id = "duckdb.catalog.regr-avgy"
 signatures = ["REGR_AVGY(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_avgy"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2335,7 +2335,7 @@ reasoning = "DuckDB describes regr_avgy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as
 id = "duckdb.catalog.regr-intercept"
 signatures = ["REGR_INTERCEPT(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_intercept"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2345,7 +2345,7 @@ reasoning = "DuckDB describes regr_intercept(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE
 id = "duckdb.catalog.regr-r2"
 signatures = ["REGR_R2(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_r2"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2355,7 +2355,7 @@ reasoning = "DuckDB describes regr_r2(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as D
 id = "duckdb.catalog.regr-slope"
 signatures = ["REGR_SLOPE(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_slope"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2365,7 +2365,7 @@ reasoning = "DuckDB describes regr_slope(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) a
 id = "duckdb.catalog.regr-sxx"
 signatures = ["REGR_SXX(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxx"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2375,7 +2375,7 @@ reasoning = "DuckDB describes regr_sxx(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as 
 id = "duckdb.catalog.regr-sxy"
 signatures = ["REGR_SXY(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_sxy"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2385,7 +2385,7 @@ reasoning = "DuckDB describes regr_sxy(CAST(1 AS DOUBLE), CAST(1 AS DOUBLE)) as 
 id = "duckdb.catalog.regr-syy"
 signatures = ["REGR_SYY(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): regr_syy"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"
@@ -2545,7 +2545,7 @@ reasoning = "DuckDB describes sinh(CAST(1 AS DOUBLE)) as DOUBLE."
 id = "duckdb.catalog.skewness"
 signatures = ["SKEWNESS(_...) -> DOUBLE"]
 dialects = ["duckdb"]
-nullability = "aggregate"
+nullability = "aggregate-nullable"
 reference.duckdb = "DuckDB 2.0.0 duckdb_functions(): skewness"
 versions.duckdb = ">=0"
 docs.duckdb = "aggregates.html"

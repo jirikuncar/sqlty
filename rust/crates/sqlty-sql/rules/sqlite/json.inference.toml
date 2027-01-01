@@ -98,7 +98,7 @@ reasoning = "Each of these returns text. It never returns NULL, even for NULL ar
 id = "sqlite.json.aggregate-text"
 signatures = ["JSON_GROUP_ARRAY | JSON_GROUP_OBJECT(_...) -> TEXT"]
 dialects = ["sqlite"]
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.23 Array and object aggregate functions (https://www.sqlite.org/json1.html#jgrouparray)"
 versions.sqlite = ">=0"
 docs.sqlite = "json1.html"
@@ -108,7 +108,7 @@ reasoning = "Each of these returns text, an empty array or object over no rows."
 id = "sqlite.json.aggregate-blob"
 signatures = ["JSONB_GROUP_ARRAY | JSONB_GROUP_OBJECT(_...) -> BLOB"]
 dialects = ["sqlite"]
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.sqlite = "SQLite documentation, JSON Functions And Operators, 4.23 Array and object aggregate functions (https://www.sqlite.org/json1.html#jgrouparray)"
 versions.sqlite = ">=3.45"
 docs.sqlite = "json1.html"

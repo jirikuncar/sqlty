@@ -107,7 +107,7 @@ reasoning = "A binary pattern makes the match bytewise and the result a binary s
 id = "mysql.aggregate.bit-binary"
 signatures = ["BIT_AND | BIT_OR | BIT_XOR(@binary, _...) -> VARBINARY"]
 dialects = ["mysql"]
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions (BIT_AND(): binary-string arguments produce a binary string result)"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html"
@@ -147,7 +147,7 @@ reasoning = "Rounding a float, a string or a date gives a DOUBLE."
 id = "mysql.string.bigint"
 signatures = ["BIT_AND | BIT_OR | BIT_XOR(_...) -> BIGINT"]
 dialects = ["mysql"]
-nullability = "aggregate"
+nullability = "aggregate-non-null"
 reference.mysql = "MySQL 8.4 Reference Manual, 14.19.1 Aggregate Function Descriptions"
 versions.mysql = ">=0"
 docs.mysql = "aggregate-functions.html"

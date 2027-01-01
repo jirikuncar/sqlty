@@ -233,10 +233,12 @@ const NULLABILITIES: [(&str, &str); 5] = [
     ("nonzero-divisor", "RuleNullability::NonzeroDivisor"),
 ];
 
-const FUNCTION_RESULTS: [(&str, &str); 31] = [
+const FUNCTION_RESULTS: [(&str, &str); 33] = [
     ("@any", "FunctionType::Any"),
     ("@unknown", "FunctionType::Unknown"),
     ("@code", "FunctionType::Code"),
+    ("@ordered", "FunctionType::Ordered"),
+    ("@ordered-mean", "FunctionType::OrderedMean"),
     ("@argument", "FunctionType::Argument(0)"),
     ("@argument(k)", "FunctionType::Argument({})"),
     ("@void", "FunctionType::Returns(Returns::Void)"),
@@ -312,10 +314,25 @@ fn positional(table: &[(&str, &str)], value: &str) -> Option<String> {
     })
 }
 
-const FUNCTION_NULLABILITIES: [(&str, &str); 7] = [
+const FUNCTION_NULLABILITIES: [(&str, &str); 10] = [
     ("non-null", "FunctionNullability::NonNull"),
     ("nullable", "FunctionNullability::Nullable"),
-    ("aggregate", "FunctionNullability::Aggregate"),
+    (
+        "aggregate",
+        "FunctionNullability::Aggregate(Aggregate::Values)",
+    ),
+    (
+        "aggregate-nullable",
+        "FunctionNullability::Aggregate(Aggregate::Nullable)",
+    ),
+    (
+        "aggregate-valued",
+        "FunctionNullability::Aggregate(Aggregate::Valued)",
+    ),
+    (
+        "aggregate-non-null",
+        "FunctionNullability::Aggregate(Aggregate::NonNull)",
+    ),
     ("strict", "FunctionNullability::Strict"),
     ("all-arguments", "FunctionNullability::AllArguments"),
     ("leading(k)", "FunctionNullability::Leading({})"),

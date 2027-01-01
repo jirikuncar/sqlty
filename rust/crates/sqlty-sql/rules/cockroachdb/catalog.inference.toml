@@ -425,7 +425,7 @@ reasoning = "Every overload CockroachDB lists for cosine_distance returns DOUBLE
 id = "cockroachdb.catalog.count-rows"
 signatures = ["COUNT_ROWS(_...) -> BIGINT"]
 dialects = ["cockroachdb"]
-nullability = "non-null"
+nullability = "aggregate-non-null"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: count_rows"
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#aggregate-functions"
@@ -1325,7 +1325,7 @@ reasoning = "Every overload CockroachDB lists for isnan returns BOOLEAN."
 id = "cockroachdb.catalog.json-agg"
 signatures = ["JSON_AGG(_...) -> JSONB"]
 dialects = ["cockroachdb"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_agg"
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#aggregate-functions"
@@ -1405,7 +1405,7 @@ reasoning = "Every overload CockroachDB lists for json_object returns JSONB."
 id = "cockroachdb.catalog.json-object-agg"
 signatures = ["JSON_OBJECT_AGG(_...) -> JSONB"]
 dialects = ["cockroachdb"]
-nullability = "aggregate"
+nullability = "aggregate-valued"
 reference.cockroachdb = "CockroachDB v26.4 crdb_internal.builtin_functions: json_object_agg"
 versions.cockroachdb = ">=0"
 docs.cockroachdb = "functions-and-operators#aggregate-functions"

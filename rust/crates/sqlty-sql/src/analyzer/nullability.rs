@@ -17,7 +17,8 @@ use super::functions::{arg_list, function_name, positional_args};
 use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
-    function_rules, symbol, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
+    aggregate, function_rules, symbol, typed_by_rule, Aggregate, BinaryRule, FunctionNullability,
+    RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
 use super::json::Extracted;
@@ -25,7 +26,6 @@ use super::memo::{first_column, Reporting};
 use super::merged_star::MAX_JOINED;
 use super::names::{split_access, table_key};
 use super::narrowing::{both, either};
-use super::registry::{behavior, Behavior};
 use super::resolve::{ColumnRef, Resolved};
 use super::sources::{table_source, Scope, Source};
 use super::type_algebra::{operand_type, python_kind};
@@ -376,8 +376,7 @@ fn contains_aggregate(expr: &Expr, dialect: SqlDialect) -> bool {
             (func.over.is_none()
                 && !scalar_min_max
                 && !mysql_any_value
-                && (matches!(name.as_str(), "COUNT" | "REGR_COUNT")
-                    || behavior(&name, dialect) != Behavior::Scalar))
+                && aggregate(&name, dialect).is_some())
                 || args.into_iter().any(within)
         }
         Expr::Nested(inner)
@@ -1297,8 +1296,9 @@ impl<'a> Analyzer<'a> {
         let declared = |nullability| {
             !matches!(
                 nullability,
-                FunctionNullability::Aggregate
-                    | FunctionNullability::Strict
+                FunctionNullability::Aggregate(
+                    Aggregate::Values | Aggregate::Valued | Aggregate::Nullable
+                ) | FunctionNullability::Strict
                     | FunctionNullability::Code
             )
         };
@@ -1308,7 +1308,8 @@ impl<'a> Analyzer<'a> {
         {
             if let Ok(Some((rule, _))) = self.function_rule(&name, &args, scope) {
                 match rule.nullability {
-                    FunctionNullability::NonNull => {
+                    FunctionNullability::NonNull
+                    | FunctionNullability::Aggregate(Aggregate::NonNull) => {
                         return self.non_null_over(|| any_nullable(args.iter().map(|arg| of(arg))));
                     }
                     FunctionNullability::Nullable => return null_over_first(),
@@ -1331,23 +1332,6 @@ impl<'a> Analyzer<'a> {
         if let ("ARRAY", FunctionArguments::Subquery(query)) = (name.as_str(), &func.args) {
             return self.non_null_over(|| self.subquery_column(query, scope));
         }
-        if matches!(self.dialect, SqlDialect::MySql(_))
-            && matches!(name.as_str(), "BIT_AND" | "BIT_OR" | "BIT_XOR")
-        {
-            return Nulls::NON_NULL;
-        }
-        if self.dialect == SqlDialect::Sqlite
-            && matches!(
-                name.as_str(),
-                "TOTAL"
-                    | "JSON_GROUP_ARRAY"
-                    | "JSON_GROUP_OBJECT"
-                    | "JSONB_GROUP_ARRAY"
-                    | "JSONB_GROUP_OBJECT"
-            )
-        {
-            return Nulls::NON_NULL;
-        }
         if matches!(name.as_str(), "MIN" | "MAX") && args.len() >= 2 {
             return any_nullable(args.iter().map(|arg| of(arg)));
         }
@@ -1357,8 +1341,7 @@ impl<'a> Analyzer<'a> {
                 .first()
                 .map_or(Nulls::UNKNOWN, |arg| self.nullability(arg, scope, &rows));
         }
-        let behavior = behavior(&name, self.dialect);
-        if behavior != Behavior::Scalar {
+        if let Some(aggregate) = aggregate(&name, self.dialect) {
             let rows = match func.over {
                 Some(_) => facts.clone(),
                 None => facts.ungrouped_rows(),
@@ -1378,8 +1361,8 @@ impl<'a> Analyzer<'a> {
             } else {
                 !facts.grouped
             } || func.filter.is_some();
-            return match behavior {
-                _ if empty_possible || behavior == Behavior::NullOnFewRows => {
+            return match aggregate {
+                _ if empty_possible || aggregate == Aggregate::Nullable => {
                     let ordered = func.within_group.first().map(|key| &key.expr);
                     let value = || in_rows(ordered.or(args.first().copied()));
                     let missing_row = match facts.given_rows && func.filter.is_none() {
@@ -1388,7 +1371,7 @@ impl<'a> Analyzer<'a> {
                     };
                     self.null_over(value, || missing_row)
                 }
-                Behavior::AlwaysValued => self.non_null_over(|| in_rows(args.first().copied())),
+                Aggregate::Valued => self.non_null_over(|| in_rows(args.first().copied())),
                 _ => in_rows(args.first().copied()),
             };
         }
