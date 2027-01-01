@@ -284,6 +284,8 @@ fn an_infix_operator_has_two_operands_that_do_not_repeat() {
     for (operands, expected) in [
         ("(@json)", "an infix operator has two operands"),
         ("(@json, _...)", "an operand of an operator does not repeat"),
+        ("(@json{3})", "an infix operator has two operands"),
+        ("(@json, _{2})", "an operand of an operator does not repeat"),
         (
             "(any @json, _)",
             "an operand of an operator does not repeat",

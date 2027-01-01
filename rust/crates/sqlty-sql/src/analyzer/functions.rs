@@ -8,11 +8,12 @@ use sqlparser::ast::{
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::{from_sql_type, range_element, range_kind};
-use super::inference::{aggregate, function_rules, operand, FunctionRule, Operand, Returns};
+use super::inference::{
+    aggregate, function_rules, numeric_rank, operand, FunctionRule, Operand, Returns,
+};
 use super::sources::{resolve, Scope};
 use super::type_algebra::{
-    common_of, compared, is_text, mysql_date_add, mysql_date_shift, numeric_rank, operand_type,
-    strip, value_set,
+    common_of, compared, is_text, mysql_date_add, mysql_date_shift, operand_type, strip, value_set,
 };
 use super::typed::Typed;
 use super::{decimal_type, Inferred};

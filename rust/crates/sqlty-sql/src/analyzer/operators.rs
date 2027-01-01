@@ -6,10 +6,7 @@ use super::expr::from_sql_type;
 use super::inference::{operand, prefix_symbol, symbol, BinaryRule, Operand, RuleType};
 use super::operand_types::reads_unknown;
 use super::sources::Scope;
-use super::type_algebra::{
-    common_type, is_arithmetic, mysql_date_add, mysql_numeric_rank, numeric_rank, operand_type,
-    rule_type, sqlite_numeric_rank, strip, NUMERIC_RANKS,
-};
+use super::type_algebra::{is_arithmetic, mysql_date_add, rule_type, ruled, strip};
 use super::typed::Typed;
 use super::Inferred;
 
@@ -58,29 +55,7 @@ impl Analyzer<'_> {
             None if reads => self.rule_operands(left, op, right, typed)?,
             None => (Typed::UNKNOWN, Typed::UNKNOWN),
         };
-        let rank = |t: &Typed| match self.dialect {
-            SqlDialect::MySql(_) => mysql_numeric_rank(t),
-            SqlDialect::Sqlite => sqlite_numeric_rank(t),
-            _ => operand_type(t).and_then(numeric_rank),
-        };
-        let promoted = |least: usize| {
-            rank(&l).zip(rank(&r)).map_or(Typed::UNKNOWN, |(a, b)| {
-                from_sql_type(NUMERIC_RANKS[a.max(b).max(least)][0], self.dialect)
-            })
-        };
-        Ok(match rule.result {
-            RuleType::Sql(name) => from_sql_type(name, self.dialect),
-            RuleType::Any => Typed::python_only("typing.Any"),
-            RuleType::Unknown => Typed::UNKNOWN,
-            RuleType::Promote => promoted(0),
-            RuleType::PromoteToDecimal => promoted(3),
-            RuleType::PromoteLeft => rank(&l).map_or(Typed::UNKNOWN, |a| {
-                from_sql_type(NUMERIC_RANKS[a][0], self.dialect)
-            }),
-            RuleType::Left => l,
-            RuleType::Right => r,
-            RuleType::Common => common_type(l, r, self.dialect).unwrap_or(Typed::UNKNOWN),
-        })
+        Ok(ruled(rule.result, l, r, self.dialect))
     }
 
     pub(super) fn prefix_op(

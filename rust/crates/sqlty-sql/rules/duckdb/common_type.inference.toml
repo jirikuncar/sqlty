@@ -1,0 +1,40 @@
+# The common type of two values where one column or expression takes either: the results of
+# `CASE`, `COALESCE` and set operations. DuckDB has unsigned and 128-bit integers.
+
+[[rule]]
+id = "duckdb.type.integers"
+signatures = [
+    "CommonType(UTINYINT{2}) -> UTINYINT",
+    "CommonType(TINYINT{2}) -> TINYINT",
+    "CommonType(UTINYINT | USMALLINT{2}) -> USMALLINT",
+    "CommonType(TINYINT | SMALLINT | UTINYINT{2}) -> SMALLINT",
+    "CommonType(UTINYINT | USMALLINT | UINT{2}) -> UINT",
+    "CommonType(TINYINT | SMALLINT | INT | UTINYINT | USMALLINT{2}) -> INT",
+    "CommonType(UTINYINT | USMALLINT | UINT | UBIGINT{2}) -> UBIGINT",
+    "CommonType(TINYINT | SMALLINT | INT | BIGINT | UTINYINT | USMALLINT | UINT{2}) -> BIGINT",
+    "CommonType(UTINYINT | USMALLINT | UINT | UBIGINT | UINT128{2}) -> UINT128",
+    """
+    CommonType(TINYINT | SMALLINT | INT | BIGINT | INT128 | UTINYINT | USMALLINT | UINT |
+    UBIGINT{2}) -> INT128""",
+]
+dialects = ["duckdb"]
+reference.duckdb = "DuckDB 2.0 documentation, Typecasting, Combination Casting"
+versions.duckdb = ">=0"
+docs.duckdb = "https://duckdb.org/docs/stable/sql/data_types/typecasting.html#combination-casting"
+reasoning = "The narrowest integer type that holds both; none holds a negative number and `uhugeint`."
+
+[[rule]]
+id = "duckdb.type.fractions"
+signatures = [
+    "CommonType(@unsigned | INT128 | UINT128, DECIMAL | NUMERIC) -> DECIMAL",
+    "CommonType(DECIMAL | NUMERIC, @unsigned | INT128 | UINT128) -> DECIMAL",
+    "CommonType(@unsigned | INT128 | UINT128, REAL | FLOAT) -> FLOAT",
+    "CommonType(REAL | FLOAT, @unsigned | INT128 | UINT128) -> FLOAT",
+    "CommonType(@unsigned | INT128 | UINT128, DOUBLE) -> DOUBLE",
+    "CommonType(DOUBLE, @unsigned | INT128 | UINT128) -> DOUBLE",
+]
+dialects = ["duckdb"]
+reference.duckdb = "DuckDB 2.0 documentation, Typecasting, Combination Casting"
+versions.duckdb = ">=0"
+docs.duckdb = "https://duckdb.org/docs/stable/sql/data_types/typecasting.html#combination-casting"
+reasoning = "An integer converts to a number with a fraction."

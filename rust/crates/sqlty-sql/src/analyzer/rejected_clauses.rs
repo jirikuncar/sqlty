@@ -12,7 +12,8 @@ use crate::diagnostics::Rule;
 use super::dialect::SqlDialect;
 use super::functions::arg_list;
 use super::grouping::{grouping_keys, position};
-use super::operand_types::{category, reads_unknown, type_name, untyped_string, Category};
+use super::inference::Category;
+use super::operand_types::{category, reads_unknown, type_name, untyped_string};
 use super::sql_type::array_element;
 use super::typed::Typed;
 
@@ -102,7 +103,8 @@ impl Analyzer<'_> {
             return;
         }
         let other = |sql: &&str| {
-            category(sql).is_some_and(|c| !matches!(c, Category::String | Category::Json))
+            category(sql)
+                .is_some_and(|c| !matches!(c, Category::String | Category::Bytes | Category::Json))
         };
         if let Some(sql) = type_name(returned).filter(other) {
             let problem = format!("cannot return JSON from `{}` as {sql}", func.name);

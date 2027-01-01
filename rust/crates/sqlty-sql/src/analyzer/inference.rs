@@ -411,6 +411,16 @@ impl Symbol {
         chained(cell, dialect, server)
     }
 
+    pub(crate) fn related(
+        &self,
+        dialect: SqlDialect,
+        left: Option<Operand>,
+        right: Option<Operand>,
+    ) -> Option<RuleType> {
+        let rule = self.rule((dialect, Server::default()), left, right)?;
+        Some(rule.result)
+    }
+
     pub(crate) fn left_parameter(
         &self,
         (dialect, server): (SqlDialect, Server),

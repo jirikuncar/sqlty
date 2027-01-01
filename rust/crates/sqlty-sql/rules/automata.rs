@@ -1,9 +1,10 @@
 use std::fmt::Write as _;
 
-use super::{applies_to, versions, Extension, Rule, Types, DIALECTS, SQL_TYPES};
+use super::{applies_to, versions, Extension, Rule, Types, DIALECTS, RELATIONS, TYPES};
 
-const OTHER: usize = SQL_TYPES.len();
-const STATES: usize = OTHER + 2;
+fn states() -> usize {
+    TYPES.names.len() + 2
+}
 
 struct Production<'r> {
     index: usize,
@@ -34,12 +35,12 @@ impl Production<'_> {
 
 fn admits(types: &Types, state: usize) -> bool {
     let Some(types) = types else { return true };
-    match SQL_TYPES.get(state) {
-        None => types.known && state == OTHER,
+    match TYPES.names.get(state) {
+        None => types.known && state == TYPES.names.len(),
         Some(name) => {
             types.known
-                || types.types.contains(name)
-                || (*name == "ARRAY<INT>" && types.types.contains("ARRAY"))
+                || types.types.contains(name.as_str())
+                || (name == "ARRAY<INT>" && types.types.contains("ARRAY"))
         }
     }
 }
@@ -52,7 +53,7 @@ struct Classes {
 fn classes(live: &[&Production<'_>], side: fn(&Rule) -> &Types) -> Classes {
     let mut signatures: Vec<Vec<bool>> = Vec::new();
     let mut members = Vec::new();
-    let of = (0..STATES)
+    let of = (0..states())
         .map(|state| {
             let signature = live.iter().map(|p| admits(side(p.rule), state)).collect();
             let class = intern(&mut signatures, signature);
@@ -194,6 +195,7 @@ pub(super) fn symbols(
     let dialects = dialect_paths(extensions);
     let mut pool = Pool::default();
     let (mut binary, mut custom, mut prefix) = (String::new(), String::new(), String::new());
+    let mut relations = String::new();
     let mut at = 0;
     for named in entries.chunk_by(|(a, _), (b, _)| a == b) {
         let Some((name, _)) = named.first() else {
@@ -211,10 +213,18 @@ pub(super) fn symbols(
             .map(|dialect| pool.automaton(dialect, &productions))
             .collect();
         let symbol = format!(
-            "Some(&Symbol {{ reads_left: {}, reads_right: {}, by_dialect: {by_dialect:?} }})",
+            "Symbol {{ reads_left: {}, reads_right: {}, by_dialect: {by_dialect:?} }}",
             named.iter().any(|(_, rule)| rule.shape.left.is_some()),
             named.iter().any(|(_, rule)| rule.shape.right.is_some()),
         );
+        if let Some((_, relation)) = RELATIONS.iter().find(|(known, _)| known == name) {
+            let _ = writeln!(
+                relations,
+                "\npub(crate) static {relation}: Symbol = {symbol};"
+            );
+            continue;
+        }
+        let symbol = format!("Some(&{symbol})");
         let _ = match (name.strip_prefix("Prefix:"), name.strip_prefix("Custom:")) {
             (Some(op), _) => writeln!(prefix, "        UnaryOperator::{op} => {symbol},"),
             (_, Some(op)) => writeln!(custom, "        {op:?} => {symbol},"),
@@ -231,8 +241,9 @@ pub(super) fn symbols(
          _ => None,\n    }}\n}}\n\n\
          fn custom_symbol(name: &str) -> Option<&'static Symbol> {{\n    match name {{\n{custom}        _ => None,\n    }}\n}}\n\n\
          pub(crate) fn prefix_symbol(op: &UnaryOperator) -> Option<&'static Symbol> {{\n    match op {{\n{prefix}        _ => None,\n    }}\n}}\n\n\
-         const STATES: usize = {STATES};\nconst DIALECTS: usize = {};\n\n\
-         fn dialect_index(dialect: SqlDialect) -> usize {{\n    match dialect {{\n{indexes}        _ => {},\n    }}\n}}\n\n{}",
+         const STATES: usize = {};\nconst DIALECTS: usize = {};\n\n\
+         fn dialect_index(dialect: SqlDialect) -> usize {{\n    match dialect {{\n{indexes}        _ => {},\n    }}\n}}\n{relations}\n{}",
+        states(),
         dialects.len() + 1,
         dialects.len(),
         pool.tables(),

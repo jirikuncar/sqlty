@@ -1,0 +1,143 @@
+# The common type of two values where one column or expression takes either: the results of
+# `CASE`, `COALESCE` and set operations. MySQL converts any two types.
+
+[[rule]]
+id = "mysql.type.bit"
+signatures = [
+    "CommonType(BIT, FLOAT | REAL | DOUBLE | UDOUBLE) -> DOUBLE",
+    "CommonType(FLOAT | REAL | DOUBLE | UDOUBLE, BIT) -> DOUBLE",
+    "CommonType(BIT, UBIGINT) -> UBIGINT",
+    "CommonType(UBIGINT, BIT) -> UBIGINT",
+    "CommonType(BIT, UTINYINT | USMALLINT | UMEDIUMINT | UINT | YEAR) -> UINT",
+    "CommonType(UTINYINT | USMALLINT | UMEDIUMINT | UINT | YEAR, BIT) -> UINT",
+    "CommonType(BIT, @integer | BOOLEAN | DECIMAL | NUMERIC | UDECIMAL) -> DECIMAL",
+    "CommonType(@integer | BOOLEAN | DECIMAL | NUMERIC | UDECIMAL, BIT) -> DECIMAL",
+    "CommonType(BIT{2}) -> BIT",
+    "CommonType(BIT, @known) -> VARBINARY",
+    "CommonType(@known, BIT) -> VARBINARY",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "`bit` is a number next to a number and a binary string next to anything else."
+
+[[rule]]
+id = "mysql.type.integers"
+signatures = [
+    "CommonType(UTINYINT{2}) -> UTINYINT",
+    "CommonType(TINYINT | BOOLEAN{2}) -> TINYINT",
+    "CommonType(UTINYINT | USMALLINT{2}) -> USMALLINT",
+    "CommonType(TINYINT | BOOLEAN | SMALLINT | UTINYINT{2}) -> SMALLINT",
+    "CommonType(UTINYINT | USMALLINT | UMEDIUMINT{2}) -> UMEDIUMINT",
+    """
+    CommonType(TINYINT | BOOLEAN | SMALLINT | MEDIUMINT | UTINYINT | USMALLINT{2}) ->
+    MEDIUMINT""",
+    "CommonType(UTINYINT | USMALLINT | UMEDIUMINT | UINT{2}) -> UINT",
+    """
+    CommonType(TINYINT | BOOLEAN | SMALLINT | MEDIUMINT | INT | UTINYINT | USMALLINT |
+    UMEDIUMINT{2}) -> INT""",
+    "CommonType(UTINYINT | USMALLINT | UMEDIUMINT | UINT | UBIGINT{2}) -> UBIGINT",
+    """
+    CommonType(TINYINT | BOOLEAN | SMALLINT | MEDIUMINT | INT | BIGINT | UTINYINT |
+    USMALLINT | UMEDIUMINT | UINT{2}) -> BIGINT""",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "The narrowest integer type that holds both."
+
+[[rule]]
+id = "mysql.type.year"
+signatures = [
+    "CommonType(YEAR, YEAR | BOOLEAN | TINYINT | SMALLINT | UTINYINT | USMALLINT) -> SMALLINT",
+    "CommonType(BOOLEAN | TINYINT | SMALLINT | UTINYINT | USMALLINT, YEAR) -> SMALLINT",
+    "CommonType(YEAR, MEDIUMINT | INT | UMEDIUMINT | UINT) -> INT",
+    "CommonType(MEDIUMINT | INT | UMEDIUMINT | UINT, YEAR) -> INT",
+    "CommonType(YEAR, BIGINT | UBIGINT) -> BIGINT",
+    "CommonType(BIGINT | UBIGINT, YEAR) -> BIGINT",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "A year is a small number."
+
+[[rule]]
+id = "mysql.type.numbers"
+signatures = [
+    """
+    CommonType(@integer | @unsigned | BOOLEAN | YEAR | DECIMAL | NUMERIC | UDECIMAL{2}) ->
+    DECIMAL""",
+    """
+    CommonType(@integer | @unsigned | BOOLEAN | YEAR | DECIMAL | NUMERIC | UDECIMAL | FLOAT
+    | REAL{2}) -> FLOAT""",
+    """
+    CommonType(@integer | @unsigned | BOOLEAN | YEAR | DECIMAL | NUMERIC | UDECIMAL | FLOAT
+    | REAL | DOUBLE | UDOUBLE{2}) -> DOUBLE""",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "An exact number holds every integer, an approximate one every number."
+
+[[rule]]
+id = "mysql.type.same"
+signatures = [
+    "CommonType(DATE{2}) -> DATE",
+    "CommonType(TIME{2}) -> TIME",
+    "CommonType(DATETIME{2}) -> DATETIME",
+    "CommonType(TIMESTAMP{2}) -> TIMESTAMP",
+    "CommonType(TIMESTAMPTZ{2}) -> TIMESTAMPTZ",
+    "CommonType(BLOB{2}) -> BLOB",
+    "CommonType(BINARY{2}) -> BINARY",
+    "CommonType(VARBINARY{2}) -> VARBINARY",
+    "CommonType(VARCHAR{2}) -> VARCHAR",
+    "CommonType(CHAR{2}) -> CHAR",
+    "CommonType(JSON{2}) -> JSON",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "Two values of one type keep it, without its length."
+
+[[rule]]
+id = "mysql.type.moments"
+signatures = ["CommonType(@temporal{2}) -> DATETIME"]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "A date and a time of any kind fit a `datetime`."
+
+[[rule]]
+id = "mysql.type.binary"
+signatures = [
+    """
+    CommonType(@binary, @unsigned | BOOLEAN | YEAR | @numeric | UDECIMAL | UDOUBLE |
+    @temporal | @binary | @text | JSON) -> VARBINARY""",
+    """
+    CommonType(@unsigned | BOOLEAN | YEAR | @numeric | UDECIMAL | UDOUBLE | @temporal |
+    @binary | @text | JSON, @binary) -> VARBINARY""",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "A binary string next to anything else gives a binary string."
+
+[[rule]]
+id = "mysql.type.text"
+signatures = [
+    """
+    CommonType(@unsigned | BOOLEAN | YEAR | @numeric | UDECIMAL | UDOUBLE | @temporal |
+    @binary | @text | JSON{2}) -> TEXT""",
+]
+dialects = ["mysql"]
+reference.mysql = "MySQL 8.4 Reference Manual, 15.2.18 UNION Clause, Result Set Column Names and Data Types"
+versions.mysql = ">=0"
+docs.mysql = "union.html"
+reasoning = "Anything else converts to a string."

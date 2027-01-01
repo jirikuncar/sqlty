@@ -20,7 +20,7 @@ use super::sources::Scope;
 use super::sql_type::is_unmapped_builtin;
 use super::sql_type::{array_element, type_base};
 use super::type_algebra::{
-    category, common_of, constant, operand_type, python_kind, settled, strip, unmatched, value_set,
+    common_of, constant, operand_type, python_kind, rule_type, settled, strip, unmatched, value_set,
 };
 use super::typed::Typed;
 use super::versions::added;
@@ -303,7 +303,7 @@ impl<'a> Analyzer<'a> {
         }
         let common = common_of(types, self.dialect);
         let elem =
-            common.and_then(|typed| typed.sql().or_else(|| category(&typed)).map(String::from));
+            common.and_then(|typed| typed.sql().or_else(|| rule_type(&typed)).map(String::from));
         Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)))
     }
 
@@ -477,7 +477,7 @@ impl<'a> Analyzer<'a> {
             let columns = self.subquery_columns(query, scope, Reporting::Record);
             let elem = first_column(&columns)?
                 .map(Column::typed)
-                .and_then(|typed| typed.sql().or_else(|| category(&typed)).map(String::from));
+                .and_then(|typed| typed.sql().or_else(|| rule_type(&typed)).map(String::from));
             return Ok(elem.map_or(Typed::UNKNOWN, |elem| self.array_of(&elem)));
         }
         if let FunctionArguments::List(list) = &func.args {

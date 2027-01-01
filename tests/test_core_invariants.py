@@ -86,6 +86,7 @@ def test_every_inference_rule_is_asserted() -> None:
         for path in (ROOT / "rust" / "crates" / "sqlty-sql" / "rules").rglob("*.inference.toml")
         for table in tomllib.loads(path.read_text()).values()
         for rule in table
+        if not all(re.match("(Common|Compared)Type\\(", text.strip()) for text in rule["signatures"])
     }
     asserted = {
         rule

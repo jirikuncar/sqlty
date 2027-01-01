@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
+use std::sync::LazyLock;
 
 use serde::Deserialize;
 
@@ -44,118 +45,21 @@ const DOCUMENTED: [&str; 7] = [
     "clickhouse",
 ];
 
-const SQL_TYPES: [&str; 110] = [
-    "UDECIMAL",
-    "UTINYINT",
-    "USMALLINT",
-    "UMEDIUMINT",
-    "UINT",
-    "UBIGINT",
-    "UDOUBLE",
-    "SMALLINT",
-    "TINYINT",
-    "MEDIUMINT",
-    "INT",
-    "BIGINT",
-    "INT128",
-    "UINT128",
-    "DECIMAL",
-    "NUMERIC",
-    "REAL",
-    "FLOAT",
-    "DOUBLE",
-    "TEXT",
-    "VARCHAR",
-    "CHAR",
-    "\"CHAR\"",
-    "BOOLEAN",
-    "DATE",
-    "TIME",
-    "TIMETZ",
-    "TIMESTAMP",
-    "TIMESTAMPTZ",
-    "DATETIME",
-    "INTERVAL",
-    "JSON",
-    "JSONB",
-    "UUID",
-    "BYTEA",
-    "BLOB",
-    "VARBINARY",
-    "BINARY",
-    "INET",
-    "CIDR",
-    "MACADDR",
-    "HSTORE",
-    "LTREE",
-    "LQUERY",
-    "VECTOR",
-    "HALFVEC",
-    "SPARSEVEC",
-    "TSVECTOR",
-    "TSQUERY",
-    "PATH",
-    "LSEG",
-    "XID",
-    "NAME",
-    "REGTYPE",
-    "RECORD",
-    "MONEY",
-    "INT4RANGE",
-    "INT8RANGE",
-    "NUMRANGE",
-    "DATERANGE",
-    "TSRANGE",
-    "TSTZRANGE",
-    "INT4MULTIRANGE",
-    "INT8MULTIRANGE",
-    "NUMMULTIRANGE",
-    "DATEMULTIRANGE",
-    "TSMULTIRANGE",
-    "TSTZMULTIRANGE",
-    "OID",
-    "XML",
-    "ACLITEM",
-    "POINT",
-    "LINE",
-    "BOX",
-    "CIRCLE",
-    "POLYGON",
-    "GEOMETRY",
-    "GEOGRAPHY",
-    "BOX2D",
-    "BOX3D",
-    "MACADDR8",
-    "PG_LSN",
-    "PG_SNAPSHOT",
-    "TXID_SNAPSHOT",
-    "TID",
-    "CID",
-    "OIDVECTOR",
-    "INT2VECTOR",
-    "PG_NODE_TREE",
-    "CSTRING",
-    "XID8",
-    "OID8",
-    "REGCONFIG",
-    "REGCLASS",
-    "REGCOLLATION",
-    "REGDICTIONARY",
-    "REGDATABASE",
-    "REGNAMESPACE",
-    "REGOPER",
-    "REGOPERATOR",
-    "REGPROC",
-    "REGPROCEDURE",
-    "REGROLE",
-    "BIT",
-    "VARBIT",
-    "YEAR",
-    "ENUM",
-    "SET",
-    "ARRAY",
-    "ARRAY<INT>",
-];
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SqlTypes {
+    names: Vec<String>,
+    ranks: Vec<Vec<String>>,
+    converted: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    categories: BTreeMap<String, Vec<String>>,
+    classes: BTreeMap<String, Vec<String>>,
+}
+
+static TYPES: LazyLock<SqlTypes> = LazyLock::new(|| {
+    let types: SqlTypes = toml::from_str(include_str!("types.toml")).unwrap();
+    assert!(types.names.len() + ARGUMENT_STATES.len() < 128);
+    types
+});
 
 const ARGUMENT_STATES: [&str; 2] = ["@untyped", "@absent"];
 
@@ -180,61 +84,9 @@ const NODES: [&str; 18] = [
     "Tuple",
 ];
 
-const CLASSES: [(&str, &[&str]); 11] = [
-    (
-        "@integer",
-        &["SMALLINT", "TINYINT", "MEDIUMINT", "INT", "BIGINT"],
-    ),
-    (
-        "@numeric",
-        &[
-            "SMALLINT",
-            "TINYINT",
-            "MEDIUMINT",
-            "INT",
-            "BIGINT",
-            "DECIMAL",
-            "NUMERIC",
-            "REAL",
-            "FLOAT",
-            "DOUBLE",
-        ],
-    ),
-    (
-        "@unsigned",
-        &["UTINYINT", "USMALLINT", "UMEDIUMINT", "UINT", "UBIGINT"],
-    ),
-    ("@text", &["TEXT", "VARCHAR", "CHAR"]),
-    (
-        "@temporal",
-        &["DATE", "TIME", "DATETIME", "TIMESTAMP", "TIMESTAMPTZ"],
-    ),
-    ("@json", &["JSON", "JSONB"]),
-    ("@address", &["INET", "CIDR"]),
-    ("@array", &["ARRAY"]),
-    ("@binary", &["BYTEA", "BLOB", "VARBINARY", "BINARY"]),
-    (
-        "@range",
-        &[
-            "INT4RANGE",
-            "INT8RANGE",
-            "NUMRANGE",
-            "DATERANGE",
-            "TSRANGE",
-            "TSTZRANGE",
-        ],
-    ),
-    (
-        "@multirange",
-        &[
-            "INT4MULTIRANGE",
-            "INT8MULTIRANGE",
-            "NUMMULTIRANGE",
-            "DATEMULTIRANGE",
-            "TSMULTIRANGE",
-            "TSTZMULTIRANGE",
-        ],
-    ),
+const RELATIONS: [(&str, &str); 2] = [
+    ("CommonType", "COMMON_TYPE"),
+    ("ComparedType", "COMPARED_TYPE"),
 ];
 
 const RESULTS: [(&str, &str); 8] = [
@@ -829,14 +681,18 @@ fn operator_shape(def: &RuleDef, signature: &Signature) -> Result<Shape, String>
     let (left, right) = match signature.slots.as_slice() {
         [right] if prefix => (&Slot::default(), right),
         [left, right] if !prefix => (left, right),
+        [both] if both.repeat == Repeat::Times(2) => (both, both),
         _ if prefix => return Err("a prefix operator has one operand".to_string()),
         _ => return Err("an infix operator has two operands".to_string()),
     };
     if [left, right]
         .iter()
-        .any(|slot| slot.any || slot.repeat != Repeat::Once)
+        .any(|slot| slot.any || !matches!(slot.repeat, Repeat::Once | Repeat::Times(2)))
+        || (signature.slots.len() == 2 && right.repeat != Repeat::Once)
     {
-        return Err("an operand of an operator does not repeat".to_string());
+        return Err(
+            "an operand of an operator does not repeat, except `T{2}` for both".to_string(),
+        );
     }
     if let Some(state) = { [left, right].iter() }
         .flat_map(|slot| &slot.types)
@@ -910,7 +766,7 @@ fn is_parameter_type(name: &str) -> bool {
 }
 
 fn is_sql_type(name: &str) -> bool {
-    SQL_TYPES.contains(&name) && name != "ARRAY"
+    name != "ARRAY" && TYPES.names.iter().any(|known| known == name)
 }
 
 fn operand_types(names: &[String]) -> Result<Types, String> {
@@ -924,12 +780,7 @@ fn operand_types(names: &[String]) -> Result<Types, String> {
     for name in names {
         match name.as_str() {
             "@known" => pred.known = true,
-            _ if let Some((_, members)) = CLASSES.iter().find(|(class, _)| class == name) => {
-                pred.types.extend(members.iter().copied());
-            }
-            _ if let Some(known) = SQL_TYPES.iter().find(|known| *known == name) => {
-                pred.types.insert(*known);
-            }
+            _ if let Some(members) = members(name) => pred.types.extend(members),
             _ if let Some(state) = ARGUMENT_STATES.iter().find(|state| *state == name) => {
                 pred.types.insert(*state);
             }
@@ -937,6 +788,24 @@ fn operand_types(names: &[String]) -> Result<Types, String> {
         }
     }
     Ok(Some(pred))
+}
+
+fn members(name: &str) -> Option<Vec<&'static str>> {
+    let class = name
+        .strip_prefix('@')
+        .and_then(|name| TYPES.classes.get(name));
+    let known = || TYPES.names.iter().find(|known| *known == name);
+    class
+        .map(|members| members.iter().map(String::as_str).collect())
+        .or_else(|| known().map(|known| vec![known.as_str()]))
+}
+
+fn alternatives(names: &[String]) -> String {
+    let members = |name: &String| members(name).unwrap();
+    let quoted: Vec<String> = (names.iter().flat_map(members))
+        .map(|name| format!("{name:?}"))
+        .collect();
+    quoted.join(" | ")
 }
 
 struct Region<'r> {
@@ -1133,6 +1002,7 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
     let mut out = generate_binary(&binary, extensions);
     out.push('\n');
     out.push_str(&generate_functions(&functions, extensions));
+    out.push_str(&generate_types());
     out.push_str(
         "\n/// The bit of the extension `name` among those rules require; 0 for another.\n",
     );
@@ -1147,7 +1017,7 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
     );
     out.push_str("\n/// The bit of the SQL type `sql` in an operand predicate; none for a type no rule can name.\n");
     out.push_str("fn type_bit(sql: &str) -> u128 {\n    match sql {\n");
-    for name in SQL_TYPES {
+    for name in &TYPES.names {
         let _ = writeln!(out, "        {name:?} => {:#x},", type_bit(name));
     }
     let _ = writeln!(
@@ -1155,6 +1025,47 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
         "        _ => 0,\n    }}\n}}\n\nconst KNOWN: u128 = {KNOWN:#x};\nconst UNTYPED: u128 = {:#x};\nconst ABSENT: u128 = {:#x};",
         type_bit("@untyped"),
         type_bit("@absent"),
+    );
+    out
+}
+
+fn generate_types() -> String {
+    let arms = |arms: &mut dyn Iterator<Item = (&[String], String)>| -> String {
+        arms.map(|(names, value)| format!("        {} => {value},\n", alternatives(names)))
+            .collect()
+    };
+    let canonical: Vec<&str> = (TYPES.ranks.iter())
+        .filter_map(|names| names.first().map(String::as_str))
+        .collect();
+    let ranks = arms(
+        &mut (TYPES.ranks.iter().enumerate()).map(|(at, names)| (&**names, format!("Some({at})"))),
+    );
+    let mut out = format!(
+        "\n/// The number types, narrowest first.\npub(crate) const RANKED: [&str; {}] = {canonical:?};\n\n\
+         pub(crate) fn numeric_rank(sql: &str) -> Option<usize> {{\n    match sql {{\n{ranks}        _ => None,\n    }}\n}}\n",
+        canonical.len(),
+    );
+    for (dialect, converted) in &TYPES.converted {
+        let rank = |name: &str| canonical.iter().position(|known| *known == name).unwrap();
+        let converted = arms(
+            &mut { converted.iter() }.map(|(to, names)| (&**names, format!("Some({})", rank(to)))),
+        );
+        let _ = writeln!(
+            out,
+            "\npub(crate) fn {dialect}_numeric_rank(sql: &str) -> Option<usize> {{\n    match sql {{\n{converted}        \
+             _ => numeric_rank(sql),\n    }}\n}}",
+        );
+    }
+    let categories: Vec<&str> = TYPES.categories.keys().map(String::as_str).collect();
+    let arms = arms(
+        &mut { TYPES.categories.iter() }
+            .map(|(category, names)| (&**names, format!("Some(Category::{category})"))),
+    );
+    let _ = writeln!(
+        out,
+        "\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum Category {{\n    {},\n}}\n\n\
+         pub(crate) fn category(sql: &str) -> Option<Category> {{\n    match sql {{\n{arms}        _ => None,\n    }}\n}}",
+        categories.join(",\n    "),
     );
     out
 }
@@ -1308,10 +1219,9 @@ fn operand(types: &Types) -> String {
 }
 
 const KNOWN: u128 = 1 << 127;
-const _: () = assert!(SQL_TYPES.len() + ARGUMENT_STATES.len() < 128);
 
 fn type_bit(name: &str) -> u128 {
-    let mut names = SQL_TYPES.iter().chain(&ARGUMENT_STATES);
-    let at = names.position(|known| *known == name).unwrap();
+    let mut names = { TYPES.names.iter().map(String::as_str) }.chain(ARGUMENT_STATES);
+    let at = names.position(|known| known == name).unwrap();
     1 << at
 }

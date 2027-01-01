@@ -214,6 +214,30 @@ e = SQL("--sql\nSELECT id FROM users WHERE tags = '{a}' AND id IN (1.5, '2.5') A
 # error:
 ```
 
+
+## Binary strings, amounts and arrays meet only their own kind
+
+`schema.sql`:
+
+```sql
+CREATE TABLE paid (id INT NOT NULL, tx TEXT NOT NULL, raw BYTEA NOT NULL, price MONEY NOT NULL, tags TEXT[] NOT NULL);
+```
+
+```python
+from sqlty import SQL
+
+# error: [rejected-query] "PostgreSQL has no operator VARBINARY = TEXT"
+a = SQL("--sql\nSELECT id FROM paid WHERE raw = tx")
+# error: [rejected-query] "PostgreSQL has no operator MONEY > INT"
+b = SQL("--sql\nSELECT id FROM paid WHERE price > id")
+# error: [rejected-query] "PostgreSQL has no operator MONEY + INT"
+c = SQL("--sql\nSELECT price + id AS total FROM paid")
+# error: [rejected-query] "PostgreSQL cannot match argument types ARRAY and TEXT"
+d = SQL("--sql\nSELECT coalesce(tags, tx) AS tag FROM paid")
+
+ok = SQL("--sql\nSELECT price * id AS a, price + price AS b, coalesce(raw, 'x') AS c, raw = 'x' AS d FROM paid WHERE price > '1'")
+```
+
 ## Columns set twice and `DISTINCT ON` against `ORDER BY`
 
 PostgreSQL rejects a column named twice in an `INSERT` column list, `column "i" specified more

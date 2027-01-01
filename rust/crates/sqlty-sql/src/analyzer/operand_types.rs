@@ -7,25 +7,13 @@ use sqlparser::ast::{BinaryOperator, Expr, InTarget, LimitClause, Query, Value, 
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
+use super::inference::{self, Category};
 use super::sources::Scope;
 use super::sql_type::{array_element, type_base};
-use super::type_algebra::{is_arithmetic, numeric_rank, operand_type, python_kind};
+use super::type_algebra::{is_arithmetic, operand_type, python_kind};
 use super::typed::Typed;
 use crate::diagnostics::Rule;
 use crate::pg_input::rejected;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Category {
-    Number,
-    String,
-    Boolean,
-    Date,
-    Time,
-    Interval,
-    Json,
-    Uuid,
-    Array,
-}
 
 pub(super) fn type_name(typed: &Typed) -> Option<&str> {
     match typed.sql() {
@@ -36,21 +24,10 @@ pub(super) fn type_name(typed: &Typed) -> Option<&str> {
 }
 
 pub(super) fn category(name: &str) -> Option<Category> {
-    if name.starts_with("ARRAY") || name.ends_with("[]") {
-        return Some(Category::Array);
+    match name.ends_with("[]") {
+        true => Some(Category::Array),
+        false => inference::category(type_base(name)),
     }
-    let name = type_base(name);
-    Some(match name {
-        _ if numeric_rank(name).is_some() => Category::Number,
-        "TEXT" | "VARCHAR" | "CHAR" | "NAME" => Category::String,
-        "BOOLEAN" => Category::Boolean,
-        "DATE" | "TIMESTAMP" | "TIMESTAMPTZ" => Category::Date,
-        "TIME" | "TIMETZ" => Category::Time,
-        "INTERVAL" => Category::Interval,
-        "JSON" | "JSONB" => Category::Json,
-        "UUID" => Category::Uuid,
-        _ => return None,
-    })
 }
 
 fn has_operator(op: &BinaryOperator, left: Category, right: Category) -> bool {

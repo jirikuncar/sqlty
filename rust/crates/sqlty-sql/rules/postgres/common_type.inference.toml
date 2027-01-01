@@ -1,0 +1,47 @@
+# The common type of two values where one column or expression takes either: the results of
+# `CASE`, `COALESCE` and set operations.
+
+[[rule]]
+id = "postgres.type.name"
+signatures = [
+    "CommonType(NAME, NAME | @text) -> NAME",
+    "CommonType(TEXT, NAME) -> TEXT",
+    "CommonType(VARCHAR | CHAR, NAME) -> NAME",
+]
+dialects = ["postgres"]
+reference.postgres = "PostgreSQL 17 documentation, 10.5 UNION, CASE, and Related Constructs"
+versions.postgres = ">=0"
+docs.postgres = "typeconv-union-case.html"
+reasoning = "`name` converts to `text` only, so `varchar` and `char` give way to it."
+
+[[rule]]
+id = "postgres.type.oid"
+signatures = [
+    "CommonType(OID, @integer) -> OID",
+    "CommonType(@integer, OID) -> OID",
+]
+dialects = ["postgres"]
+reference.postgres = "PostgreSQL 17 documentation, 10.5 UNION, CASE, and Related Constructs"
+versions.postgres = ">=0"
+docs.postgres = "typeconv-union-case.html"
+reasoning = "An integer converts to `oid`."
+
+[[rule]]
+id = "postgres.type.compared"
+signatures = [
+    "ComparedType(@integer, DECIMAL | NUMERIC) -> DECIMAL",
+    "ComparedType(@integer | DECIMAL | NUMERIC, REAL | FLOAT | DOUBLE) -> DOUBLE",
+    "ComparedType(@integer, OID) -> OID",
+    "ComparedType(VARCHAR, CHAR) -> CHAR",
+    "ComparedType(VARCHAR, _) -> TEXT",
+    "ComparedType(CHAR, TEXT | NAME) -> TEXT",
+    "ComparedType(TIME, TIMETZ) -> TIMETZ",
+    "ComparedType(TIME, INTERVAL) -> INTERVAL",
+    "ComparedType(BIT, VARBIT) -> VARBIT",
+    "ComparedType(CIDR, _) -> INET",
+]
+dialects = ["postgres"]
+reference.postgres = "PostgreSQL 17 documentation, 9.18.3 NULLIF and 10.2 Operators"
+versions.postgres = ">=0"
+docs.postgres = "functions-conditional.html#FUNCTIONS-NULLIF"
+reasoning = "`NULLIF(a, b)` gives `a` as the operator `a = b` reads it; without a rule it keeps its type."

@@ -47,12 +47,13 @@ Names(types: parameter, ...) -> type
 | `types` | SQL types the operand may have, joined by `\|`; `_` admits any |
 | `: parameter` | The SQL type (`TEXT`, `ARRAY<TEXT>`, ...) a placeholder there gets when the other operand matches |
 | `...` | Any number of further arguments. Every function signature ends with it or a count: the function catalog has the arity |
+| `T{2}` | Both operands of an operator have type `T` |
 | `any T...`, `any T{n}` | At least one of the remaining, or of the next `n`, arguments has type `T` |
 | `-> type` | The result: a canonical SQL type (`TEXT`, `JSONB`, ...) or one of the results below |
 
 Operand types are the canonical names the analyzer gives (`INT`, `BIGINT`,
-`DECIMAL`, `TEXT`, `JSONB`, `TIMESTAMPTZ`, ...; see `SQL_TYPES` in
-`compile.rs`), `ARRAY` for any array, `ARRAY<INT>` for an integer array (which `ARRAY` also matches), or a class: `@integer`, `@numeric`,
+`DECIMAL`, `TEXT`, `JSONB`, `TIMESTAMPTZ`, ...; see `names` in
+[`types.toml`](#sql-types)), `ARRAY` for any array, `ARRAY<INT>` for an integer array (which `ARRAY` also matches), or a class: `@integer`, `@numeric`,
 `@unsigned` (MySQL's unsigned integers), `@text`, `@temporal` (dates, times and
 timestamps), `@json`, `@address` (`INET`, `CIDR`), `@array`, `@binary`, `@range`. A string literal is
 `TEXT`, a number literal `INT`, `DECIMAL` or `DOUBLE`. In arithmetic, a
@@ -203,6 +204,36 @@ Two states of an argument of a function or of syntax are no SQL type:
 |---------|--------|
 | `@untyped` | A string literal or `NULL`, which takes its type from the call: `timezone('UTC', '2024-01-01')` |
 | `@absent` | An argument the call does not have |
+
+### Common types
+
+Two names stand for no SQL of their own. `CommonType(a, b)` is the type of a column or
+expression that takes either value: the branches of `CASE`, the arguments of `COALESCE` and the
+operands of a set operation, folded from the left. `ComparedType(a, b)` is the type PostgreSQL's
+`NULLIF(a, b)` reads `a` as. The analyzer unifies literals, `NULL`, arrays and value sets
+first. Nested sets, narrowest first, give the narrowest type that holds both:
+
+```toml
+signatures = [
+    "CommonType(UTINYINT{2}) -> UTINYINT",
+    "CommonType(TINYINT | UTINYINT | SMALLINT{2}) -> SMALLINT",
+]
+```
+
+`--explain` does not name these rules, so an mdtest asserts the column's type instead
+(`tests/mdtest/type_inference/common_types.md`).
+
+## SQL types
+
+`types.toml` lists what the SQL types have in common:
+
+| Key | Meaning |
+|-----|---------|
+| `names` | Every type a signature may name |
+| `ranks` | The numbers, narrowest first, for `@promote`; the first name of a rank is its result |
+| `converted.<dialect>` | Types arithmetic in that dialect reads as a number, and which |
+| `categories` | PostgreSQL's type categories: values of two categories neither compare nor unify |
+| `classes` | The `@` classes of signatures, which the other lists may name too |
 
 ## How a rule is chosen
 
