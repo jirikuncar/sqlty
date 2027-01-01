@@ -851,7 +851,13 @@ pub(super) fn read_alter_or_drop(
             },
             ("type", _) => push(OpKind::Taint(Taint::Type, name)),
             ("view", _) if action.first().is_some_and(|w| w == "rename") => {
-                push(OpKind::Taint(Taint::Relation, name));
+                let moves = postgres && action.get(1).is_some_and(|word| word == "to");
+                let moved = moves.then(|| stmt.view_as_table()).flatten();
+                let moved = moved.and_then(|sql| parse_ddl(&sql, dialect)?.into_iter().next());
+                push(match moved {
+                    Some(Statement::AlterTable(alter)) => OpKind::AlterTable(Box::new(alter)),
+                    _ => OpKind::Taint(Taint::Relation, name),
+                });
             }
             ("function", _) if action.first().is_some_and(|w| w == "rename") => {
                 push(OpKind::Taint(Taint::Function, name));
