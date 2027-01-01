@@ -711,7 +711,8 @@ impl<'a> Analyzer<'a> {
     }
 
     fn coalesces_checked_group(&self, args: &[&Expr], scope: &Scope, facts: &Facts) -> bool {
-        let mut by_relation: Vec<(Cow<str>, Cow<str>, Vec<Cow<str>>)> = Vec::new();
+        type Named<'s> = (Cow<'s, str>, Cow<'s, str>, Vec<Cow<'s, str>>);
+        let mut by_relation: Vec<Named> = Vec::new();
         for arg in args {
             if !matches!(arg, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
                 continue;

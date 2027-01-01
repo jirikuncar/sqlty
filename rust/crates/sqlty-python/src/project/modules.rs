@@ -134,7 +134,7 @@ impl Packages {
             .map(OsStr::to_string_lossy)
             .collect();
         parts.reverse();
-        parts.extend((stem != "__init__").then(|| Cow::Borrowed(stem.as_str())));
+        parts.extend((stem != "__init__").then_some(Cow::Borrowed(stem.as_str())));
         let mut names = vec![parts.join(".")];
         for root in roots {
             let Some(relative) = strip(path, root) else {
@@ -146,7 +146,7 @@ impl Packages {
                 (relative.parent().into_iter().flat_map(Path::components))
                     .map(|part| part.as_os_str().to_string_lossy()),
             );
-            parts.extend((stem != "__init__").then(|| Cow::Borrowed(stem.as_str())));
+            parts.extend((stem != "__init__").then_some(Cow::Borrowed(stem.as_str())));
             names.extend([
                 parts.get(1..).unwrap_or_default().join("."),
                 parts.join("."),
@@ -319,7 +319,7 @@ fn strip<'p>(path: &'p Path, root: &Path) -> Option<&'p Path> {
     let outer = path.components().count().saturating_sub(depth);
     let mut parts = path.components();
     parts.by_ref().take(outer).for_each(drop);
-    (depth > 0).then(|| parts.as_path())
+    (depth > 0).then_some(parts.as_path())
 }
 
 #[cfg(windows)]

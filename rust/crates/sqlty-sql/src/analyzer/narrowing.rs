@@ -2,7 +2,7 @@ use sqlparser::ast::InTarget;
 use std::ops::ControlFlow;
 
 use sqlparser::ast::{
-    visit_expressions_mut, BinaryOperator, Expr, Ident, Join, JoinConstraint, JoinOperator, Query,
+    visit_expressions_mut, BinaryOperator, Expr, Ident, JoinConstraint, JoinOperator, Query,
     Select, SelectItem, SetExpr, TableFactor, TableWithJoins, UnaryOperator,
 };
 
@@ -15,7 +15,7 @@ use super::hashing::ExprKey;
 use super::inference::{Aggregate, FunctionNullability};
 use super::json::is_null_literal;
 use super::kind::Kind;
-use super::sources::Scope;
+use super::sources::{extends_left, extends_right, Scope};
 use super::tenancy::has_window;
 use crate::catalog::{fold, folded};
 use crate::column::Column;
@@ -111,21 +111,6 @@ pub(super) fn inner_conditions(from: &[TableWithJoins]) -> Vec<&Expr> {
 }
 
 pub(super) fn inner_joins(from: &[TableWithJoins]) -> Vec<&JoinConstraint> {
-    fn extends_left(join: &Join) -> bool {
-        matches!(
-            join.join_operator,
-            JoinOperator::Right(_) | JoinOperator::RightOuter(_) | JoinOperator::FullOuter(_)
-        )
-    }
-    fn extends_right(join: &Join) -> bool {
-        matches!(
-            join.join_operator,
-            JoinOperator::Left(_)
-                | JoinOperator::LeftOuter(_)
-                | JoinOperator::FullOuter(_)
-                | JoinOperator::OuterApply
-        )
-    }
     fn group<'s>(factor: &'s TableFactor, into: &mut Vec<&'s JoinConstraint>) {
         if let TableFactor::NestedJoin {
             table_with_joins,

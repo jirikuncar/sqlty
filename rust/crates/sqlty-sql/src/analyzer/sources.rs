@@ -342,17 +342,24 @@ pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
 }
 
 pub(super) fn any_outer_join(from: &[TableWithJoins]) -> bool {
-    any_join(from, |join| {
-        matches!(
-            join.join_operator,
-            JoinOperator::Left(_)
-                | JoinOperator::LeftOuter(_)
-                | JoinOperator::Right(_)
-                | JoinOperator::RightOuter(_)
-                | JoinOperator::FullOuter(_)
-                | JoinOperator::OuterApply
-        )
-    })
+    any_join(from, |join| extends_left(join) || extends_right(join))
+}
+
+pub(super) fn extends_left(join: &Join) -> bool {
+    matches!(
+        join.join_operator,
+        JoinOperator::Right(_) | JoinOperator::RightOuter(_) | JoinOperator::FullOuter(_)
+    )
+}
+
+pub(super) fn extends_right(join: &Join) -> bool {
+    matches!(
+        join.join_operator,
+        JoinOperator::Left(_)
+            | JoinOperator::LeftOuter(_)
+            | JoinOperator::FullOuter(_)
+            | JoinOperator::OuterApply
+    )
 }
 
 fn any_join(from: &[TableWithJoins], wanted: fn(&Join) -> bool) -> bool {

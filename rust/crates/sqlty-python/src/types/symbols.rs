@@ -278,21 +278,7 @@ impl Source {
 
     /// The `typing` member `expr` names, if any.
     pub fn typing_name<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
-        match expr {
-            Expr::Name(name) => self.aliases.get(name.id.as_str()),
-            Expr::Attribute(attr) => match attr.value.as_ref() {
-                Expr::Name(base)
-                    if self
-                        .aliases
-                        .get(base.id.as_str())
-                        .is_some_and(|module| TYPING_MODULES.contains(&module)) =>
-                {
-                    Some(attr.attr.as_str())
-                }
-                _ => None,
-            },
-            _ => None,
-        }
+        self.aliases.member(expr)
     }
 
     pub fn resolver(&self, known: Known) -> Resolver<'_> {

@@ -1,6 +1,7 @@
 use std::sync::LazyLock;
 
 use ruff_python_ast::name::Name;
+use ruff_python_ast::Expr;
 
 use crate::frozen::{Frozen, Table};
 use crate::imports::{Import, TYPING_MODULES};
@@ -94,6 +95,24 @@ impl TypingAliases {
             Some(found) => found.as_deref(),
             None if self.star => TYPING.get(name).map(Name::as_str),
             None => None,
+        }
+    }
+
+    /// The `typing` member `expr` names, if any.
+    pub fn member<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
+        match expr {
+            Expr::Name(name) => self.get(name.id.as_str()),
+            Expr::Attribute(attr) => match attr.value.as_ref() {
+                Expr::Name(base)
+                    if self
+                        .get(base.id.as_str())
+                        .is_some_and(|module| TYPING_MODULES.contains(&module)) =>
+                {
+                    Some(attr.attr.as_str())
+                }
+                _ => None,
+            },
+            _ => None,
         }
     }
 }

@@ -102,35 +102,18 @@ impl Aliases<'_> {
         self.0.get(name)
     }
 
-    fn member<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
-        match expr {
-            Expr::Name(name) => self.get(name.id.as_str()),
-            Expr::Attribute(attr) => match attr.value.as_ref() {
-                Expr::Name(base)
-                    if self
-                        .get(base.id.as_str())
-                        .is_some_and(|m| TYPING_MODULES.contains(&m)) =>
-                {
-                    Some(attr.attr.as_str())
-                }
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
     fn is_any(&self, expr: &Expr) -> bool {
         match expr {
             Expr::StringLiteral(text) => crate::parse::expression(text.value.to_str())
                 .is_some_and(|parsed| self.is_any(parsed.syntax().body.as_ref())),
-            Expr::Subscript(sub) if self.member(&sub.value) == Some("Annotated") => match sub
+            Expr::Subscript(sub) if self.0.member(&sub.value) == Some("Annotated") => match sub
                 .slice
                 .as_ref()
             {
                 Expr::Tuple(items) => items.elts.first().is_some_and(|first| self.is_any(first)),
                 _ => false,
             },
-            _ => self.member(expr) == Some("Any"),
+            _ => self.0.member(expr) == Some("Any"),
         }
     }
 }
