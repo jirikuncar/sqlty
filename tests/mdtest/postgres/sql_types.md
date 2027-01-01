@@ -204,3 +204,18 @@ query = "--sql\nSELECT mod(NULL, f) AS a FROM k"
 # error: [unsupported-syntax] "is not typed"
 query = "--sql\nSELECT first_value(NULL) OVER () AS a FROM k"
 ```
+
+## A table named like a type
+
+A table's row has no Python type, even where a type has the table's name.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE date (day TEXT NOT NULL);
+```
+
+```sql
+SELECT d.date FROM (SELECT date FROM date) AS d
+-- columns: date: None (DATE)
+```

@@ -396,8 +396,34 @@ impl Operand {
     }
 }
 
-pub(crate) fn operand(sql: Option<&str>) -> Option<Operand> {
-    sql.map(|sql| Operand(type_bit(type_base(sql)) | type_bit(sql)))
+impl TypeName {
+    fn named(sql: &str) -> TypeName {
+        let at = TYPE_NAMES.binary_search_by_key(&sql, |(name, _)| name);
+        at.ok()
+            .and_then(|at| TYPE_NAMES.get(at))
+            .map_or(TypeName::Other, |(_, name)| *name)
+    }
+
+    pub(crate) fn text(self) -> Option<&'static str> {
+        TYPE_NAMES.get(self as usize).map(|(text, _)| *text)
+    }
+
+    pub(crate) fn of(sql: &str) -> TypeName {
+        TypeName::named(type_base(sql))
+    }
+
+    pub(crate) fn operand(self) -> Operand {
+        Operand(match self {
+            TypeName::Other => 0,
+            name => 1 << name as u32,
+        })
+    }
+}
+
+impl Operand {
+    pub(crate) fn of(sql: &str) -> Operand {
+        Operand(TypeName::of(sql).operand().0 | TypeName::named(sql).operand().0)
+    }
 }
 
 const END: u16 = u16::MAX;
@@ -557,7 +583,7 @@ pub(super) mod tests {
         let dialects = [SqlDialect::POSTGRES, SqlDialect::MYSQL, SqlDialect::Sqlite];
         COUNTING.with(|counting| counting.set(true));
         let mut matched = 0;
-        let jsonb = operand(Some("JSONB"));
+        let jsonb = Some(Operand::of("JSONB"));
         for symbol in operators.iter().filter_map(symbol) {
             for dialect in dialects {
                 let server = Server {
@@ -565,7 +591,7 @@ pub(super) mod tests {
                     oldest: 0,
                 };
                 let at = (dialect, server);
-                matched += usize::from(symbol.rule(at, operand(Some("INT")), jsonb).is_some());
+                matched += usize::from(symbol.rule(at, Some(Operand::of("INT")), jsonb).is_some());
                 matched += usize::from(symbol.left_parameter(at, jsonb).is_some());
                 matched += usize::from(symbol.right_parameter(at, jsonb).is_some());
             }
@@ -573,8 +599,8 @@ pub(super) mod tests {
         for name in ["COUNT", "SUM", "AVG", "MIN", "UNKNOWN"] {
             for rule in function_rules(name) {
                 matched += usize::from(rule.applies(
-                    operand(Some("SMALLINT")),
-                    operand(Some("TEXT")),
+                    Some(Operand::of("SMALLINT")),
+                    Some(Operand::of("TEXT")),
                     &[],
                 ));
             }

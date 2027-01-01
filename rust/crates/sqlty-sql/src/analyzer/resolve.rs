@@ -64,7 +64,7 @@ pub(super) enum ColumnRef<'s, 'c> {
 impl ColumnRef<'_, '_> {
     pub(super) fn typed(&self, dialect: SqlDialect) -> Typed {
         match self {
-            ColumnRef::Virtual { column, .. } => column.typed(),
+            ColumnRef::Virtual { column, .. } => column.typed(dialect),
             ColumnRef::Schema(column) => column.typed(dialect),
             ColumnRef::System(typed) => typed.clone(),
         }
@@ -273,17 +273,13 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn system_column(&self, column: &str) -> Option<Typed> {
-        let typed = |python: &str, sql: &str| Typed {
-            python: Some(Rc::from(python)),
-            sql: Some(Rc::from(sql)),
-            ..Typed::UNKNOWN
-        };
+        let typed = |sql: &str| Typed::of_sql(sql, self.dialect);
         match (self.dialect, column) {
-            (SqlDialect::Sqlite, "rowid" | "oid" | "_rowid_") => Some(typed("int", "INT")),
-            (SqlDialect::Postgres(_), "tableoid") => Some(typed("int", "OID")),
-            (SqlDialect::Postgres(_), "ctid") => Some(typed("str", "TID")),
-            (SqlDialect::Postgres(_), "xmin" | "xmax") => Some(typed("str", "XID")),
-            (SqlDialect::Postgres(_), "cmin" | "cmax") => Some(typed("str", "CID")),
+            (SqlDialect::Sqlite, "rowid" | "oid" | "_rowid_") => Some(typed("INT")),
+            (SqlDialect::Postgres(_), "tableoid") => Some(typed("OID")),
+            (SqlDialect::Postgres(_), "ctid") => Some(typed("TID")),
+            (SqlDialect::Postgres(_), "xmin" | "xmax") => Some(typed("XID")),
+            (SqlDialect::Postgres(_), "cmin" | "cmax") => Some(typed("CID")),
             _ => None,
         }
     }
@@ -535,12 +531,12 @@ impl<'a> Analyzer<'a> {
                     Some(typed) => typed,
                     None => self.narrowed_values(&resolved.reference, &resolved.column, typed),
                 };
-                if typed.python.is_none() && self.diag.enabled() {
+                if !typed.is_known() && self.diag.enabled() {
                     let origin = Self::origin(&resolved.found, &resolved.table, &resolved.column);
-                    match (origin, &typed.sql) {
+                    match (origin, typed.sql()) {
                         (Origin::Schema(column), sql_type) => self.diag.record(
                             Rule::UnknownType,
-                            untyped_column_message(&column, sql_type.as_deref().unwrap_or("")),
+                            untyped_column_message(&column, sql_type.unwrap_or("")),
                         ),
                         (Origin::View(column), _) => self.diag.record(
                             Rule::UnsupportedSyntax,
@@ -554,10 +550,7 @@ impl<'a> Analyzer<'a> {
             None => match self.whole_row_table(expr, scope) {
                 Some(table) => {
                     self.diag.explain_silently();
-                    Typed {
-                        sql: Some(table.to_uppercase().into()),
-                        ..Typed::UNKNOWN
-                    }
+                    Typed::declared(None, Some(&table.to_uppercase()), None, self.dialect)
                 }
                 None => {
                     self.explain_unresolved(parts, scope);
@@ -614,7 +607,7 @@ impl<'a> Analyzer<'a> {
         };
         let kept = crate::values::intersect(known.to_vec(), allowed);
         let kept = ValueSet::new(kept, relies).within(known.unchecked.clone());
-        Typed::of_values(kept, typed.sql.clone()).unwrap_or(typed)
+        Typed::of_values(kept, typed.ty.clone()).unwrap_or(typed)
     }
 
     fn check_ambiguous(&self, ident: &Ident, scope: &Scope) {
@@ -950,7 +943,7 @@ impl<'a> Analyzer<'a> {
                 }
             } else {
                 for col in self.schema.table(table).unwrap_or_default() {
-                    if col.typed(self.dialect).python.is_none() {
+                    if !col.typed(self.dialect).is_known() {
                         self.diag.record(
                             Rule::UnknownType,
                             untyped_column_message(&format!("{table}.{}", col.name), &col.sql_type),

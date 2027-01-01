@@ -299,12 +299,15 @@ impl<'a> Analyzer<'a> {
         );
         let differs = match side {
             Side::Full => l != r,
-            _ => matches!(self.dialect, SqlDialect::Postgres(_)) && l.sql != r.sql,
+            _ => matches!(self.dialect, SqlDialect::Postgres(_)) && l.sql() != r.sql(),
         };
-        let sides = [l.sql.clone(), r.sql.clone()];
+        let sides = [&l, &r].map(|side| side.sql_type().cloned());
         let typed = differs.then(|| common_type(l, r, self.dialect)).flatten();
-        let [cast_left, cast_right] =
-            sides.map(|sql| typed.as_ref().is_some_and(|common| common.sql != sql));
+        let [cast_left, cast_right] = sides.map(|sql| {
+            typed
+                .as_ref()
+                .is_some_and(|common| common.sql_type() != sql.as_ref())
+        });
         let kept = match side {
             Side::Full => Merged {
                 keys: [left.keys, right.keys].concat(),
