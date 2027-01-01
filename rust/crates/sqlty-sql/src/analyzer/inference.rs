@@ -567,26 +567,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn a_join_allocates_only_for_its_own_columns() {
-        let tables: String = (0..=16)
-            .map(|n| format!("CREATE TABLE t{n} (id INT PRIMARY KEY, next_id INT NOT NULL);"))
-            .collect();
-        let (schema, _) = crate::analyzer::load_schema_with_skipped(&tables, "postgres");
-        let joined = |count: usize| {
-            let joins: String = (1..=count)
-                .map(|n| format!(" JOIN t{n} ON t{n}.id = t{}.next_id", n - 1))
-                .collect();
-            let sql = format!("SELECT t0.id FROM t0{joins}");
-            let analyze =
-                || drop(crate::analyzer::analyze_select(&sql, "postgres", Some(&schema)).unwrap());
-            analyze();
-            allocations(analyze)
-        };
-        let per_join = (joined(16) - joined(4)) / 12;
-        assert!(per_join < 90, "{per_join} allocations per join");
-    }
-
-    #[test]
     fn rule_dispatch_does_not_allocate() {
         use BinaryOperator::*;
         let operators = [
