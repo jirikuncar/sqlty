@@ -24,7 +24,7 @@ use super::context::{Analyzer, Numbers};
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args};
-use super::inference::{binary_rules, operand};
+use super::inference::{operand, symbol};
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
 use super::sources::{relations, Scope, Source};
@@ -950,9 +950,11 @@ impl<'a> Analyzer<'a> {
         let typed = operands.typed(self, other);
         let other_type = operand_type(&typed);
         let other = operand(typed.sql().or(other_type));
-        let ruled = binary_rules(op)
-            .iter()
-            .find_map(|rule| rule.parameter(self.dialect, self.schema.server(), left, other));
+        let server = (self.dialect, self.schema.server());
+        let ruled = symbol(op).and_then(|symbol| match left {
+            true => symbol.left_parameter(server, other),
+            false => symbol.right_parameter(server, other),
+        });
         if let Some(sql_type) = ruled {
             return out.add(index, self.param_typed(sql_type), Nullability::Unknown);
         }

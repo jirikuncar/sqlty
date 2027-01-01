@@ -3,6 +3,8 @@ use std::fmt::Write as _;
 
 use serde::Deserialize;
 
+mod automata;
+
 const DIALECTS: [(&str, &str); 7] = [
     ("postgres", "SqlDialect::POSTGRES"),
     ("mysql", "SqlDialect::MYSQL"),
@@ -1151,12 +1153,7 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
         "/// Every inference rule per operator, dialect rules first, each operator's together.\n",
     );
     out.push_str("pub(crate) static BINARY_RULES: &[BinaryRule] = &[\n");
-    let mut ranges: Vec<(&str, usize, usize)> = Vec::new();
-    for (i, (op, rule)) in entries.iter().enumerate() {
-        match ranges.last_mut() {
-            Some((last, _, end)) if last == op => *end = i + 1,
-            _ => ranges.push((op, i, i + 1)),
-        }
+    for (op, rule) in &entries {
         let def = &rule.def;
         let result = RESULTS
             .iter()
@@ -1172,67 +1169,34 @@ fn generate_binary(rules: &[&Rule], extensions: &[Extension]) -> String {
             .1;
         let _ = writeln!(
             out,
-            "    // rule {} ({}), {op}\n    BinaryRule {{\n        id: {:?},\n        references: {},\n        \
-             reasoning: {:?},\n        dialects: &[{}],\n        left: {},\n        right: {},\n        \
+            "    // rule {} ({}), {op}({}, {})\n    BinaryRule {{\n        id: {:?},\n        references: {},\n        \
+             reasoning: {:?},\n        \
              result: {result},\n        nullability: {nullability},\n        left_parameter: {:?},\n        \
              right_parameter: {:?},\n        extension: {:#x},\n    }},",
             def.id,
             rule.file,
+            type_names(&rule.left),
+            type_names(&rule.right),
             def.id,
             references(def),
             def.reasoning.trim(),
-            applies_to(op, rule, rules, extensions),
-            operand(&rule.left),
-            operand(&rule.right),
             def.left_parameter,
             def.right_parameter,
             rule.extension,
         );
     }
     out.push_str("];\n\n");
-    out.push_str("/// The rules of `op`, in the order they are tried.\n");
-    out.push_str("pub(crate) fn binary_rules(op: &BinaryOperator) -> &'static [BinaryRule] {\n");
-    out.push_str("    match op {\n");
-    let mut custom = Vec::new();
-    let mut prefix = Vec::new();
-    for (op, start, end) in &ranges {
-        if let Some(variant) = op.strip_prefix("Prefix:") {
-            prefix.push((variant, *start, *end));
-            continue;
-        }
-        match op.strip_prefix("Custom:") {
-            Some(text) => custom.push((text, *start, *end)),
-            None => {
-                let _ = writeln!(
-                    out,
-                    "        BinaryOperator::{op} => &BINARY_RULES[{start}..{end}], // {}",
-                    entries[*start].1.def.id
-                );
-            }
-        }
-    }
-    out.push_str("        BinaryOperator::Custom(name) => custom_rules(name),\n");
-    out.push_str(
-        "        BinaryOperator::PGCustomBinaryOperator(parts) => parts\n            .last()\n            .map_or(&[], |name| custom_rules(name.trim_matches('\"'))),\n",
-    );
-    out.push_str("        _ => &[],\n    }\n}\n\n");
-    out.push_str("/// The rules of the operator sqlparser reads as `Custom(name)`.\n");
-    out.push_str("fn custom_rules(name: &str) -> &'static [BinaryRule] {\n    match name {\n");
-    for (text, start, end) in custom {
-        let _ = writeln!(out, "        {text:?} => &BINARY_RULES[{start}..{end}],");
-    }
-    out.push_str("        _ => &[],\n    }\n}\n\n");
-    out.push_str("/// The rules of the prefix operator `op`, in the order they are tried.\n");
-    out.push_str("pub(crate) fn prefix_rules(op: &UnaryOperator) -> &'static [BinaryRule] {\n");
-    out.push_str("    match op {\n");
-    for (variant, start, end) in prefix {
-        let _ = writeln!(
-            out,
-            "        UnaryOperator::{variant} => &BINARY_RULES[{start}..{end}],"
-        );
-    }
-    out.push_str("        _ => &[],\n    }\n}\n");
+    out.push_str(&automata::symbols(&entries, rules, extensions));
     out
+}
+
+fn type_names(types: &Types) -> String {
+    types.as_ref().map_or("_".to_string(), |types| {
+        (types.known.then_some("@known").into_iter())
+            .chain(types.types.iter().copied())
+            .collect::<Vec<_>>()
+            .join(" | ")
+    })
 }
 
 fn operand(types: &Types) -> String {
@@ -1244,12 +1208,7 @@ fn operand(types: &Types) -> String {
                 .iter()
                 .map(|name| type_bit(name))
                 .fold(if pred.known { KNOWN } else { 0 }, |mask, bit| mask | bit),
-            pred.known
-                .then_some("@known")
-                .into_iter()
-                .chain(pred.types.iter().copied())
-                .collect::<Vec<_>>()
-                .join(" | ")
+            type_names(types),
         ),
     }
 }

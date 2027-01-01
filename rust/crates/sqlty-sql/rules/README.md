@@ -2,8 +2,10 @@
 
 The result type and nullability of SQL operators and built-in functions are declared here, in
 `*.inference.toml` files, instead of in `match` arms of the analyzer. `build.rs`
-compiles them into static data and one `match` on the operator
-(`$OUT_DIR/inference_rules.rs`), so nothing is read or parsed at run time.
+compiles them into static data (`$OUT_DIR/inference_rules.rs`), so nothing is read or parsed
+at run time. `automata.rs` turns the rules of an operator into one table per dialect: operand
+types that no rule tells apart share a class, and the cell of two classes names the rule to
+use. A cell names several only when a server version or an extension can rule out the first.
 
 ```toml
 # rules/postgres/json.inference.toml

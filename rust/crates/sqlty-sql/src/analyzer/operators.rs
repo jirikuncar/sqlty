@@ -3,7 +3,7 @@ use sqlparser::ast::{BinaryOperator, Expr, UnaryOperator, Value};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
-use super::inference::{binary_rules, operand, prefix_rules, BinaryRule, Operand, RuleType};
+use super::inference::{operand, prefix_symbol, symbol, BinaryRule, Operand, RuleType};
 use super::operand_types::reads_unknown;
 use super::sources::Scope;
 use super::type_algebra::{
@@ -108,8 +108,7 @@ impl Analyzer<'_> {
         operand: &Expr,
         scope: &Scope,
     ) -> Inferred<Option<(&'static BinaryRule, Typed)>> {
-        let rules = prefix_rules(op);
-        if rules.is_empty() {
+        if prefix_symbol(op).is_none() {
             return Ok(None);
         }
         let typed = self.expr(operand, scope)?;
@@ -121,14 +120,8 @@ impl Analyzer<'_> {
         op: &UnaryOperator,
         typed: &Typed,
     ) -> Option<&'static BinaryRule> {
-        prefix_rules(op).iter().find(|rule| {
-            rule.applies(
-                self.dialect,
-                self.schema.server(),
-                None,
-                rule_operand(typed),
-            )
-        })
+        let server = (self.dialect, self.schema.server());
+        prefix_symbol(op)?.rule(server, None, rule_operand(typed))
     }
 
     fn rule_operands(
@@ -178,19 +171,15 @@ impl Analyzer<'_> {
         right: &Expr,
         typed: OperandTyping<'_>,
     ) -> Inferred<Lookup> {
-        let rules = binary_rules(op);
-        if rules.is_empty() {
+        let Some(symbol) = symbol(op) else {
             return Ok((None, None));
-        }
-        let reads_left = rules.iter().any(BinaryRule::reads_left);
-        let reads_right = rules.iter().any(BinaryRule::reads_right);
+        };
+        let (reads_left, reads_right) = (symbol.reads_left, symbol.reads_right);
+        let server = (self.dialect, self.schema.server());
         if reads_left && reads_right || (reads_left || reads_right) && is_arithmetic(op) {
             let operands = self.rule_operands(left, op, right, typed)?;
             let (l, r) = (rule_operand(&operands.0), rule_operand(&operands.1));
-            let found = rules
-                .iter()
-                .find(|rule| rule.applies(self.dialect, self.schema.server(), l, r));
-            return Ok((found, Some(operands)));
+            return Ok((symbol.rule(server, l, r), Some(operands)));
         }
         let side = |read: bool, expr: &Expr| -> Inferred<Option<Typed>> {
             read.then(|| typed(expr)).transpose()
@@ -200,10 +189,7 @@ impl Analyzer<'_> {
             l.as_ref().and_then(rule_operand),
             r.as_ref().and_then(rule_operand),
         );
-        let found = rules
-            .iter()
-            .find(|rule| rule.applies(self.dialect, self.schema.server(), l, r));
-        Ok((found, None))
+        Ok((symbol.rule(server, l, r), None))
     }
 }
 

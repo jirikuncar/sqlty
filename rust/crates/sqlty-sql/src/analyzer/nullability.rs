@@ -17,7 +17,7 @@ use super::functions::{arg_list, function_name, positional_args};
 use super::grouping::position;
 use super::hashing::ExprKey;
 use super::inference::{
-    binary_rules, function_rules, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
+    function_rules, symbol, typed_by_rule, BinaryRule, FunctionNullability, RuleNullability,
 };
 use super::input::{BOUND, PSYCOPG};
 use super::json::Extracted;
@@ -874,17 +874,7 @@ impl<'a> Analyzer<'a> {
     }
 
     fn agreed_rule(&self, op: &BinaryOperator) -> Option<&'static BinaryRule> {
-        let mut rules = binary_rules(op)
-            .iter()
-            .filter(|rule| rule.in_dialect(self.dialect, self.schema.server()));
-        rules.next().filter(|first| {
-            let mut last = *first;
-            rules.all(|rule| {
-                last = rule;
-                rule.nullability == first.nullability
-            }) && !last.reads_left()
-                && !last.reads_right()
-        })
+        symbol(op)?.agreed(self.dialect)
     }
 
     #[recursive::recursive]

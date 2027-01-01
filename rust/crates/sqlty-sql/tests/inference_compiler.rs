@@ -42,8 +42,10 @@ fn predicates<'a>(code: &'a str, field: &str) -> Vec<&'a str> {
 fn a_rule_becomes_data_and_a_match_arm() {
     let code = compile_one("rules/common/a.inference.toml", VALID).unwrap();
     assert!(code.contains(r#"id: "test.long-arrow""#));
-    assert_eq!(predicates(&code, "left"), ["JSON | JSONB"]);
-    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[0..1]"));
+    assert!(code.contains("LongArrow(JSON | JSONB, _)\n"));
+    assert!(code.contains(
+        "BinaryOperator::LongArrow => Some(&Symbol { reads_left: true, reads_right: false,"
+    ));
 }
 
 #[test]
@@ -67,7 +69,7 @@ fn no_rules_compile_to_an_empty_table() {
 fn custom_operators_match_their_text() {
     let rule = VALID.replace(r#""LongArrow""#, r#""Custom:<<=""#);
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains(r#""<<=" => &BINARY_RULES[0..1]"#));
+    assert!(code.contains(r#""<<=" => Some(&Symbol {"#));
 }
 
 #[test]
@@ -77,7 +79,9 @@ fn prefix_operators_get_their_own_match() {
         .replace("left = ", "right = ")
         .replace("nullability = \"nullable\"\n", "");
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("UnaryOperator::DoubleAt => &BINARY_RULES[0..1]"));
+    assert!(code.contains(
+        "UnaryOperator::DoubleAt => Some(&Symbol { reads_left: false, reads_right: true,"
+    ));
     assert!(!code.contains("BinaryOperator::DoubleAt"));
 }
 
@@ -272,14 +276,39 @@ fn one_rule_can_cover_several_operators() {
         "operators = [\"LongArrow\", \"HashLongArrow\"]",
     );
     let code = compile_one("rules/common/a.inference.toml", &rule).unwrap();
-    assert!(code.contains("BinaryOperator::HashLongArrow => &BINARY_RULES[0..1]"));
-    assert!(code.contains("BinaryOperator::LongArrow => &BINARY_RULES[1..2]"));
+    assert!(code.contains("BinaryOperator::HashLongArrow => Some(&Symbol {"));
+    assert!(code.contains("BinaryOperator::LongArrow => Some(&Symbol {"));
     let both = rule.replace("operators =", "operator = \"Eq\"\noperators =");
     let message = error("rules/common/a.inference.toml", &both);
     assert!(
         message.contains("give `operator` or `operators`, not both"),
         "{message}"
     );
+}
+
+#[test]
+fn a_rule_of_later_versions_leaves_its_operands_to_the_next_rule() {
+    let ungated = |rule: &str| rule.replace("\">=14\"", "\">=0\"");
+    let postgres = |id: &str| {
+        VALID
+            .replace("test.long-arrow", id)
+            .replace("operator =", "dialects = [\"postgres\"]\noperator =")
+    };
+    let general = ungated(VALID).replace("left = [\"@json\"]\n", "");
+    let chains = |first: &str| {
+        let code = compile(&[
+            (
+                "rules/postgres/a.inference.toml".to_string(),
+                first.to_string(),
+            ),
+            ("rules/common/a.inference.toml".to_string(), general.clone()),
+        ])
+        .unwrap();
+        let chains = code.split_once("static CHAINS: &[u16] = &").unwrap().1;
+        chains.split_once(';').unwrap().0.to_string()
+    };
+    assert!(chains(&postgres("test.later")).contains("0, 1, 65535"));
+    assert!(!chains(&ungated(&postgres("test.always"))).contains("0, 1,"));
 }
 
 #[test]

@@ -100,9 +100,6 @@ pub(crate) struct BinaryRule {
     pub(crate) id: &'static str,
     pub(crate) references: References,
     pub(crate) reasoning: &'static str,
-    dialects: &'static [SqlDialect],
-    left: Option<u128>,
-    right: Option<u128>,
     pub(crate) result: RuleType,
     pub(crate) nullability: RuleNullability,
     left_parameter: Option<&'static str>,
@@ -121,43 +118,8 @@ impl BinaryRule {
         }
     }
 
-    pub(crate) fn parameter(
-        &self,
-        dialect: SqlDialect,
-        server: Server,
-        left: bool,
-        other: Option<Operand>,
-    ) -> Option<&'static str> {
-        let (parameter, other_types) = if left {
-            (self.left_parameter, self.right)
-        } else {
-            (self.right_parameter, self.left)
-        };
-        parameter.filter(|_| self.in_dialect(dialect, server) && admits(other_types, other))
-    }
-
-    pub(crate) fn in_dialect(&self, dialect: SqlDialect, server: Server) -> bool {
-        (self.dialects.is_empty() || self.dialects.contains(&dialect))
-            && server.extensions.admit(self.extension)
-            && self.references.hold(dialect, server.oldest)
-    }
-
-    pub(crate) fn reads_left(&self) -> bool {
-        self.left.is_some()
-    }
-
-    pub(crate) fn reads_right(&self) -> bool {
-        self.right.is_some()
-    }
-
-    pub(crate) fn applies(
-        &self,
-        dialect: SqlDialect,
-        server: Server,
-        left: Option<Operand>,
-        right: Option<Operand>,
-    ) -> bool {
-        self.in_dialect(dialect, server) && admits(self.left, left) && admits(self.right, right)
+    fn holds(&self, dialect: SqlDialect, server: Server) -> bool {
+        server.extensions.admit(self.extension) && self.references.hold(dialect, server.oldest)
     }
 }
 
@@ -314,6 +276,89 @@ pub(crate) fn operand(sql: Option<&str>) -> Option<Operand> {
     sql.map(|sql| Operand(type_bit(type_base(sql)) | type_bit(sql)))
 }
 
+const END: u16 = u16::MAX;
+
+#[derive(Debug)]
+struct Automaton {
+    left: &'static [u8; STATES],
+    right: &'static [u8; STATES],
+    width: usize,
+    cells: &'static [u16],
+    left_parameters: &'static [u16],
+    right_parameters: &'static [u16],
+    agreed: u16,
+}
+
+#[derive(Debug)]
+pub(crate) struct Symbol {
+    pub(crate) reads_left: bool,
+    pub(crate) reads_right: bool,
+    by_dialect: [u8; DIALECTS],
+}
+
+fn state(operand: Option<Operand>) -> usize {
+    match operand {
+        None => STATES - 1,
+        Some(Operand(bits)) => bits.checked_ilog2().map_or(STATES - 2, |bit| bit as usize),
+    }
+}
+
+fn chained(
+    start: Option<&u16>,
+    dialect: SqlDialect,
+    server: Server,
+) -> Option<&'static BinaryRule> {
+    CHAINS
+        .get(usize::from(*start?)..)?
+        .iter()
+        .take_while(|at| **at != END)
+        .filter_map(|at| BINARY_RULES.get(usize::from(*at)))
+        .find(|rule| rule.holds(dialect, server))
+}
+
+impl Symbol {
+    fn automaton(&self, dialect: SqlDialect) -> Option<&'static Automaton> {
+        AUTOMATA.get(usize::from(*self.by_dialect.get(dialect_index(dialect))?))
+    }
+
+    pub(crate) fn rule(
+        &self,
+        (dialect, server): (SqlDialect, Server),
+        left: Option<Operand>,
+        right: Option<Operand>,
+    ) -> Option<&'static BinaryRule> {
+        let automaton = self.automaton(dialect)?;
+        let row = usize::from(*automaton.left.get(state(left))?);
+        let column = usize::from(*automaton.right.get(state(right))?);
+        let cell = automaton.cells.get(row * automaton.width + column);
+        chained(cell, dialect, server)
+    }
+
+    pub(crate) fn left_parameter(
+        &self,
+        (dialect, server): (SqlDialect, Server),
+        right: Option<Operand>,
+    ) -> Option<&'static str> {
+        let automaton = self.automaton(dialect)?;
+        let class = usize::from(*automaton.right.get(state(right))?);
+        chained(automaton.left_parameters.get(class), dialect, server)?.left_parameter
+    }
+
+    pub(crate) fn right_parameter(
+        &self,
+        (dialect, server): (SqlDialect, Server),
+        left: Option<Operand>,
+    ) -> Option<&'static str> {
+        let automaton = self.automaton(dialect)?;
+        let class = usize::from(*automaton.left.get(state(left))?);
+        chained(automaton.right_parameters.get(class), dialect, server)?.right_parameter
+    }
+
+    pub(crate) fn agreed(&self, dialect: SqlDialect) -> Option<&'static BinaryRule> {
+        BINARY_RULES.get(usize::from(self.automaton(dialect)?.agreed))
+    }
+}
+
 fn admits(types: Option<u128>, operand: Option<Operand>) -> bool {
     types.is_none_or(|types| operand.is_some_and(|Operand(bit)| types & (bit | KNOWN) != 0))
 }
@@ -378,31 +423,17 @@ pub(super) mod tests {
         let dialects = [SqlDialect::POSTGRES, SqlDialect::MYSQL, SqlDialect::Sqlite];
         COUNTING.with(|counting| counting.set(true));
         let mut matched = 0;
-        for op in &operators {
-            for &dialect in &dialects {
-                for rule in binary_rules(op) {
-                    matched += usize::from(rule.applies(
-                        dialect,
-                        Server {
-                            extensions: Extensions(1),
-                            oldest: 0,
-                        },
-                        operand(Some("INT")),
-                        operand(Some("JSONB")),
-                    ));
-                    matched += usize::from(
-                        rule.parameter(
-                            dialect,
-                            Server {
-                                extensions: Extensions(1),
-                                oldest: 0,
-                            },
-                            false,
-                            operand(Some("JSONB")),
-                        )
-                        .is_some(),
-                    );
-                }
+        let jsonb = operand(Some("JSONB"));
+        for symbol in operators.iter().filter_map(symbol) {
+            for dialect in dialects {
+                let server = Server {
+                    extensions: Extensions(1),
+                    oldest: 0,
+                };
+                let at = (dialect, server);
+                matched += usize::from(symbol.rule(at, operand(Some("INT")), jsonb).is_some());
+                matched += usize::from(symbol.left_parameter(at, jsonb).is_some());
+                matched += usize::from(symbol.right_parameter(at, jsonb).is_some());
             }
         }
         for name in ["COUNT", "SUM", "AVG", "MIN", "UNKNOWN"] {
