@@ -2,7 +2,7 @@
 //! parameter marked `Annotated[str, SQL]`), driver calls ([`crate::drivers`]) and `--sql`
 //! t-strings ([`crate::templates`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use regex::Regex;
 use sqlty_sql::{pattern, Pattern};
@@ -184,7 +184,7 @@ pub fn helper_calls_in<'a, 't>(
         std::borrow::Cow::Owned(Default::default())
     };
     let (functions, modules) = &*targets;
-    let own_names: HashSet<&str> = own
+    let own_names: BTreeSet<&str> = own
         .iter()
         .map(|(name, _)| name.rsplit('.').next().unwrap_or(name))
         .collect();
@@ -211,8 +211,7 @@ pub fn helper_calls_in<'a, 't>(
             }
         }
         None => {
-            let mut names: Vec<&str> = own_names.into_iter().collect();
-            names.sort();
+            let names: Vec<&str> = own_names.into_iter().collect();
             Some(mentions(&names))
         }
     }

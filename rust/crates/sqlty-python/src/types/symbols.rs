@@ -15,9 +15,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{
-    classify, is_name, Found, Names, Resolved, Resolver, TypingAliases, TYPING_MODULES,
-};
+use super::resolve::{classify, is_name, Found, Names, Resolved, Resolver, TypingAliases};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;

@@ -14,7 +14,6 @@ use ruff_python_ast::{Expr, ExprCall};
 use ruff_text_size::Ranged;
 
 use crate::drivers::{self, DriverCall};
-use crate::imports::TYPING_MODULES;
 pub use crate::imports::{Import, Imports};
 use crate::scopes::Scan;
 use crate::source_types::SourceTypes;
@@ -98,10 +97,6 @@ pub fn facts(source: &str, version: Version) -> Option<Facts> {
 struct Aliases<'p>(&'p TypingAliases);
 
 impl Aliases<'_> {
-    fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name)
-    }
-
     fn is_any(&self, expr: &Expr) -> bool {
         match expr {
             Expr::StringLiteral(text) => crate::parse::expression(text.value.to_str())
