@@ -816,10 +816,42 @@ fn members(name: &str) -> Option<Vec<&'static str>> {
 
 fn alternatives(names: &[String]) -> String {
     let members = |name: &String| members(name).unwrap();
-    let quoted: Vec<String> = (names.iter().flat_map(members))
-        .map(|name| format!("{name:?}"))
-        .collect();
+    let quoted: Vec<String> = (names.iter().flat_map(members)).map(variant).collect();
     quoted.join(" | ")
+}
+
+fn variant(name: &str) -> String {
+    let words: String = match name {
+        "ARRAY<INT>" => "INT_ARRAY".to_string(),
+        "\"CHAR\"" => "QUOTED_CHAR".to_string(),
+        name => name.to_string(),
+    }
+    .split('_')
+    .map(|word| {
+        let (first, rest) = word.split_at(1);
+        format!("{first}{}", rest.to_lowercase())
+    })
+    .collect();
+    format!("TypeName::{words}")
+}
+
+fn generate_names() -> String {
+    let arms = |arm: fn(&str, String) -> String| -> String {
+        { TYPES.names.iter() }
+            .map(|name| arm(name, variant(name)))
+            .collect()
+    };
+    let variants =
+        arms(|_, variant| format!("    {},\n", variant.trim_start_matches("TypeName::")));
+    let named = arms(|name, variant| format!("            {name:?} => {variant},\n"));
+    let text = arms(|name, variant| format!("            {variant} => {name:?},\n"));
+    format!(
+        "\n/// A SQL type name `types.toml` lists, or another.\n\
+         #[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum TypeName {{\n{variants}    Other,\n}}\n\n\
+         impl TypeName {{\n    pub(crate) fn named(sql: &str) -> TypeName {{\n        match sql {{\n{named}            \
+         _ => TypeName::Other,\n        }}\n    }}\n\n    pub(crate) fn text(self) -> Option<&'static str> {{\n        \
+         Some(match self {{\n{text}            TypeName::Other => return None,\n        }})\n    }}\n}}\n"
+    )
 }
 
 struct Region<'r> {
@@ -1016,6 +1048,7 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
     let mut out = generate_binary(&binary, extensions);
     out.push('\n');
     out.push_str(&generate_functions(&functions, extensions));
+    out.push_str(&generate_names());
     out.push_str(&generate_types());
     out.push_str(
         "\n/// The bit of the extension `name` among those rules require; 0 for another.\n",
@@ -1029,14 +1062,9 @@ fn generate(rules: &[Rule], extensions: &[Extension]) -> String {
         out,
         "\n/// The extensions rules require, by bit.\npub(crate) const EXTENSION_NAMES: &[&str] = &{PG_EXTENSIONS:?};"
     );
-    out.push_str("\n/// The bit of the SQL type `sql` in an operand predicate; none for a type no rule can name.\n");
-    out.push_str("fn type_bit(sql: &str) -> u128 {\n    match sql {\n");
-    for name in &TYPES.names {
-        let _ = writeln!(out, "        {name:?} => {:#x},", type_bit(name));
-    }
     let _ = writeln!(
         out,
-        "        _ => 0,\n    }}\n}}\n\nconst KNOWN: u128 = {KNOWN:#x};\nconst UNTYPED: u128 = {:#x};\nconst ABSENT: u128 = {:#x};",
+        "\nconst KNOWN: u128 = {KNOWN:#x};\nconst UNTYPED: u128 = {:#x};\nconst ABSENT: u128 = {:#x};",
         type_bit("@untyped"),
         type_bit("@absent"),
     );
@@ -1056,7 +1084,7 @@ fn generate_types() -> String {
     );
     let mut out = format!(
         "\n/// The number types, narrowest first.\npub(crate) const RANKED: [&str; {}] = {canonical:?};\n\n\
-         pub(crate) fn numeric_rank(sql: &str) -> Option<usize> {{\n    match sql {{\n{ranks}        _ => None,\n    }}\n}}\n",
+         pub(crate) fn numeric_rank(name: TypeName) -> Option<usize> {{\n    match name {{\n{ranks}        _ => None,\n    }}\n}}\n",
         canonical.len(),
     );
     for (dialect, converted) in &TYPES.converted {
@@ -1066,8 +1094,8 @@ fn generate_types() -> String {
         );
         let _ = writeln!(
             out,
-            "\npub(crate) fn {dialect}_numeric_rank(sql: &str) -> Option<usize> {{\n    match sql {{\n{converted}        \
-             _ => numeric_rank(sql),\n    }}\n}}",
+            "\npub(crate) fn {dialect}_numeric_rank(name: TypeName) -> Option<usize> {{\n    match name {{\n{converted}        \
+             _ => numeric_rank(name),\n    }}\n}}",
         );
     }
     let categories: Vec<&str> = TYPES.categories.keys().map(String::as_str).collect();
@@ -1078,7 +1106,7 @@ fn generate_types() -> String {
     let _ = writeln!(
         out,
         "\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub(crate) enum Category {{\n    {},\n}}\n\n\
-         pub(crate) fn category(sql: &str) -> Option<Category> {{\n    match sql {{\n{arms}        _ => None,\n    }}\n}}",
+         pub(crate) fn category(name: TypeName) -> Option<Category> {{\n    match name {{\n{arms}        _ => None,\n    }}\n}}",
         categories.join(",\n    "),
     );
     out

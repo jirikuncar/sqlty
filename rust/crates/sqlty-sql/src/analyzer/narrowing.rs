@@ -14,6 +14,7 @@ use super::functions::{function_name, is_aggregate_call, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{Aggregate, FunctionNullability};
 use super::json::is_null_literal;
+use super::kind::Kind;
 use super::nullability::rows_pass_where;
 use super::sources::Scope;
 use super::tenancy::has_window;
@@ -535,11 +536,8 @@ impl<'a> Analyzer<'a> {
         {
             return None;
         }
-        let kind = super::type_algebra::python_kind(&typed);
-        let same = |value: &Value| match value {
-            Value::Str(_) => kind == Some("str"),
-            Value::Int(_) => kind == Some("int"),
-        };
+        let kind = typed.kind();
+        let same = |value: &Value| kind == Some(Kind::of_value(value));
         if !values.iter().all(same) {
             return None;
         }

@@ -10,7 +10,7 @@ use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::facts::Facts;
 use super::functions::{arg_list, function_name, is_aggregate_call};
-use super::inference::{operand, rows_rules, RowShape, RowsRule};
+use super::inference::{rows_rules, RowShape, RowsRule};
 use super::misplaced_calls::any_call;
 use super::names::{rename_columns, table_key};
 use super::sources::Scope;
@@ -83,7 +83,7 @@ impl Analyzer<'_> {
             Some(first) if rules.clone().any(RowsRule::reads) => self.expr(first, scope)?,
             _ => Typed::UNKNOWN,
         };
-        let first = operand(typed.sql());
+        let first = typed.operand();
         Ok({ rules.find(|rule| rule.applies(first)) }.map(|rule| rule.shape))
     }
 

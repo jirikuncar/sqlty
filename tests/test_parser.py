@@ -29,23 +29,27 @@ class TestQueryInput:
         assert core.infer_type(sql, dialect="mysql", schema_sql=schema) == expected
 
 
+_KINDS = (
+    Path(__file__).resolve().parent.parent / "rust/crates/sqlty-sql/src/analyzer/kind.rs"
+).read_text()
+
+
+def _function(name: str) -> str:
+    start = _KINDS.index(f"fn {name}(")
+    return _KINDS[start : _KINDS.index("\n}\n", start)]
+
+
+def _names_by_kind(function: str) -> dict[str, str]:
+    arms = re.findall(r"([^{}]+?)=>\s*(?:\{\s*)?(?:Some\()?Kind::(\w+)", _function(function))
+    return {name: kind for names, kind in arms for name in re.findall(r'"(\w+)"', names)}
+
+
 def _type_table() -> dict[str, str]:
-    source = (
-        Path(__file__).resolve().parent.parent / "rust/crates/sqlty-sql/src/analyzer/sql_type.rs"
-    ).read_text()
-    constants = dict(re.findall(r'const (\w+): &str = "([\w. |]+)";', source))
-    start = source.index("static SQL_TO_PYTHON_TYPE")
-    table = source[start : source.index("\n});", start)]
-    pairs = re.findall(r'\("(\w+)", (?:"([\w.]+)"|(\w+))\)', table)
-    return {name: literal or constants[const] for name, literal, const in pairs if name != "ENUM"}
-
-
-def _postgres_extension_types() -> set[str]:
-    source = (
-        Path(__file__).resolve().parent.parent / "rust/crates/sqlty-sql/src/analyzer/sql_type.rs"
-    ).read_text()
-    start = source.index("const POSTGRES_EXTENSION_TYPES")
-    return set(re.findall(r'"(\w+)"', source[start : source.index("];", start)]))
+    python = dict(re.findall(r'Kind::(\w+) => (?:\{\s*)?"([\w. |]+)"', _KINDS))
+    python["Any"] = "typing.Any"
+    names = _names_by_kind("common_kind") | _names_by_kind("postgres_kind")
+    skipped = {"ENUM", "BIT", "VARBIT"}
+    return {name: python[kind] for name, kind in names.items() if kind in python and name not in skipped}
 
 
 @pytest.mark.parametrize("dialect", ["postgres", "mysql", "sqlite"])
@@ -64,7 +68,7 @@ def test_type_names(sql_type: str, python_type: str, dialect: str):
     schema = f"CREATE TABLE t (c {sql_type} NOT NULL);"
     cast = core.infer_type(f"SELECT CAST(x AS {sql_type}) FROM t", dialect=dialect)
     column = core.infer_type("SELECT c FROM t", dialect=dialect, schema_sql=schema)
-    if dialect != "postgres" and sql_type in _postgres_extension_types():
+    if dialect != "postgres" and sql_type in _names_by_kind("postgres_kind"):
         assert column != f"tuple[{python_type}]"
         return
     assert cast == column == f"tuple[{python_type}]"

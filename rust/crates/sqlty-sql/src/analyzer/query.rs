@@ -21,7 +21,7 @@ use super::expr::stars_row;
 use super::facts::Facts;
 use super::grouping::{grouping_keys, position};
 use super::json::is_null_literal;
-use super::literals::column_type;
+use super::literals::column_typed;
 use super::misplaced_calls::{window_definitions, Clause};
 use super::names::{alias_name, column_name, object_name, rename_columns};
 use super::params::Collector;
@@ -116,7 +116,7 @@ impl<'a> Analyzer<'a> {
     ) -> Inferred<Option<Vec<Column>>> {
         let mut columns = self.query_columns(query, collector)?;
         for column in columns.iter_mut().flatten() {
-            column.set_typed(settled(column.typed(), self.dialect));
+            column.set_typed(settled(column.typed(self.dialect), self.dialect));
         }
         Ok(columns)
     }
@@ -137,10 +137,10 @@ impl<'a> Analyzer<'a> {
                 if let Some(mut seed) = inner.anchor_columns(left)? {
                     let row = matches!(left.as_ref(), SetExpr::Select(_) | SetExpr::Values(_));
                     for column in &mut seed {
-                        let typed = settled(column.typed(), self.dialect);
+                        let typed = settled(column.typed(self.dialect), self.dialect);
                         column.set_typed(match row {
                             true => typed,
-                            false => strip(typed, self.dialect),
+                            false => strip(typed),
                         });
                     }
                     rename_columns(&mut seed, &cte.alias, self.dialect);
@@ -490,13 +490,12 @@ impl<'a> Analyzer<'a> {
         }
         let mut shapes: Vec<Option<JsonShape>> =
             columns.iter().map(|col| col.json.clone()).collect();
-        let first = columns.iter().map(Column::typed).collect();
+        let typed = |column: &Column| column.typed(self.dialect);
+        let first = columns.iter().map(typed).collect();
         let mut leaves = vec![Some(first)];
         for branch in branches {
             let branch = branch.filter(|cols| cols.len() == width);
-            leaves.push(
-                (branch.as_ref()).map(|cols| cols.iter().map(Column::typed).collect::<Vec<_>>()),
-            );
+            leaves.push((branch.as_ref()).map(|cols| cols.iter().map(typed).collect::<Vec<_>>()));
             for ((shape, col), kept) in
                 (shapes.iter_mut().zip(branch.into_iter().flatten())).zip(columns.iter_mut())
             {
@@ -803,20 +802,18 @@ impl<'a> Analyzer<'a> {
         let explained = self.diag.explained();
         let mut typed = self.expr(expr, scope)?;
         if matches!(values::constant(expr), Some(values::Value::Int(_))) {
-            typed = strip(typed, self.dialect);
+            typed = strip(typed);
         }
-        typed.sql = column_type(expr, &typed, self.dialect);
-        let sql_type = typed.sql.clone();
-        let mut values = typed.values.clone();
-        let untyped_null = typed.null;
-        let (mut python_type, _) = typed.into_strings();
-        let converted = self.converted(expr, sql_type.as_deref());
-        if converted.is_some() {
-            python_type = converted.clone();
-            values = None;
+        typed = column_typed(expr, typed, self.dialect);
+        let converted = self.converted(expr, typed.sql());
+        if let Some(python) = &converted {
+            typed = Typed {
+                values: None,
+                ..typed.shown_as(python)
+            };
         }
-        if python_type.is_none() && self.diag.explained() == explained && !is_wild(expr) {
-            self.explain_untyped(expr, sql_type.as_deref());
+        if !typed.is_known() && self.diag.explained() == explained && !is_wild(expr) {
+            self.explain_untyped(expr, typed.sql());
         }
         if !matches!(expr, Expr::Identifier(_) | Expr::CompoundIdentifier(_)) {
             self.check_references(expr, scope);
@@ -838,25 +835,18 @@ impl<'a> Analyzer<'a> {
         }
         let json = match converted {
             Some(_) => None,
-            None => self.column_json(expr, sql_type.as_deref(), scope)?,
+            None => self.column_json(expr, typed.sql(), scope)?,
         };
         let null = is_null_literal(expr)
-            || (sql_type
-                .as_deref()
+            || (typed
+                .sql()
                 .and_then(|ty| self.composite_fields(ty))
                 .is_none()
                 && self.always_null(expr, scope, facts));
         Ok(Column {
-            name,
-            python_type,
-            sql_type: sql_type.map(|ty| ty.to_string()),
-            nullability: nullability.row,
-            null_from: nullability.null,
-            value_from: nullability.value,
             json,
-            values,
             null,
-            untyped_null,
+            ..Column::from_typed(name, typed, nullability)
         })
     }
 
@@ -875,10 +865,7 @@ impl<'a> Analyzer<'a> {
         }
         let mark = self.diag.mark();
         let typed = self.expr(root, scope)?;
-        let fields = typed
-            .sql
-            .as_deref()
-            .and_then(|name| self.composite_fields(name));
+        let fields = typed.sql().and_then(|name| self.composite_fields(name));
         Ok(match fields {
             Some((_, fields)) => {
                 self.diag.rewind(mark);

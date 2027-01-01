@@ -403,3 +403,54 @@ CREATE TABLE t (d ARRAY_DATE NOT NULL);
 SELECT coalesce(d, d) AS d FROM t
 -- columns: d: str (ARRAY<DATE>)
 ```
+
+## An override does not change how SQL combines types
+
+A column an override renames still joins other columns by its SQL type.
+
+```toml
+[tool.sqlty]
+dialect = "sqlite"
+
+[tool.sqlty.types]
+BOOLEAN = "bool"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (n INTEGER NOT NULL, done BOOLEAN NOT NULL);
+```
+
+```sql
+SELECT done AS x FROM t UNION SELECT n FROM t
+-- columns: x: bool (BOOLEAN)
+
+SELECT n AS x FROM t UNION SELECT done FROM t
+-- columns: x: bool (BOOLEAN)
+```
+
+### In MySQL
+
+Converting bytes to text can fail, whatever Python type the column has.
+
+```toml
+[tool.sqlty]
+dialect = "mysql"
+
+[tool.sqlty.types]
+"BIT(3)" = "int"
+```
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (bits BIT(3) NOT NULL);
+```
+
+```sql
+SELECT bits, CAST(bits AS CHAR) AS text, CONVERT(bits USING binary) AS raw FROM t
+-- columns: bits: int (BIT(3))
+-- columns: text: str | None (CHAR)
+-- columns: raw: bytes (VARBINARY)
+```

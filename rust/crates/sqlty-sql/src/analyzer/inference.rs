@@ -397,8 +397,23 @@ impl Operand {
     }
 }
 
-pub(crate) fn operand(sql: Option<&str>) -> Option<Operand> {
-    sql.map(|sql| Operand(type_bit(type_base(sql)) | type_bit(sql)))
+impl TypeName {
+    pub(crate) fn of(sql: &str) -> TypeName {
+        TypeName::named(type_base(sql))
+    }
+
+    pub(crate) fn operand(self) -> Operand {
+        Operand(match self {
+            TypeName::Other => 0,
+            name => 1 << name as u32,
+        })
+    }
+}
+
+impl Operand {
+    pub(crate) fn of(sql: &str) -> Operand {
+        Operand(TypeName::of(sql).operand().0 | TypeName::named(sql).operand().0)
+    }
 }
 
 const END: u16 = u16::MAX;
@@ -558,7 +573,7 @@ pub(super) mod tests {
         let dialects = [SqlDialect::POSTGRES, SqlDialect::MYSQL, SqlDialect::Sqlite];
         COUNTING.with(|counting| counting.set(true));
         let mut matched = 0;
-        let jsonb = operand(Some("JSONB"));
+        let jsonb = Some(Operand::of("JSONB"));
         for symbol in operators.iter().filter_map(symbol) {
             for dialect in dialects {
                 let server = Server {
@@ -566,7 +581,7 @@ pub(super) mod tests {
                     oldest: 0,
                 };
                 let at = (dialect, server);
-                matched += usize::from(symbol.rule(at, operand(Some("INT")), jsonb).is_some());
+                matched += usize::from(symbol.rule(at, Some(Operand::of("INT")), jsonb).is_some());
                 matched += usize::from(symbol.left_parameter(at, jsonb).is_some());
                 matched += usize::from(symbol.right_parameter(at, jsonb).is_some());
             }
@@ -579,8 +594,8 @@ pub(super) mod tests {
                         extensions: Extensions(1),
                         oldest: 0,
                     },
-                    operand(Some("SMALLINT")),
-                    operand(Some("TEXT")),
+                    Some(Operand::of("SMALLINT")),
+                    Some(Operand::of("TEXT")),
                     &[],
                 ));
             }

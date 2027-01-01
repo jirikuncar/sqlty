@@ -24,16 +24,17 @@ use super::dialect::SqlDialect;
 use super::expr::from_sql_type;
 use super::functions::{arg_list, positional_args, rule_argument};
 use super::inference::{
-    function_rules, symbol, FunctionNullability, FunctionRule, Operand, Parameter,
+    function_rules, symbol, FunctionNullability, FunctionRule, Operand, Parameter, TypeName,
 };
 use super::names::{object_name, table_key};
 use super::nullability::{operator_spine, Level, Operation};
-use super::operators::rule_operand;
 use super::sources::{relations, Scope, Source};
 
 use super::facts::Facts;
 use super::sql_type::array_element;
-use super::type_algebra::{is_text, is_unknown_literal, operand_type, strip, unmatched};
+use super::type_algebra::{
+    is_text, is_unknown_literal, operand_type, rule_operand, strip, unmatched,
+};
 use super::typed::Typed;
 use super::SchemaData;
 use crate::column::Nullability;
@@ -120,6 +121,16 @@ impl Collector {
     }
 }
 
+fn widened(typed: Typed) -> Typed {
+    let Some(python) = typed.python() else {
+        return typed;
+    };
+    match widen(&python) {
+        wide if *wide == *python => typed,
+        wide => typed.shown_as(&wide),
+    }
+}
+
 fn widen(python: &str) -> String {
     if let Some(base) = crate::values::base(python) {
         return base.to_string();
@@ -136,7 +147,7 @@ fn widen(python: &str) -> String {
 impl Hints {
     fn add_cast(&mut self, index: usize, typed: Typed) {
         let hint = self.0.entry(index).or_default();
-        if hint.typed.python.is_none() && typed.python.is_some() {
+        if !hint.typed.is_known() && typed.is_known() {
             hint.typed = typed;
             hint.cast = true;
         }
@@ -146,19 +157,22 @@ impl Hints {
         if !is_typed(&typed) {
             return;
         }
-        if operand_type(&typed) == Some("INTERVAL") {
+        if operand_type(&typed) == Some(TypeName::Interval) {
             return self.add(index, typed, Nullability::Unknown);
         }
         if !matches!(
             operand_type(&typed),
-            Some("DATE" | "TIMESTAMP" | "TIMESTAMPTZ" | "TIME" | "TIMETZ")
+            Some(
+                TypeName::Date
+                    | TypeName::Timestamp
+                    | TypeName::Timestamptz
+                    | TypeName::Time
+                    | TypeName::Timetz
+            )
         ) {
             return;
         }
-        let typed_before = self
-            .0
-            .get(&index)
-            .is_some_and(|hint| hint.typed.python.is_some());
+        let typed_before = self.0.get(&index).is_some_and(|hint| hint.typed.is_known());
         self.add(index, typed, Nullability::Unknown);
         if !typed_before {
             self.0.entry(index).or_default().untyped = untyped;
@@ -167,7 +181,7 @@ impl Hints {
 
     fn add_untyped(&mut self, index: usize, untyped: &'static str) {
         let hint = self.0.entry(index).or_default();
-        if hint.typed.python.is_none() {
+        if !hint.typed.is_known() {
             hint.untyped = Some(untyped);
         }
     }
@@ -200,7 +214,7 @@ impl Hints {
 
     fn add_stored(&mut self, index: usize, typed: Typed, nullability: Nullability) {
         let hint = self.column_values(index, &typed);
-        hint.stored |= hint.typed.python.is_none();
+        hint.stored |= !hint.typed.is_known();
         hint.record(typed, nullability);
     }
 
@@ -225,11 +239,10 @@ impl Hints {
 }
 
 impl Hint {
-    fn record(&mut self, mut typed: Typed, nullability: Nullability) {
+    fn record(&mut self, typed: Typed, nullability: Nullability) {
         let hint = self;
-        if hint.typed.python.is_none() && typed.python.is_some() {
-            typed.python = typed.python.map(|python| Rc::from(widen(&python)));
-            hint.typed = typed;
+        if !hint.typed.is_known() && typed.is_known() {
+            hint.typed = widened(typed);
         }
         if hint.nullability == Nullability::Unknown {
             hint.nullability = nullability;
@@ -238,12 +251,9 @@ impl Hint {
 
     fn compare(&mut self, typed: Typed) {
         let literal = is_unknown_literal(&typed);
-        if self.typed.python.is_some() && self.conflict.is_none() {
+        if self.typed.is_known() && self.conflict.is_none() {
             let deduced = match literal && self.stored {
-                true => Typed {
-                    sql: Some(Rc::from("TEXT")),
-                    ..typed.clone()
-                },
+                true => typed.clone().with_sql("TEXT", SqlDialect::POSTGRES),
                 false => typed.clone(),
             };
             let types = [self.typed.clone(), deduced];
@@ -294,8 +304,8 @@ pub(super) fn params_from(
             Param {
                 index,
                 name: names.get(index - 1).cloned().flatten(),
-                python_type: hint.typed.python.map(|ty| ty.to_string()),
-                sql_type: hint.typed.sql.map(|ty| ty.to_string()),
+                python_type: hint.typed.python().map(|ty| ty.to_string()),
+                sql_type: hint.typed.sql().map(str::to_string),
                 nullability: hint.nullability,
                 cast: hint.cast,
                 untyped_sql_type: hint.untyped.map(str::to_string),
@@ -433,7 +443,7 @@ fn target_column(name: &ObjectName, dialect: SqlDialect) -> String {
 }
 
 fn is_typed(typed: &Typed) -> bool {
-    typed.python.is_some()
+    typed.is_known()
 }
 
 fn is_comparison(op: &BinaryOperator) -> bool {
@@ -880,7 +890,7 @@ impl<'a> Analyzer<'a> {
             _ => return None,
         };
         self.expr(interval, scope)
-            .is_ok_and(|typed| operand_type(&typed) == Some("INTERVAL"))
+            .is_ok_and(|typed| operand_type(&typed) == Some(TypeName::Interval))
             .then_some(index)
     }
 
@@ -897,11 +907,7 @@ impl<'a> Analyzer<'a> {
             (Some(Expr::Array(array)), _) => texts.extend(&array.elem),
             (Some(array), _) => {
                 if let Some(index) = self.param_index(array) {
-                    let text = self.param_typed("TEXT");
-                    let typed = Typed::new(
-                        text.python.map(|python| format!("list[{python}]")),
-                        text.sql.map(|sql| format!("ARRAY<{sql}>")),
-                    );
+                    let typed = self.param_typed("ARRAY<TEXT>");
                     out.add(index, typed, Nullability::Unknown);
                 }
             }
@@ -919,15 +925,13 @@ impl<'a> Analyzer<'a> {
         let Some(index) = self.param_index(array) else {
             return;
         };
-        if let Ok(Typed {
-            python: Some(python),
-            sql,
-            ..
-        }) = self.expr(element, scope)
-        {
-            let typed = Typed::new(
-                Some(format!("list[{python}]")),
-                sql.map(|sql| format!("ARRAY<{sql}>")),
+        let Ok(element) = self.expr(element, scope);
+        if let Some(python) = element.python() {
+            let typed = Typed::declared(
+                Some(&format!("list[{python}]")),
+                element.sql().map(|sql| format!("ARRAY<{sql}>")).as_deref(),
+                None,
+                self.dialect,
             );
             out.add(index, typed, Nullability::Unknown);
         }
@@ -954,7 +958,7 @@ impl<'a> Analyzer<'a> {
         match (parameter, typed.sql()) {
             (Some(Parameter::Common), Some("INTERVAL")) => out.add_untyped(index, "INTERVAL"),
             (Some(Parameter::Common), _) => {
-                out.add(index, strip(typed, self.dialect), Nullability::Unknown);
+                out.add(index, strip(typed), Nullability::Unknown);
             }
             (Some(Parameter::Type(sql)), _) => {
                 out.add(index, self.param_typed(sql), Nullability::Unknown);
@@ -1019,14 +1023,10 @@ impl<'a> Analyzer<'a> {
                     }
                 }
                 if let Some(index) = self.param_index(left) {
-                    if let Ok(Typed { sql: Some(sql), .. }) = self.expr(right, scope) {
-                        if let Some(element) = array_element(&sql) {
-                            out.add(
-                                index,
-                                from_sql_type(element, self.dialect),
-                                Nullability::Unknown,
-                            );
-                        }
+                    let Ok(array) = self.expr(right, scope);
+                    if let Some(element) = array.sql().and_then(array_element) {
+                        let typed = from_sql_type(element, self.dialect);
+                        out.add(index, typed, Nullability::Unknown);
                     }
                 }
             }
@@ -1097,7 +1097,7 @@ impl<'a> Analyzer<'a> {
                     let columns = self.correlated(scope).subquery_output(subquery, None);
                     let columns = columns.unwrap_or_else(|never| match never {});
                     if let Some([column]) = columns.as_deref() {
-                        let typed = Typed::new(column.python_type.clone(), column.sql_type.clone());
+                        let typed = column.typed(self.dialect);
                         if is_typed(&typed) {
                             out.add(index, typed, Nullability::Unknown);
                         }
@@ -1170,7 +1170,7 @@ impl<'a> Analyzer<'a> {
         };
         for (arg, typed) in args.iter().zip(types) {
             if let Some(index) = arg.and_then(|arg| self.param_index(arg)) {
-                let typed: Typed = typed.clone().into();
+                let typed = Typed::stored(typed, self.dialect);
                 if is_typed(&typed) {
                     out.add_argument(index, typed);
                 }
@@ -1261,7 +1261,10 @@ impl<'a> Analyzer<'a> {
         exprs
             .filter_map(|expr| self.expr(expr, scope).ok())
             .filter(|typed| {
-                is_typed(typed) && seen.insert((typed.python.clone(), typed.sql.clone()))
+                is_typed(typed) && {
+                    let values = typed.values.as_deref().map(<[_]>::to_vec);
+                    seen.insert((typed.ty.clone(), typed.host.clone(), values))
+                }
             })
             .collect()
     }
