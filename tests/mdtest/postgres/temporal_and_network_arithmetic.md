@@ -204,3 +204,21 @@ SELECT i || $1 AS a, $2 || jb AS b, bi & $3 AS c, bi << $4 AS d, ba || $5 AS e, 
 -- params: 5: bytes (VARBINARY)
 -- params: 6: datetime.timedelta (INTERVAL)
 ```
+
+## An operand nothing types
+
+No `&` takes a boolean, so the placeholder beside one stays untyped. An array keeps its type
+when the appended value has none.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (b BOOLEAN NOT NULL, ia INT[] NOT NULL);
+```
+
+```sql
+SELECT b & $1 AS a, ia || unlisted(1) AS b FROM t
+-- columns: a: None (None)
+-- columns: b: list[int] (ARRAY<INT>)
+-- params: 1: None (None)
+```
