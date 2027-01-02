@@ -114,14 +114,15 @@ Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/imported_f
 r[hosts.python.marker.variants.limit]
 Reading the variants of one query MUST stop once more than 4096 paths or values are held, or
 more than `max-query-variants` when that is larger: paths through the branches, values of a
-name, an expression or a helper call, and the queries themselves, each counted over all paths.
+name, an expression or a helper call, and the queries themselves, each counted over all paths,
+and the arms of a branch or `match` each on their own.
 Equal values on paths that do not differ otherwise count once. It MUST also stop once one
 expression has been read for 4 times that many values, equal ones included, by one statement,
 so an earlier statement or call MUST NOT change the answer. A query whose reading stops MUST be
 reported with the limit it passed, `over 4096 variants`, and not checked on part of its
 variants, so the number of values read does not multiply with the parts of a query
 (`r[perf.linear]`).
-Verified by: tests/mdtest/check/query_variant_limits.md, tests/test_composed_edges.py::test_many_variants_are_counted_in_linear_time
+Verified by: tests/mdtest/check/query_variant_limits.md, tests/test_composed_edges.py::test_many_variants_are_counted_in_linear_time, tests/test_composed_edges.py::test_an_earlier_call_does_not_change_which_queries_are_checked
 
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
