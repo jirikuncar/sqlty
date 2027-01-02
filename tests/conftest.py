@@ -32,6 +32,11 @@ def _worker_database(dsn: str, *, create: bool) -> str:
 def pytest_configure(config: pytest.Config) -> None:
     for name in ("FORCE_COLOR", "NO_COLOR"):
         os.environ.pop(name, None)
+    os.environ |= {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "maintenance.auto",
+        "GIT_CONFIG_VALUE_0": "false",
+    }
     if WORKER and (dsn := os.environ.get("SQLTY_PG_DSN")):
         os.environ["SQLTY_PG_SERVER_DSN"] = dsn
         os.environ["SQLTY_PG_DSN"] = _worker_database(dsn, create=True)
