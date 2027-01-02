@@ -504,6 +504,43 @@ def find(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, a
     return fetch_all(query + " LIMIT 1" + a + b + c + d + e + f + g, tuple[int])
 ```
 
+### Branches before the return of a helper
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def filtered(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"]) -> LiteralString:
+    query = "SELECT id FROM foos WHERE TRUE"
+    if f0:
+        query += " AND n = 0"
+    if f1:
+        query += " AND n = 1"
+    if f2:
+        query += " AND n = 2"
+    if f3:
+        query += " AND n = 3"
+    if f4:
+        query += " AND n = 4"
+    if f5:
+        query += " AND n = 5"
+    if f6:
+        query += " AND n = 6"
+    return query + " LIMIT 1" + a + b + c + d + e + f + g
+
+
+def find(flag: bool) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(filtered(flag, flag, flag, flag, flag, flag, flag), tuple[int])
+```
+
 ## Equal values count once
 
 Each call has five `return`s but two values, so the query has 64 variants and is checked.
