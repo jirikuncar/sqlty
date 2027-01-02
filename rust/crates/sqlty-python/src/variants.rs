@@ -1504,21 +1504,20 @@ impl<'a, 'r> Walk<'a, 'r> {
         let lefts = self.values(left, path, frame)?;
         let alone = lefts.len() == 1;
         for (a, a_lines, middle) in lefts {
-            let key = if alone {
-                String::new()
+            let rights = if alone {
+                self.values(Operand::Expr(right), &middle, frame)?
             } else {
-                middle.exact_key()
-            };
-            let rights = match rights.entry(key) {
-                Entry::Occupied(read) => read.into_mut(),
-                Entry::Vacant(unread) => {
-                    unread.insert(self.values(Operand::Expr(right), &middle, frame)?)
+                match rights.entry(middle.exact_key()) {
+                    Entry::Occupied(read) => read.get().clone(),
+                    Entry::Vacant(unread) => unread
+                        .insert(self.values(Operand::Expr(right), &middle, frame)?)
+                        .clone(),
                 }
             };
-            for (b, b_lines, end) in rights.iter() {
+            for (b, b_lines, end) in rights {
                 let mut lines = a_lines.clone();
                 lines.extend(b_lines);
-                found.push((a.clone().plus(b.clone())?, lines, end.clone()));
+                found.push((a.clone().plus(b)?, lines, end));
             }
             self.hold(&mut found, 2, taken_key)?;
         }
