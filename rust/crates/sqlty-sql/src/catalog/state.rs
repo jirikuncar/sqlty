@@ -565,16 +565,11 @@ impl Loader {
             .held
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
         for child in self.children.remove(from).into_iter().flatten() {
-            if let Some(Rel::Table(table)) = self.relations.get_mut(&child) {
-                let table = Arc::make_mut(table);
+            self.change_table(child, |table| {
                 for parent in table.parents.iter_mut().filter(|parent| *parent == from) {
                     *parent = to.to_string();
                 }
-                self.children
-                    .entry(to.to_string())
-                    .or_default()
-                    .insert(child);
-            }
+            });
         }
     }
 
@@ -594,11 +589,12 @@ impl Loader {
 
     pub(super) fn leave_parents(&mut self, child: &str, parents: &[String]) {
         for parent in parents {
-            if let Some(children) = self.children.get_mut(parent) {
+            let childless = self.children.get_mut(parent).is_some_and(|children| {
                 children.remove(child);
-                if children.is_empty() {
-                    self.children.remove(parent);
-                }
+                children.is_empty()
+            });
+            if childless {
+                self.children.remove(parent);
             }
         }
     }
