@@ -198,6 +198,13 @@ In PostgreSQL, each action of an `ALTER TABLE` MUST take effect on its own: one 
 does not hide the others.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
+r[sql.schema.rename-view]
+In PostgreSQL, `ALTER VIEW v RENAME TO w`, `ALTER MATERIALIZED VIEW v RENAME TO w` and `ALTER
+TABLE v RENAME TO w` MUST move the view `v` to `w` with its columns, comments, rules and triggers;
+MySQL's `RENAME TABLE v TO w` and `ALTER TABLE v RENAME TO w` MUST do so too. A view over `v` keeps its
+columns.
+Verified by: tests/mdtest/postgres/schema/rename_view.md
+
 r[sql.schema.drop-column]
 In PostgreSQL, `DROP COLUMN` MUST remove every `CHECK` that names the column, with the values and
 the non-null columns it proved, and keep the others, also after a rename. Where SQLTy does not

@@ -316,7 +316,7 @@ pub(super) struct Loader {
     pub(super) search_path: Vec<String>,
     pub(super) cache: Option<Catalog>,
     pub(super) stale_functions: FxHashSet<String>,
-    pub(super) stale_relations: FxHashSet<String>,
+    pub(super) stale_relations: FxHashMap<String, usize>,
     pub(super) type_aliases: FxHashMap<String, String>,
     pub(super) skipped: Vec<SkippedObject>,
     pub(super) overrides: Arc<TypeOverrides>,
@@ -358,7 +358,7 @@ impl Loader {
             search_path: vec!["public".to_string()],
             cache: None,
             stale_functions: FxHashSet::default(),
-            stale_relations: FxHashSet::default(),
+            stale_relations: FxHashMap::default(),
             skipped: Vec::new(),
             type_aliases: FxHashMap::default(),
             returned_by: BTreeMap::default(),
@@ -392,7 +392,7 @@ impl Loader {
             search_path: self.search_path.clone(),
             cache: None,
             stale_functions: self.stale_functions.clone(),
-            stale_relations: FxHashSet::default(),
+            stale_relations: FxHashMap::default(),
             type_aliases: self.type_aliases.clone(),
             skipped: self.skipped.clone(),
             overrides: Arc::clone(&self.overrides),
@@ -504,20 +504,23 @@ impl Loader {
         }
     }
 
-    pub(super) fn move_relation(&mut self, from: &str, to: String) {
+    pub(super) fn move_relation(&mut self, from: &str, to: &str) {
         self.outdate_readers(from);
-        self.losses.moved.insert(to.clone(), from.to_string());
+        self.move_view(from, to);
+        move_entry(&mut self.views, from, to);
+        move_entry(&mut self.instead, from, to);
+        self.losses.moved.insert(to.to_string(), from.to_string());
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
             defined
         });
         self.defined
-            .extend(moved.map(|defined| (to.clone(), defined)));
+            .extend(moved.map(|defined| (to.to_string(), defined)));
         let moved = self.relations.remove(from);
         for table in moved.iter().filter_map(Rel::table) {
-            self.readers.table(&to, table, self.dialect);
+            self.readers.table(to, table, self.dialect);
         }
-        let replaced = moved.and_then(|moved| self.relations.insert(to, moved));
+        let replaced = moved.and_then(|moved| self.relations.insert(to.to_string(), moved));
         self.held = self
             .held
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
@@ -614,7 +617,7 @@ impl Loader {
         for reader in readers {
             self.refresh_function(reader);
         }
-        self.stale_relations.insert(key);
+        self.stale_relations.insert(key, 0);
     }
 
     fn within_limits(&mut self, key: &str, rel: Rel) -> Rel {
@@ -700,6 +703,13 @@ impl Loader {
             self.stale_functions.insert(key);
         }
     }
+}
+
+fn move_entry<T>(map: &mut FxHashMap<String, T>, from: &str, to: &str) {
+    match map.remove(from) {
+        Some(moved) => map.insert(to.to_string(), moved),
+        None => map.remove(to),
+    };
 }
 
 pub(super) fn primary_key(table: &RawTable) -> Vec<String> {

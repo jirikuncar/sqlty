@@ -1023,6 +1023,15 @@ impl Statement<'_> {
         Some(actions.iter().map(alone).collect())
     }
 
+    pub(crate) fn view_as_table(&self) -> Option<String> {
+        let sig = significant_at(&self.pieces);
+        let is_view = |at: &&usize| self.pieces.get(**at).is_some_and(|p| is_word(p, "view"));
+        let (_, named) = self
+            .pieces
+            .split_at_checked(sig.iter().find(is_view)? + 1)?;
+        Some(format!("ALTER TABLE{}", render(named)))
+    }
+
     pub(crate) fn respelled_mysql_alter(&self) -> Option<String> {
         let pieces = &self.pieces;
         let sig: Vec<usize> = significant_at(pieces);
