@@ -13,6 +13,7 @@ use super::columns::{
     add_proofs, add_values, apply_check, discriminating, mark_primary_key, nonnull_groups,
     raw_column, unique_columns, unique_key, RawColumn,
 };
+use super::dependents::losses_of;
 use super::losses::{lost_values, proves_less};
 use super::names::{fold, parts};
 use super::policies;
@@ -55,7 +56,9 @@ impl Loader {
         let mut root = root.clone();
         let mut rename = None;
         let mut failed = None;
+        let mut dropped = Vec::new();
         for op in &alter.operations {
+            dropped.extend(losses_of(&root, op, self.dialect));
             if let AlterTableOperation::AddConstraint {
                 constraint: TableConstraint::ForeignKey(fk),
                 not_valid,
@@ -131,6 +134,7 @@ impl Loader {
         let drops = unnamed || alter.operations.iter().any(may_prove_less);
         let mut values = Some(FxHashSet::default());
         for (name, mut table) in changed {
+            self.drop_keys(&name, dropped.clone());
             table.unknown |= unsupported;
             if renames {
                 self.outdate_readers(&name);

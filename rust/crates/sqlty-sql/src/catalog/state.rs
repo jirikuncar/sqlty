@@ -15,6 +15,7 @@ use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::{proves, RawColumn};
+use super::dependents::{ChildRows, DroppedKeys, Loss};
 use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
@@ -26,6 +27,8 @@ use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 pub(super) struct RawTable {
     pub(super) columns: Vec<RawColumn>,
     pub(super) parents: Vec<String>,
+    pub(super) partition: bool,
+    pub(super) child_rows: Option<Arc<ChildRows>>,
     pub(super) unknown: bool,
     pub(super) nonnull_groups: Vec<Vec<String>>,
     pub(super) checks: Vec<Expr>,
@@ -44,7 +47,7 @@ pub(super) struct RawTable {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct NamedCheck {
-    name: Arc<str>,
+    pub(super) name: Arc<str>,
     pub(super) proof: Option<Box<Expr>>,
     pub(super) reads: FxHashSet<String>,
 }
@@ -143,6 +146,7 @@ pub(super) struct NotNullConstraint {
 #[derive(Clone, PartialEq)]
 pub(super) struct RawForeignKey {
     pub(super) name: Option<String>,
+    pub(super) number: u32,
     pub(super) key: ForeignKey,
     pub(super) immediate: bool,
     pub(super) validated: bool,
@@ -323,6 +327,7 @@ pub(super) struct Loader {
     pub(super) returned_by: BTreeMap<String, BTreeSet<String>>,
     pub(super) readers: TypeReaders,
     pub(super) inherited: FxHashSet<String>,
+    pub(super) dropped_keys: DroppedKeys,
     pub(super) held: usize,
     pub(super) numbered: u32,
     pub(super) allowance: usize,
@@ -365,6 +370,7 @@ impl Loader {
             overrides: Arc::default(),
             readers: TypeReaders::default(),
             inherited: FxHashSet::default(),
+            dropped_keys: DroppedKeys::default(),
             held: 0,
             numbered: 0,
             allowance: 0,
@@ -399,6 +405,7 @@ impl Loader {
             returned_by: self.returned_by.clone(),
             readers: TypeReaders::default(),
             inherited: self.inherited.clone(),
+            dropped_keys: DroppedKeys::default(),
             held: self.held,
             numbered: self.numbered,
             allowance: self.allowance,
@@ -489,6 +496,7 @@ impl Loader {
         let characteristics = fk.characteristics.as_ref();
         RawForeignKey {
             name: fk.name.as_ref().map(|name| fold(name, self.dialect)),
+            number: self.numbered,
             key: ForeignKey {
                 columns: columns
                     .iter()
@@ -506,6 +514,7 @@ impl Loader {
 
     pub(super) fn move_relation(&mut self, from: &str, to: String) {
         self.outdate_readers(from);
+        self.drop_keys(from, vec![Loss::Table]);
         self.losses.moved.insert(to.clone(), from.to_string());
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();

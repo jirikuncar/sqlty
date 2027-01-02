@@ -223,6 +223,8 @@ impl Reading {
         } = self;
         loader.run(pending);
         loader.resolve_foreign_keys();
+        loader.cut_foreign_keys();
+        loader.read_children();
         loader.settle_losses();
         (loader, skipped)
     }

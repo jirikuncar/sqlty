@@ -239,7 +239,7 @@ impl<'a> Analyzer<'a> {
         let having: Vec<(usize, bool)> = (scope.iter().enumerate())
             .filter_map(|(at, source)| match self.source_column(source, name)?.2 {
                 ColumnRef::System(_) => None,
-                ColumnRef::Schema(column) => Some((at, column.invisible)),
+                ColumnRef::Schema(column, _) => Some((at, column.invisible)),
                 ColumnRef::Virtual { .. } => Some((at, false)),
             })
             .collect();

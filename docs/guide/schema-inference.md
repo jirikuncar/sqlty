@@ -364,13 +364,16 @@ In PostgreSQL the schema is a catalog that the statements build, not a list of
 
 - `ALTER TABLE`: add, drop and rename columns, change a column type, set or drop
   `NOT NULL`, rename the table. A change to a table reaches the tables that
-  inherit from it or are its partitions.
+  inherit from it or are its partitions. `CASCADE` also drops the foreign keys that
+  refer to what goes.
 - MySQL's `RENAME TABLE a TO b, c TO d` renames each table in turn.
 - `ALTER TYPE ... ADD VALUE` and `RENAME VALUE` change an enum's `Literal`.
 - `ALTER TYPE ... ADD`, `DROP`, `ALTER` and `RENAME ATTRIBUTE` change a composite
   type's fields.
 - `DROP TABLE`, `VIEW`, `TYPE`, `DOMAIN`, `FUNCTION` and `SCHEMA`.
-- `PARTITION OF`, `INHERITS` and `LIKE` give a table its parent's columns.
+- `PARTITION OF`, `INHERITS` and `LIKE` give a table its parent's columns. A read of
+  the parent without `ONLY` returns the children's rows too, so a column one of them
+  lets be `NULL` can be `None`.
 - `CREATE TABLE ... AS` gives a table the columns of its query. It has no
   constraints, so they can all be NULL (MySQL keeps `NOT NULL`). An `ALTER TABLE`
   that changes its columns leaves its shape unknown.

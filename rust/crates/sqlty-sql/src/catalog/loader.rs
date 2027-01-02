@@ -6,7 +6,7 @@ use sqlparser::ast::{
     ArgMode, ColumnOption, CommentDef, CreateAggregate, CreateAggregateArgs, CreateAggregateOption,
     CreateFunction, CreateTable, CreateTableLikeKind, CreateTableOptions, CreateView, DataType,
     Expr, FunctionCalledOnNull, FunctionReturnType, ObjectName, ObjectType, OperateFunctionArg,
-    Query, Spanned, SqlOption, Statement, TableConstraint, Visit, Visitor,
+    Query, Spanned, SqlOption, Statement, TableConstraint, TableFactor, Visit, Visitor,
 };
 
 use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
@@ -18,7 +18,8 @@ use super::columns::{
     add_proofs, apply_check, column_named, is_rowid_type, mark_loose_primary_key, mark_primary_key,
     merge_columns, raw_column, unique_columns, unique_key, RawColumn,
 };
-use super::names::{fold, key_of, parts, type_key};
+use super::dependents::{dropped_index, Loss};
+use super::names::{fold, key_of, lookup_type, parts, type_key};
 use super::policies;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, NamedChecks, Op, OpKind,
@@ -165,7 +166,7 @@ impl Loader {
             }
             OpKind::RenameIndex(old, new) => {
                 let index = old.last().cloned().unwrap_or_default();
-                self.on_index(&index, old.iter().rev().nth(1), &path, |table| {
+                self.on_index(&index, old.iter().rev().nth(1), &path, |_, table| {
                     let unique = table.unique.iter_mut().map(|key| &mut key.name);
                     let names = unique.chain(table.indexes.iter_mut().map(|raw| &mut raw.name));
                     for name in names.flatten().filter(|name| **name == index) {
@@ -258,7 +259,7 @@ impl Loader {
         index: &str,
         schema: Option<&String>,
         path: &[String],
-        mut change: impl FnMut(&mut RawTable),
+        mut change: impl FnMut(&str, &mut RawTable),
     ) {
         let holds = |table: &RawTable| {
             let unique = table.unique.iter().map(|key| &key.name);
@@ -284,7 +285,7 @@ impl Loader {
             let within = owner.as_ref().is_none_or(|prefix| key.starts_with(prefix));
             if let (Rel::Table(table), true) = (rel, within) {
                 if holds(table) {
-                    change(Arc::make_mut(table));
+                    change(key, Arc::make_mut(table));
                     changed.push(key.clone());
                 }
             }
@@ -427,6 +428,7 @@ impl Loader {
             }
             self.inherited.insert(parent.clone());
             table.parents.push(parent);
+            table.partition = create.partition_of.is_some();
         }
         None
     }
@@ -774,6 +776,7 @@ impl Loader {
         struct Sources {
             relations: Vec<ObjectName>,
             calls: Vec<ObjectName>,
+            rows_of: Vec<ObjectName>,
             ctes: FxHashSet<String>,
             dialect: SqlDialect,
         }
@@ -791,6 +794,18 @@ impl Loader {
                 self.relations.push(relation.clone());
                 ControlFlow::Continue(())
             }
+            fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+                if let TableFactor::Table {
+                    name,
+                    args: Some(_),
+                    ..
+                }
+                | TableFactor::Function { name, .. } = factor
+                {
+                    self.rows_of.push(name.clone());
+                }
+                ControlFlow::Continue(())
+            }
             fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
                 if let Expr::Function(func) = expr {
                     self.calls.push(func.name.clone());
@@ -801,6 +816,7 @@ impl Loader {
         let mut sources = Sources {
             relations: Vec::new(),
             calls: Vec::new(),
+            rows_of: Vec::new(),
             ctes: FxHashSet::default(),
             dialect: self.dialect,
         };
@@ -812,12 +828,29 @@ impl Loader {
             let relation = self.lookup(&self.relations, &parts, path);
             relation.or_else(|| known.then(String::new))
         };
-        let relations = sources.relations.iter().map(read).collect();
+        let returned = sources
+            .rows_of
+            .iter()
+            .flat_map(|name| self.rows_of(name, path));
+        let relations = sources.relations.iter().map(read);
+        let relations = relations.chain(returned.map(Some)).collect();
         let undefined_calls = sources.calls.iter().any(|name| {
             self.lookup(&self.functions, &parts(name, self.dialect), path)
                 .is_none()
         });
         (relations, undefined_calls)
+    }
+
+    fn rows_of(&self, function: &ObjectName, path: &[String]) -> Vec<String> {
+        let key = self.lookup(&self.functions, &parts(function, self.dialect), path);
+        let overloads = key.iter().filter_map(|key| self.functions.get(key));
+        let returned = overloads.flat_map(RawOverloads::iter).filter_map(|f| {
+            let (RawReturn::Scalar(ty) | RawReturn::SetOf(ty)) = &f.returns else {
+                return None;
+            };
+            lookup_type(&self.relations, path, ty, self.dialect).map(str::to_string)
+        });
+        returned.collect()
     }
 
     pub(super) fn allow(&mut self, schema: &str) {
@@ -846,7 +879,10 @@ impl Loader {
 
     pub(super) fn drop_objects(&mut self, stmt: &Statement, path: &[String]) {
         if let Statement::Drop {
-            object_type, names, ..
+            object_type,
+            names,
+            cascade,
+            ..
         } = stmt
         {
             for name in names {
@@ -854,18 +890,26 @@ impl Loader {
                 match object_type {
                     ObjectType::Table | ObjectType::View | ObjectType::MaterializedView => {
                         if let Some(key) = self.lookup(&self.relations, &name_parts, path) {
+                            self.drop_keys(&key, vec![Loss::Table]);
                             self.set_relation(key, None);
                         }
                     }
                     ObjectType::Index => {
                         let index = name_parts.last().cloned().unwrap_or_default();
                         let schema = name_parts.iter().rev().nth(1);
-                        self.on_index(&index, schema, path, |table| {
+                        let mut dropped = Vec::new();
+                        self.on_index(&index, schema, path, |key, table| {
+                            if *cascade {
+                                dropped.push((key.to_string(), dropped_index(table, &index)));
+                            }
                             table.unique.retain(|key| key.name.as_ref() != Some(&index));
                             table
                                 .indexes
                                 .retain(|raw| raw.name.as_ref() != Some(&index));
                         });
+                        for (key, keys) in dropped {
+                            self.drop_keys(&key, keys);
+                        }
                     }
                     ObjectType::Type => {
                         if let Some(key) = self.lookup(&self.types, &name_parts, path) {
@@ -876,6 +920,10 @@ impl Loader {
                         self.cache = None;
                         let schema = name_parts.last().map_or("", String::as_str);
                         let prefix = format!("{schema}.");
+                        let within = self.relations.keys().filter(|key| key.starts_with(&prefix));
+                        for key in within.cloned().collect::<Vec<_>>() {
+                            self.drop_keys(&key, vec![Loss::Table]);
+                        }
                         self.relations.retain(|key, _| !key.starts_with(&prefix));
                         self.defined.retain(|key, _| !key.starts_with(&prefix));
                         self.held = self.relations.values().map(Rel::width).sum();

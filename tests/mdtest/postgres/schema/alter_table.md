@@ -265,6 +265,14 @@ CREATE TABLE to_one (id INTEGER NOT NULL REFERENCES uniq (id));
 CREATE TABLE to_two (k INTEGER NOT NULL REFERENCES uniq (k));
 ALTER TABLE uniq DROP CONSTRAINT one CASCADE;
 
+CREATE TABLE plain (id INTEGER UNIQUE, n INTEGER NOT NULL);
+CREATE TABLE to_plain (id INTEGER NOT NULL REFERENCES plain (id));
+ALTER TABLE plain DROP CONSTRAINT plain_id_key CASCADE;
+
+CREATE TABLE own (id INTEGER CONSTRAINT own_name PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_own (id INTEGER NOT NULL REFERENCES own);
+ALTER TABLE own DROP CONSTRAINT own_name CASCADE;
+
 CREATE TABLE indexed (id INTEGER NOT NULL, n INTEGER NOT NULL);
 CREATE UNIQUE INDEX indexed_id ON indexed (id);
 CREATE TABLE to_indexed (id INTEGER NOT NULL REFERENCES indexed (id));
@@ -307,6 +315,12 @@ SELECT n FROM v
 -- inferred: tuple[int | None]
 
 SELECT r.n FROM to_one LEFT JOIN uniq AS r ON r.id = to_one.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_plain LEFT JOIN plain AS r ON r.id = to_plain.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_own LEFT JOIN own AS r ON r.id = to_own.id
 -- inferred: tuple[int | None]
 
 SELECT r.n FROM to_indexed LEFT JOIN indexed AS r ON r.id = to_indexed.id
