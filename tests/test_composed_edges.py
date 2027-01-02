@@ -107,12 +107,12 @@ def _equal_branches(count: int) -> list[str]:
     return ["q = ''", *(f"if {flag}: q += ''" for flag in _names("f", count))]
 
 
-def _fan(count: int) -> str:
-    helpers = ["def h0(c):\n    return ''\n"]
+def _fan(count: int, innermost: str = "''") -> str:
+    helpers = [f"def h0(c: str):\n    return {innermost}\n"]
     for level in range(1, 8):
         calls = " + ".join([f"h{level - 1}(c)"] * count)
         helpers.append(f"def h{level}(c):\n    return {calls}\n")
-    return "\n".join([*helpers, "def build(c):\n    run(h7(c))\n"])
+    return "\n".join([*helpers, "def build(c: str):\n    run(h7(c))\n"])
 
 
 def _cases(count: int) -> str:
@@ -141,6 +141,7 @@ MULTIPLYING: dict[str, tuple[Callable[[int], str], int, int]] = {
         9,
     ),
     "helpers of helpers": (_fan, 4, 6),
+    "helpers of a dynamic helper": (lambda n: _fan(n, "c"), 5, 8),
     "cases after branches": (_cases, 10, 40),
 }
 
@@ -151,6 +152,14 @@ def test_many_variants_are_counted_in_linear_time(
     source: Callable[[int], str], small: int, large: int
 ):
     assert best_of(found, source(large)) < 4 * best_of(found, source(small)) + 0.005
+
+
+@pytest.mark.parametrize("earlier", [[], ["run(q)"]])
+def test_an_earlier_call_does_not_change_which_queries_are_checked(earlier: list[str]):
+    helper = "def h(text):\n    return text\n\n"
+    calls = ["q += h(' ')"] * 150
+    body = helper + _build(6, *_branches(6), *calls, *earlier, *calls, "run('SELECT nope' + q)")
+    assert found(body)[-1][1] == "unknown-column"
 
 
 def _check_constants(count: int) -> float:

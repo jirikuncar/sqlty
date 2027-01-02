@@ -623,6 +623,55 @@ def after(flag: bool, kind: Literal["x", "y", "z"]) -> list[tuple[int]]:
     return fetch_all("SELECT " + name + a + b + c + d + e + f + g + h + i + j + k + l + " FROM foos", tuple[int])
 ```
 
+### Branches before a case that leaves
+
+Both arms of an unknown subject hold every path.
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def find(kind: str, a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool, i: bool, j: bool, k: bool, l: bool) -> list[tuple[int]]:
+    q = ""
+    if a:
+        q += "a"
+    if b:
+        q += "b"
+    if c:
+        q += "c"
+    if d:
+        q += "d"
+    if e:
+        q += "e"
+    if f:
+        q += "f"
+    if g:
+        q += "g"
+    if h:
+        q += "h"
+    if i:
+        q += "i"
+    if j:
+        q += "j"
+    if k:
+        q += "k"
+    if l:
+        q += "l"
+    match kind:
+        case "x":
+            raise ValueError
+    q = ""
+    # error: [unknown-column] "nope"
+    return fetch_all("SELECT nope FROM foos" + q, tuple[int])
+```
+
 ## Equal texts still stop past the limit
 
 Thirteen parameters give 14 texts in 8192 ways. The ways are counted, as each binds the

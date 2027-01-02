@@ -979,6 +979,12 @@ impl<'a, 'r> Walk<'a, 'r> {
         Ok(())
     }
 
+    fn reread(&mut self) {
+        if self.calls == 0 && self.depth == 0 {
+            self.reads.clear();
+        }
+    }
+
     fn settled(&self, found: Vec<Path<'a>>) -> Walked<'a, Vec<Path<'a>>> {
         if found.len() <= self.limit.saturating_mul(2) {
             return Ok(found);
@@ -1173,6 +1179,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
                 return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
             }
+            self.reread();
             paths = self.step(frame, node, paths, returns.as_deref_mut(), branch)?;
             at += 1;
         }
@@ -1356,7 +1363,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
-                self.within(entry.len() + rest.len())?;
+                self.within(entry.len().max(rest.len()))?;
             }
             blocks.push((Body::Stmts(&case.body), Rc::new(entry)));
             paths = Rc::new(rest);
@@ -1457,9 +1464,9 @@ impl<'a, 'r> Walk<'a, 'r> {
         self.nested(|walk| match node {
             Operand::Name(name) => walk.name(name, path, frame),
             Operand::Expr(expr) => {
-                let found = walk.evaluate(expr, path, frame)?;
-                walk.read(expr, found.len().max(1))?;
-                Ok(found)
+                let found = walk.evaluate(expr, path, frame);
+                walk.read(expr, found.as_ref().map_or(1, |found| found.len().max(1)))?;
+                found
             }
         })
     }
@@ -1494,8 +1501,15 @@ impl<'a, 'r> Walk<'a, 'r> {
     ) -> Walked<'a, Vec<Taken<'a>>> {
         let mut found = Vec::new();
         let mut rights: HashMap<String, Vec<Taken<'a>>> = HashMap::new();
-        for (a, a_lines, middle) in self.values(left, path, frame)? {
-            let rights = match rights.entry(middle.exact_key()) {
+        let lefts = self.values(left, path, frame)?;
+        let alone = lefts.len() == 1;
+        for (a, a_lines, middle) in lefts {
+            let key = if alone {
+                String::new()
+            } else {
+                middle.exact_key()
+            };
+            let rights = match rights.entry(key) {
                 Entry::Occupied(read) => read.into_mut(),
                 Entry::Vacant(unread) => {
                     unread.insert(self.values(Operand::Expr(right), &middle, frame)?)
@@ -2260,6 +2274,7 @@ fn query_variants<'a>(
             Err(Halt::Reached(paths)) => paths,
             walked => return walked.map(drop),
         };
+        walk.reread();
         for path in paths {
             let hidden = frame.hidden.iter();
             let path = hidden.fold(path, |path, name| path.bind(name, Bound::default()));
