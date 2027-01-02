@@ -162,6 +162,16 @@ def test_an_earlier_call_does_not_change_which_queries_are_checked(earlier: list
     assert found(body)[-1][1] == "unknown-column"
 
 
+@pytest.mark.parametrize("earlier", [[], ["run(q)"], ["q += ''"]])
+def test_an_earlier_statement_does_not_count_for_the_match_holding_the_query(earlier: list[str]):
+    cases = [f"    case '{i}': pass" for i in range(3)]
+    last = ["    case 'x':", "        q = ''", "        run('SELECT nope' + q)"]
+    body = "C = 'x'\n" + _build(
+        12, *_branches(12), "q += C + C", *earlier, "match C:", *cases, *last
+    )
+    assert found(body)[-1][1] == "unknown-column"
+
+
 def _check_constants(count: int) -> float:
     parts = "".join(f"C{i} = 'SELECT id FROM t WHERE id = {i}'\n" for i in range(10 * count))
     calls = "".join(f"def f{i}():\n    run(parts.C{i}, int)\n" for i in range(count))

@@ -1167,6 +1167,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             let Some(stmt) = stmts.get(at) else {
                 return Ok(paths);
             };
+            self.reread();
             let node = Node::Stmt(stmt);
             if let Some((_, target)) = holding.filter(|(holding, _)| *holding == at) {
                 if let Some(key) = key {
@@ -1179,7 +1180,6 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
                 return Err(self.enter(frame, node, &paths, target, returns.as_deref_mut()));
             }
-            self.reread();
             paths = self.step(frame, node, paths, returns.as_deref_mut(), branch)?;
             at += 1;
         }
@@ -1347,9 +1347,11 @@ impl<'a, 'r> Walk<'a, 'r> {
             };
             let mut entry = Vec::new();
             let mut rest = Vec::new();
+            let mut unknown = 0;
             for path in paths.iter() {
                 match self.name(subject.id.as_str(), path, frame) {
                     Err(Halt::Dynamic) => {
+                        unknown += 1;
                         entry.push(path.clone());
                         rest.push(path.clone());
                     }
@@ -1364,6 +1366,10 @@ impl<'a, 'r> Walk<'a, 'r> {
                     }
                 }
                 self.within(entry.len().max(rest.len()))?;
+            }
+            if unknown == paths.len() {
+                blocks.push((Body::Stmts(&case.body), Rc::clone(&paths)));
+                continue;
             }
             blocks.push((Body::Stmts(&case.body), Rc::new(entry)));
             paths = Rc::new(rest);
@@ -2008,7 +2014,9 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
         self.calls -= 1;
         walked?;
-        keep_first(&mut results, taken_key);
+        if results.len() > 1 {
+            keep_first(&mut results, taken_key);
+        }
         self.within(results.len())?;
         Ok(results)
     }
