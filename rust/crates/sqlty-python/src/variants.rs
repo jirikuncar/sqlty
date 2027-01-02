@@ -1208,6 +1208,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         returns: Option<&mut Vec<(Value<'a>, Lines<'a>)>>,
     ) -> Halt<'a> {
         let all = || paths.to_vec();
+        let holds = |body: &Body<'a>| body.nodes().iter().any(|inner| inner.contains(target));
         let mut branch = false;
         let blocks: Vec<(Body<'a>, Vec<Path<'a>>)> =
             if let Ok((test, body, orelse)) = node.branches() {
@@ -1242,6 +1243,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         match self.cases(frame, stmt, paths.to_vec()) {
                             Ok(blocks) => blocks
                                 .into_iter()
+                                .filter(|(body, _)| holds(body))
                                 .map(|(body, entry)| (body, Rc::unwrap_or_clone(entry)))
                                 .collect(),
                             Err(halt) => return halt,
@@ -1250,9 +1252,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                     _ => Vec::new(),
                 }
             };
-        let holding = blocks
-            .into_iter()
-            .find(|(body, _)| body.nodes().iter().any(|inner| inner.contains(target)));
+        let holding = blocks.into_iter().find(|(body, _)| holds(body));
         let Some((body, entry)) = holding else {
             return Halt::Reached(paths.to_vec());
         };
