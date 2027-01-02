@@ -87,6 +87,14 @@ impl From<Stop> for Halt<'_> {
 }
 
 type Walked<'a, T> = Result<T, Halt<'a>>;
+
+fn within_limit<'a, T>(found: &[T]) -> Walked<'a, ()> {
+    if found.len() > PATH_LIMIT {
+        return Err(Halt::TooMany);
+    }
+    Ok(())
+}
+
 type Lines<'a> = BTreeSet<Line<'a>>;
 
 /// The line of a binding that selects a variant, in the module of the call or, `module`
@@ -1050,9 +1058,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         branch: bool,
     ) -> Walked<'a, Vec<Path<'a>>> {
         let paths = self.statement(frame, node, paths, returns, branch)?;
-        if paths.len() > PATH_LIMIT {
-            return Err(Halt::TooMany);
-        }
+        within_limit(&paths)?;
         Ok(paths)
     }
 
@@ -1354,6 +1360,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 lines.extend(b_lines);
                 found.push((a.clone().plus(b)?, lines, end));
             }
+            within_limit(&found)?;
         }
         Ok(found)
     }
@@ -1422,6 +1429,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                             found.push((value.clone(), lines, end));
                         }
                     }
+                    within_limit(&found)?;
                 }
                 Ok(found)
             }
@@ -1598,12 +1606,17 @@ impl<'a, 'r> Walk<'a, 'r> {
                         .into_iter()
                         .map(|taken| taken.2),
                 );
+                if next.len() > PATH_LIMIT {
+                    break;
+                }
             }
             paths = next;
         }
         let mut found = Vec::new();
-        for path in paths {
-            found.extend(self.compose(whole, &path, frame)?);
+        for path in &paths {
+            found.extend(self.compose(whole, path, frame)?);
+            within_limit(&paths)?;
+            within_limit(&found)?;
         }
         Ok(found)
     }
@@ -1832,6 +1845,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
+                within_limit(&forked)?;
             }
             entries = forked;
         }
@@ -1861,6 +1875,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 lines.extend(v_lines);
                 results.push((value, lines, caller.clone()));
             }
+            walked = within_limit(&results);
         }
         self.calls -= 1;
         walked.map(|()| results)

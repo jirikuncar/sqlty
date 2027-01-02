@@ -345,6 +345,83 @@ def bad_dict_key() -> list[tuple[int]]:
     return fetch_all(query, tuple[int])
 ```
 
+## Parts that multiply stop at the same limit
+
+Thirteen parameters of two values are 8192 queries, however they are put together. The walk
+stops at 4096, so the cost does not double with each part.
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def added(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + a + b + c + d + e + f + g + h + i + j + k + l + m, tuple[int])
+
+
+def formatted(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(sql.SQL("SELECT 1{}{}{}{}{}{}{}{}{}{}{}{}{}").format(sql.SQL(a), sql.SQL(b), sql.SQL(c), sql.SQL(d), sql.SQL(e), sql.SQL(f), sql.SQL(g), sql.SQL(h), sql.SQL(i), sql.SQL(j), sql.SQL(k), sql.SQL(l), sql.SQL(m)), tuple[int])
+
+
+def joined(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("".join(["SELECT 1", a, b, c, d, e, f, g, h, i, j, k, l, m]), tuple[int])
+
+
+def number(a: LiteralString, b: LiteralString, c: LiteralString, d: LiteralString, e: LiteralString, f: LiteralString, g: LiteralString, h: LiteralString, i: LiteralString, j: LiteralString, k: LiteralString, l: LiteralString, m: LiteralString) -> LiteralString:
+    return a + b + c + d + e + f + g + h + i + j + k + l + m
+
+
+def passed(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + number(a, b, c, d, e, f, g, h, i, j, k, l, m), tuple[int])
+
+
+def twice0(flag: bool) -> LiteralString:
+    return "0" if flag else "1"
+
+
+def twice1(flag: bool) -> LiteralString:
+    return twice0(flag) + twice0(flag)
+
+
+def twice2(flag: bool) -> LiteralString:
+    return twice1(flag) + twice1(flag)
+
+
+def twice3(flag: bool) -> LiteralString:
+    return twice2(flag) + twice2(flag)
+
+
+def twice4(flag: bool) -> LiteralString:
+    return twice3(flag) + twice3(flag)
+
+
+def twice5(flag: bool) -> LiteralString:
+    return twice4(flag) + twice4(flag)
+
+
+def twice6(flag: bool) -> LiteralString:
+    return twice5(flag) + twice5(flag)
+
+
+def twice7(flag: bool) -> LiteralString:
+    return twice6(flag) + twice6(flag)
+
+
+def nested(flag: bool) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + twice7(flag), tuple[int])
+```
+
 ## Unpacked literals are followed
 
 ```python
