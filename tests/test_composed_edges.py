@@ -98,6 +98,28 @@ def _nested_helpers(count: int) -> str:
     return f"def d(c):\n    return '' if c else ' '\n\ndef build(c):\n    run({calls})\n"
 
 
+def _equal_arms(count: int) -> str:
+    arms = ", ".join(f"sql.SQL('') if {flag} else sql.SQL('')" for flag in _names("f", count))
+    return f"sql.SQL('SELECT 1{'{}' * count}').format({arms})"
+
+
+def _equal_branches(count: int) -> list[str]:
+    return ["q = ''", *(f"if {flag}: q += ''" for flag in _names("f", count))]
+
+
+def _fan(count: int) -> str:
+    helpers = ["def h0(c):\n    return ''\n"]
+    for level in range(1, 8):
+        calls = " + ".join([f"h{level - 1}(c)"] * count)
+        helpers.append(f"def h{level}(c):\n    return {calls}\n")
+    return "\n".join([*helpers, "def build(c):\n    run(h7(c))\n"])
+
+
+def _cases(count: int) -> str:
+    cases = [f"    case {i}: q += ' c{i}'" for i in range(count)]
+    return _build(12, *_branches(12), "match f0:", *cases, "run(q)")
+
+
 MULTIPLYING: dict[str, tuple[Callable[[int], str], int, int]] = {
     "sum": (lambda n: _build(n, f"run({_sum('p', n)})"), 13, 16),
     "two sums": (
@@ -112,6 +134,14 @@ MULTIPLYING: dict[str, tuple[Callable[[int], str], int, int]] = {
     ),
     "branches then sum": (lambda n: _build(n, *_branches(n), f"run(q + {_sum('p', n)})"), 6, 8),
     "nested helpers": (_nested_helpers, 10, 14),
+    "equal arms of a format": (lambda n: _build(n, f"run({_equal_arms(n)})"), 14, 18),
+    "equal branches then sum": (
+        lambda n: _build(n, *_equal_branches(n), f"run(q + {_sum('p', n)})"),
+        7,
+        9,
+    ),
+    "helpers of helpers": (_fan, 4, 6),
+    "cases after branches": (_cases, 10, 40),
 }
 
 

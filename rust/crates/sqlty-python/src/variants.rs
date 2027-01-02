@@ -25,6 +25,7 @@ use crate::unparse::unparse;
 
 /// Paths and values held at most, unless more variants are allowed.
 pub const PATH_LIMIT: usize = 4096;
+const READS: usize = 4;
 const DEPTH: usize = 64;
 const CALLS: usize = 8;
 
@@ -854,6 +855,18 @@ fn taken_key((value, _, path): &Taken<'_>) -> String {
     key + &path.exact_key()
 }
 
+fn bound_key(bindings: &Dict<Bound<'_>>) -> String {
+    let mut key = String::new();
+    for (name, bound) in bindings.iter() {
+        let _ = write!(key, "{}:{name}", name.len());
+        match &bound.value {
+            None => key.push('?'),
+            Some(value) => value.key(&mut key),
+        }
+    }
+    key
+}
+
 fn value_key((value, _): &(Value<'_>, Lines<'_>)) -> String {
     let mut key = String::new();
     value.key(&mut key);
@@ -877,6 +890,7 @@ struct Walk<'a, 'r> {
     depth: usize,
     calls: usize,
     limit: usize,
+    reads: HashMap<*const Expr, usize>,
     touches: HashMap<(usize, usize), bool>,
     variants: &'r Variants<'a>,
     conditions: HashMap<*const Expr, Condition>,
@@ -901,6 +915,24 @@ impl<'a, 'r> Walk<'a, 'r> {
             self.within(found.len())?;
         }
         Ok(())
+    }
+
+    fn read(&mut self, node: &'a Expr, values: usize) -> Walked<'a, ()> {
+        let reads = self.reads.entry(std::ptr::from_ref(node)).or_default();
+        *reads += values;
+        if *reads > self.limit.saturating_mul(READS) {
+            return Err(Halt::TooMany);
+        }
+        Ok(())
+    }
+
+    fn settled(&self, found: Vec<Path<'a>>) -> Walked<'a, Vec<Path<'a>>> {
+        if found.len() <= self.limit.saturating_mul(2) {
+            return Ok(found);
+        }
+        let found = dedupe(found);
+        self.within(found.len())?;
+        Ok(found)
     }
 
     fn held(&self, mut found: Vec<Taken<'a>>) -> Walked<'a, Vec<Taken<'a>>> {
@@ -1148,7 +1180,10 @@ impl<'a, 'r> Walk<'a, 'r> {
                     Node::Stmt(Stmt::Match(stmt)) => {
                         branch = true;
                         match self.cases(frame, stmt, paths.to_vec()) {
-                            Ok(blocks) => blocks,
+                            Ok(blocks) => blocks
+                                .into_iter()
+                                .map(|(body, entry)| (body, Rc::unwrap_or_clone(entry)))
+                                .collect(),
                             Err(halt) => return halt,
                         }
                     }
@@ -1201,14 +1236,10 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
                 let mut found = Vec::new();
                 for (body, entry) in self.cases(frame, matched, paths)? {
-                    found.extend(self.block(
-                        frame,
-                        body,
-                        entry,
-                        None,
-                        returns.as_deref_mut(),
-                        true,
-                    )?);
+                    let entry = Rc::unwrap_or_clone(entry);
+                    let returns = returns.as_deref_mut();
+                    found.extend(self.block(frame, body, entry, None, returns, true)?);
+                    found = self.settled(found)?;
                 }
                 Ok(dedupe(found))
             }
@@ -1237,15 +1268,16 @@ impl<'a, 'r> Walk<'a, 'r> {
         &mut self,
         frame: &Frame<'a>,
         stmt: &'a StmtMatch,
-        mut paths: Vec<Path<'a>>,
-    ) -> Walked<'a, Vec<(Body<'a>, Vec<Path<'a>>)>> {
+        paths: Vec<Path<'a>>,
+    ) -> Walked<'a, Vec<(Body<'a>, Rc<Vec<Path<'a>>>)>> {
+        let mut paths = Rc::new(paths);
         let mut blocks = Vec::new();
         for case in &stmt.cases {
             let strings = strings(&case.pattern, &frame.source.text);
             let (Some(strings), None, Expr::Name(subject)) =
                 (strings, &case.guard, stmt.subject.as_ref())
             else {
-                blocks.push((Body::Stmts(&case.body), paths.clone()));
+                blocks.push((Body::Stmts(&case.body), Rc::clone(&paths)));
                 let irrefutable = case.guard.is_none()
                     && matches!(&case.pattern, Pattern::MatchAs(found) if found.pattern.is_none());
                 if irrefutable {
@@ -1255,11 +1287,11 @@ impl<'a, 'r> Walk<'a, 'r> {
             };
             let mut entry = Vec::new();
             let mut rest = Vec::new();
-            for path in paths {
-                match self.name(subject.id.as_str(), &path, frame) {
+            for path in paths.iter() {
+                match self.name(subject.id.as_str(), path, frame) {
                     Err(Halt::Dynamic) => {
                         entry.push(path.clone());
-                        rest.push(path);
+                        rest.push(path.clone());
                     }
                     found => {
                         for (value, _, after) in found? {
@@ -1273,8 +1305,8 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
                 self.within(entry.len() + rest.len())?;
             }
-            blocks.push((Body::Stmts(&case.body), entry));
-            paths = rest;
+            blocks.push((Body::Stmts(&case.body), Rc::new(entry)));
+            paths = Rc::new(rest);
         }
         blocks.push((Body::Stmts(&[]), paths));
         Ok(blocks)
@@ -1340,7 +1372,9 @@ impl<'a, 'r> Walk<'a, 'r> {
                             }
                         }
                     }
-                    self.within(next.len())?;
+                    self.hold(&mut next, 1, |(bindings, current)| {
+                        bound_key(bindings) + &current.exact_key()
+                    })?;
                 }
                 options = next;
             }
@@ -1356,10 +1390,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                 }
                 found.push(current);
             }
-            if found.len() > self.limit.saturating_mul(2) {
-                found = dedupe(found);
-                self.within(found.len())?;
-            }
+            found = self.settled(found)?;
         }
         Ok(dedupe(found))
     }
@@ -1372,7 +1403,11 @@ impl<'a, 'r> Walk<'a, 'r> {
     ) -> Walked<'a, Vec<Taken<'a>>> {
         self.nested(|walk| match node {
             Operand::Name(name) => walk.name(name, path, frame),
-            Operand::Expr(expr) => walk.evaluate(expr, path, frame),
+            Operand::Expr(expr) => {
+                let found = walk.evaluate(expr, path, frame)?;
+                walk.read(expr, found.len().max(1))?;
+                Ok(found)
+            }
         })
     }
 
@@ -1690,6 +1725,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         let mut found = Vec::new();
         let mut choices: Vec<bool> = Vec::new();
         loop {
+            self.read(node, 1)?;
             let once = self.composed_once(node, path, frame, &conditionals.0, &mut choices)?;
             found.extend(once);
             while choices.last() == Some(&false) {
@@ -1902,7 +1938,9 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
-                self.within(forked.len())?;
+                self.hold(&mut forked, 1, |(entry, _, caller)| {
+                    entry.exact_key() + &caller.exact_key()
+                })?;
             }
             entries = forked;
         }
@@ -2143,6 +2181,7 @@ fn query_variants<'a>(
         depth: 0,
         calls: 0,
         limit: limit.max(PATH_LIMIT),
+        reads: HashMap::new(),
         touches: HashMap::new(),
         variants,
         conditions: HashMap::new(),

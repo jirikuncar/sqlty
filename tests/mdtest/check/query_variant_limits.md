@@ -573,6 +573,54 @@ def find(key: int) -> list[tuple[int]]:
     return fetch_all("SELECT nope FROM foos ORDER BY id" + direction(key) + ", n" + direction(key + 1) + ", foo" + direction(key + 2) + ", id" + direction(key + 3) + ", n" + direction(key + 4) + ", foo" + direction(key + 5), tuple[int])
 ```
 
+### Equal arguments of a helper
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def joined(a: LiteralString, b: LiteralString, c: LiteralString, d: LiteralString, e: LiteralString, f: LiteralString, g: LiteralString, h: LiteralString, i: LiteralString, j: LiteralString, k: LiteralString, l: LiteralString, m: LiteralString) -> LiteralString:
+    return a + b + c + d + e + f + g + h + i + j + k + l + m
+
+
+def find(flag: bool) -> list[tuple[int]]:
+    # error: [unknown-column] "nope"
+    return fetch_all("SELECT nope" + joined("" if flag else "", "" if flag and 1 else "", "" if flag and 2 else "", "" if flag and 3 else "", "" if flag and 4 else "", "" if flag and 5 else "", "" if flag and 6 else "", "" if flag and 7 else "", "" if flag and 8 else "", "" if flag and 9 else "", "" if flag and 10 else "", "" if flag and 11 else "", "" if flag and 12 else "") + " FROM foos", tuple[int])
+```
+
+## Equal texts still stop past the limit
+
+Thirteen parameters give 14 texts in 8192 ways. The ways are counted, as each binds the
+parameters differently.
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def find(a: Literal["", " "], b: Literal["", " "], c: Literal["", " "], d: Literal["", " "], e: Literal["", " "], f: Literal["", " "], g: Literal["", " "], h: Literal["", " "], i: Literal["", " "], j: Literal["", " "], k: Literal["", " "], l: Literal["", " "], m: Literal["", " "]) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + a + b + c + d + e + f + g + h + i + j + k + l + m, tuple[int])
+
+
+def arms(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool, i: bool, j: bool, k: bool, l: bool, m: bool, n: bool, o: bool) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(sql.SQL("SELECT 1{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}").format(sql.SQL("") if a else sql.SQL(""), sql.SQL("") if b else sql.SQL(""), sql.SQL("") if c else sql.SQL(""), sql.SQL("") if d else sql.SQL(""), sql.SQL("") if e else sql.SQL(""), sql.SQL("") if f else sql.SQL(""), sql.SQL("") if g else sql.SQL(""), sql.SQL("") if h else sql.SQL(""), sql.SQL("") if i else sql.SQL(""), sql.SQL("") if j else sql.SQL(""), sql.SQL("") if k else sql.SQL(""), sql.SQL("") if l else sql.SQL(""), sql.SQL("") if m else sql.SQL(""), sql.SQL("") if n else sql.SQL(""), sql.SQL("") if o else sql.SQL("")), tuple[int])
+```
+
 ## A `max-query-variants` over 4096 raises the limit
 
 ```toml
