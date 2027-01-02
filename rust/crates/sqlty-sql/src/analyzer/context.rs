@@ -72,7 +72,7 @@ impl<'a> Analyzer<'a> {
             diag: Diagnostics::default(),
             outer: empty.outer,
             merged: empty.merged,
-            facts: Facts::default(),
+            facts: Facts::empty(),
             explain: None,
             source: None,
             view_names: Rc::default(),

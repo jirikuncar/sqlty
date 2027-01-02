@@ -375,11 +375,7 @@ impl Analyzer<'_> {
                         .filter(move |c| !listed.contains(&c.name))
                         .filter(|c| {
                             c.default.as_ref().is_some_and(|default| {
-                                non_null(quiet.nullability(
-                                    default,
-                                    &Scope::new(),
-                                    &Facts::default(),
-                                ))
+                                non_null(quiet.nullability(default, &Scope::new(), &Facts::empty()))
                             })
                         })
                         .map(|c| c.name.clone())

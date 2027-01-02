@@ -107,7 +107,7 @@ impl Collector {
         Collector {
             hints,
             diag: Diagnostics::default(),
-            facts: Facts::default(),
+            facts: Facts::empty(),
             param_nulls: Rc::default(),
         }
     }

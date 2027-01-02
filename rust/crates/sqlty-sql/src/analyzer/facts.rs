@@ -29,7 +29,7 @@ pub(super) struct Joins {
 
 type MatchedKeys = FxHashMap<String, Vec<Vec<(String, String)>>>;
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(super) struct Facts {
     null_extended: Rc<FxHashMap<String, usize>>,
     non_null: Layers<()>,
@@ -56,36 +56,7 @@ pub(super) struct Facts {
 }
 
 thread_local! {
-    static NOTHING: Facts = Facts {
-        null_extended: Rc::default(),
-        non_null: Layers::default(),
-        present: Rc::default(),
-        matched: Rc::default(),
-        full: Rc::default(),
-        natural: Rc::default(),
-        non_null_exprs: Rc::default(),
-        group_exprs: Rc::default(),
-        any_non_null: Rc::default(),
-        grouped: false,
-        by_sets: false,
-        one_group: false,
-        given_rows: false,
-        lockstep: false,
-        rolled_up: Rc::default(),
-        rolled_up_merged: Rc::default(),
-        rolled_up_exprs: Rc::default(),
-        values: Layers::default(),
-        null: Layers::default(),
-        contradicted: false,
-        cases: Rc::default(),
-        relies_on_checks: false,
-    };
-}
-
-impl Default for Facts {
-    fn default() -> Self {
-        NOTHING.with(Clone::clone)
-    }
+    static EMPTY: Facts = Facts::default();
 }
 
 const OUTER: &str = " (outer)";
@@ -129,6 +100,10 @@ impl Shadow {
 }
 
 impl Facts {
+    pub(super) fn empty() -> Self {
+        EMPTY.with(Clone::clone)
+    }
+
     pub(super) fn join(&mut self, extended: Vec<String>) {
         if !extended.is_empty() {
             let counts = Rc::make_mut(&mut self.null_extended);

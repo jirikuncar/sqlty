@@ -31,9 +31,9 @@ fn a_join_stays_under_its_allocation_cap() {
         .map(|n| format!("CREATE TABLE t{n} (id INT PRIMARY KEY, next_id INT NOT NULL);"))
         .collect();
     let (schema, _) = load_schema_with_skipped(&tables, "postgres");
-    let allocations = |joins: usize| {
+    let allocations = |kind: &str, joins: usize| {
         let joined: String = (1..=joins)
-            .map(|n| format!(" JOIN t{n} ON t{n}.id = t{}.next_id", n - 1))
+            .map(|n| format!(" {kind} t{n} ON t{n}.id = t{}.next_id", n - 1))
             .collect();
         let sql = format!("SELECT t0.id FROM t0{joined}");
         let analyzed = || analyze_select(&sql, "postgres", Some(&schema)).unwrap();
@@ -42,6 +42,8 @@ fn a_join_stays_under_its_allocation_cap() {
         analyzed();
         ALLOCATIONS.with(Cell::get) - before
     };
-    let per_join = (allocations(16) - allocations(4)) / 12;
-    assert!(per_join < 90, "{per_join} allocations per join");
+    for (kind, cap) in [("JOIN", 90), ("LEFT JOIN", 95)] {
+        let per_join = (allocations(kind, 16) - allocations(kind, 4)) / 12;
+        assert!(per_join < cap, "{per_join} allocations per {kind}");
+    }
 }

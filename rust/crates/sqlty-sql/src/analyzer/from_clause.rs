@@ -47,7 +47,7 @@ fn kept_ons(from: &[TableWithJoins]) -> Conditions<'_> {
 
 impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
-        if self.outer.is_empty() && self.facts == Facts::default() {
+        if self.outer.is_empty() && self.facts == Facts::empty() {
             return self.scope_within(from, self);
         }
         let shadow = Shadow::of(from);
@@ -269,7 +269,7 @@ impl<'a> Analyzer<'a> {
         before: &mut Option<(Facts, Conditions<'f>)>,
     ) -> Facts {
         if !self.reads_siblings(factor) {
-            return Facts::default();
+            return Facts::empty();
         }
         let (facts, conditions) =
             before.get_or_insert_with(|| (self.joined_facts(from), kept_ons(from)));
