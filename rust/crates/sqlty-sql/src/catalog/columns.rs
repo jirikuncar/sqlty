@@ -28,6 +28,7 @@ pub(super) struct RawColumn {
     pub(super) key_position: usize,
     pub(super) values: Option<Vec<Value>>,
     pub(super) collated: bool,
+    pub(super) inherited: bool,
     pub(super) invisible: bool,
     pub(super) at: std::ops::Range<u32>,
     pub(super) number: u32,
@@ -172,6 +173,7 @@ pub(super) fn raw_column(column: &ColumnDef, dialect: SqlDialect) -> RawColumn {
         })
         .reduce(|a, b| values::intersect(a, &b));
     let mut raw = RawColumn {
+        inherited: false,
         name,
         ident: match column.name.quote_style {
             Some(_) => column.name.to_string(),

@@ -6,11 +6,12 @@ use std::rc::Rc;
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
     Join, JoinConstraint, JoinOperator, ObjectName, Spanned, TableAlias, TableFactor,
-    TableWithJoins,
+    TableInheritance, TableWithJoins,
 };
 use sqlparser::tokenizer::Span;
 
-use crate::catalog::fold;
+use crate::catalog::{fold, SchemaColumn};
+use crate::column::Nulls;
 
 use super::context::Rows;
 use super::dialect::SqlDialect;
@@ -21,6 +22,7 @@ use super::names::{alias_name, object_name, table_key};
 pub(super) struct Source {
     pub(super) reference: String,
     pub(super) table: Table,
+    pub(super) only: bool,
     pub(super) span: Span,
     pub(super) renames: Option<Rc<Renames>>,
     pub(super) rows: Option<Rows>,
@@ -56,10 +58,23 @@ impl Source {
         Source {
             reference,
             table: Table::Named(key),
+            only: false,
             span: Span::empty(),
             renames: None,
             rows: None,
         }
+    }
+
+    pub(super) fn only(self, only: bool) -> Self {
+        Source { only, ..self }
+    }
+
+    pub(super) fn nulls(&self, column: &SchemaColumn) -> Nulls {
+        Nulls::declared(self.reads_not_null(column))
+    }
+
+    pub(super) fn reads_not_null(&self, column: &SchemaColumn) -> bool {
+        column.reads_not_null() || (self.only && column.not_null)
     }
 
     pub(super) fn at(self, span: Span) -> Self {
@@ -308,10 +323,14 @@ pub(super) fn table_source(factor: &TableFactor, dialect: SqlDialect) -> Source 
             name,
             alias,
             args: None,
+            inheritance,
             ..
         } => {
+            let only = matches!(inheritance, Some(TableInheritance::Only { .. }));
             let key = table_key(name, dialect).into_owned();
-            Source::named(written_reference(name, alias.as_ref()), key).at(written_at(factor))
+            Source::named(written_reference(name, alias.as_ref()), key)
+                .only(only)
+                .at(written_at(factor))
         }
         other => opaque_source(other),
     }
@@ -389,6 +408,7 @@ pub(super) fn opaque_source(factor: &TableFactor) -> Source {
     Source {
         reference,
         table: Table::Opaque(description),
+        only: false,
         span: written_at(factor),
         renames: None,
         rows: None,

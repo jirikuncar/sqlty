@@ -190,7 +190,7 @@ pub(super) fn rename_columns(columns: &mut [Column], alias: &TableAlias, dialect
     }
 }
 
-pub(super) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
+pub(crate) fn called(factor: &TableFactor) -> Option<(&ObjectName, &[FunctionArg])> {
     match factor {
         TableFactor::Table { name, args, .. } => Some((name, &args.as_ref()?.args)),
         TableFactor::Function { name, args, .. } => Some((name, args)),

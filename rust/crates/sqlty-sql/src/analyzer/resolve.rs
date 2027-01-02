@@ -16,7 +16,7 @@ use super::context::{Analyzer, Rows};
 use super::dialect::SqlDialect;
 use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
-use super::names::table_key;
+use super::names::{called, table_key};
 use super::sources::{relations, Meant, Named, Scope, Source, Table};
 use super::suggest;
 use super::typed::Typed;
@@ -57,7 +57,7 @@ fn sources<'s>(scope: &'s Scope, outer: &'s Scope) -> impl Iterator<Item = &'s S
 
 pub(super) enum ColumnRef<'s, 'c> {
     Virtual { column: &'s Column, local: bool },
-    Schema(&'c SchemaColumn),
+    Schema(&'c SchemaColumn, &'s Source),
     System(Typed),
 }
 
@@ -65,7 +65,7 @@ impl ColumnRef<'_, '_> {
     pub(super) fn typed(&self, dialect: SqlDialect) -> Typed {
         match self {
             ColumnRef::Virtual { column, .. } => column.typed(dialect),
-            ColumnRef::Schema(column) => column.typed(dialect),
+            ColumnRef::Schema(column, _) => column.typed(dialect),
             ColumnRef::System(typed) => typed.clone(),
         }
     }
@@ -73,7 +73,7 @@ impl ColumnRef<'_, '_> {
     pub(super) fn nulls(&self) -> Nulls {
         match self {
             ColumnRef::Virtual { column, .. } => column.nulls(),
-            ColumnRef::Schema(column) => Nulls::declared(column.not_null),
+            ColumnRef::Schema(column, source) => source.nulls(column),
             ColumnRef::System(_) => Nulls::declared(true),
         }
     }
@@ -145,13 +145,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn check_table_function(&self, factor: &TableFactor) -> bool {
-        let (TableFactor::Table {
-            name,
-            args: Some(_),
-            ..
-        }
-        | TableFactor::Function { name, .. }) = factor
-        else {
+        let Some((name, _)) = called(factor) else {
             return false;
         };
         let builtin = self.builtin_name(name);
@@ -259,7 +253,7 @@ impl<'a> Analyzer<'a> {
             });
         }
         match self.schema.column(table, column)? {
-            Some(col) => Some(ColumnRef::Schema(col)),
+            Some(col) => Some(ColumnRef::Schema(col, source)),
             None => self.system_column(column).map(ColumnRef::System),
         }
     }
@@ -268,7 +262,7 @@ impl<'a> Analyzer<'a> {
         let label = || format!("{table}.{column}");
         match found {
             ColumnRef::Virtual { local: false, .. } => Origin::View(label()),
-            ColumnRef::Schema(_) => Origin::Schema(label()),
+            ColumnRef::Schema(..) => Origin::Schema(label()),
             ColumnRef::Virtual { .. } | ColumnRef::System(_) => Origin::Local,
         }
     }
@@ -299,7 +293,7 @@ impl<'a> Analyzer<'a> {
 
     fn name_reference(&self, resolved: &Resolved<'_, '_>) {
         let (table, column) = (&*resolved.table, &*resolved.column);
-        let deprecated = matches!(resolved.found, ColumnRef::Schema(_))
+        let deprecated = matches!(resolved.found, ColumnRef::Schema(..))
             && self.schema.deprecation(table, column).is_some();
         let names = [
             Highlight::Column { deprecated },
@@ -495,7 +489,7 @@ impl<'a> Analyzer<'a> {
     pub(super) fn source_column_name(&self, expr: &Expr, scope: &Scope) -> Option<String> {
         match self.resolve_reference(expr, scope)?.found {
             ColumnRef::Virtual { column, .. } => Some(column.name.clone()),
-            ColumnRef::Schema(column) => Some(column.output_name()),
+            ColumnRef::Schema(column, _) => Some(column.output_name()),
             ColumnRef::System(_) => None,
         }
     }
@@ -519,7 +513,7 @@ impl<'a> Analyzer<'a> {
         scope: &'r Scope,
     ) -> Option<(Resolved<'r, 'a>, &'a SchemaColumn)> {
         let found = self.resolve_reference(expr, scope)?;
-        let ColumnRef::Schema(column) = found.found else {
+        let ColumnRef::Schema(column, _) = found.found else {
             return None;
         };
         Some((found, column))
@@ -527,7 +521,7 @@ impl<'a> Analyzer<'a> {
 
     pub(super) fn checked_values(&self, expr: &Expr, scope: &Scope) -> Option<ValueSet> {
         match self.find_reference(expr, scope)?.found {
-            ColumnRef::Schema(column) => column.checked.as_deref().cloned(),
+            ColumnRef::Schema(column, _) => column.checked.as_deref().cloned(),
             _ => None,
         }
     }
@@ -555,7 +549,7 @@ impl<'a> Analyzer<'a> {
                 if resolved.ambiguous {
                     self.report_repeated_alias(&resolved);
                 }
-                if matches!(resolved.found, ColumnRef::Schema(_))
+                if matches!(resolved.found, ColumnRef::Schema(..))
                     && resolved.reference != "excluded"
                 {
                     self.check_deprecated(&resolved.table, &resolved.column);
@@ -954,7 +948,7 @@ impl<'a> Analyzer<'a> {
                         renamed_label(source, &col.name, &col.ident),
                         reference,
                         Some(&col.sql_type),
-                        Nullability::declared(col.not_null),
+                        Nullability::declared(source.reads_not_null(col)),
                     )
                     .described(declared.and_then(|declared| declared.column_comment(at)))
                 }));

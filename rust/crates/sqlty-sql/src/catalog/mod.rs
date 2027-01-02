@@ -1,6 +1,7 @@
 mod alter;
 mod column_index;
 mod columns;
+mod dependents;
 mod index;
 mod joins;
 mod keys;
@@ -61,6 +62,7 @@ pub struct SchemaColumn {
     /// Declared `NOT NULL`, `PRIMARY KEY` or an identity / `serial` column: a read of it
     /// is non-null unless an outer join makes it nullable.
     pub not_null: bool,
+    pub(crate) null_in_children: bool,
     /// Whether an INSERT that leaves the column out still gives it a value: a `DEFAULT`,
     /// `serial`, identity, generated or auto-increment column, or SQLite's rowid.
     pub has_default: bool,

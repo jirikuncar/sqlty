@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
@@ -13,6 +14,7 @@ use super::columns::{
     add_proofs, add_values, apply_check, discriminating, mark_primary_key, nonnull_groups,
     raw_column, unique_columns, unique_key, RawColumn,
 };
+use super::dependents::{gone_from, lost_columns, lost_keys};
 use super::losses::{lost_values, proves_less};
 use super::names::{fold, parts};
 use super::policies;
@@ -59,7 +61,18 @@ impl Loader {
         let mut root = root.clone();
         let mut rename = None;
         let mut failed = None;
+        let at = self.stamp();
+        let bare = key.split_once('.').map_or(key.as_str(), |(_, name)| name);
+        let (mut keys, mut columns) = (Vec::new(), Vec::new());
         for op in &alter.operations {
+            keys.push(lost_keys(&root, bare, op, self.dialect));
+            columns.extend(lost_columns(&root, op, self.dialect));
+            if let Some(known) = self.change_parents(&mut root, &key, op, path) {
+                match known {
+                    true => continue,
+                    false => return false,
+                }
+            }
             if let AlterTableOperation::AddConstraint {
                 constraint: TableConstraint::ForeignKey(fk),
                 not_valid,
@@ -112,15 +125,18 @@ impl Loader {
         if alter.operations.iter().any(row_security) {
             root.row_security_at = self.at.clone();
         }
+        let columns: Arc<[String]> = columns.into();
         let mut changed = vec![(key.clone(), root)];
         if !alter.only {
+            let dropped = self.dropped_in_children(&key, &columns);
             let children = self.descendants(&key).into_iter().filter_map(|child| {
                 let table = self.relations.get(&child)?.table()?.clone();
                 Some((child, table))
             });
             for (child, mut table) in children {
                 for op in alter.operations.iter().filter(|op| !row_security(op)) {
-                    let _ = alter_op(&mut table, &child, op, false, &mut None, self.dialect);
+                    let op = inherited_op(op, dropped.get(&child), self.dialect);
+                    let _ = alter_op(&mut table, &child, &op, false, &mut None, self.dialect);
                 }
                 changed.push((child, table));
             }
@@ -135,6 +151,15 @@ impl Loader {
         let drops = unnamed || alter.operations.iter().any(may_prove_less);
         let mut values = Some(FxHashSet::default());
         for (name, mut table) in changed {
+            if let (true, Some(Rel::Table(old))) = (name != key, self.relations.get(&name)) {
+                let gone = gone_from(old, &table, &columns);
+                self.lose_columns(at, &name, &gone);
+            } else {
+                self.lose_columns(at, &name, &columns);
+            }
+            for lost in keys.iter().filter(|_| name == key || table.partition) {
+                self.lose_keys(at, &name, lost);
+            }
             table.unknown |= unsupported;
             if renames {
                 self.outdate_readers(&name);
@@ -150,26 +175,51 @@ impl Loader {
         }
         self.forget_view_values(values.as_ref());
         if let Some(new_name) = rename {
-            let new_key = self.rename_relation(&key, &new_name, path);
-            if self.inherited.contains(&key) {
-                self.inherited.insert(new_key.clone());
-                for rel in self.relations.values_mut() {
-                    if let Rel::Table(table) = rel {
-                        if table.parents.contains(&key) {
-                            for parent in &mut Arc::make_mut(table).parents {
-                                if *parent == key {
-                                    parent.clone_from(&new_key);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            self.rename_relation(&key, &new_name, path);
         }
         true
     }
 
-    fn rename_relation(&mut self, key: &str, name: &ObjectName, path: &[String]) -> String {
+    fn change_parents(
+        &mut self,
+        root: &mut RawTable,
+        key: &str,
+        op: &AlterTableOperation,
+        path: &[String],
+    ) -> Option<bool> {
+        let (AlterTableOperation::Inherit { parent: name }
+        | AlterTableOperation::NoInherit { parent: name }
+        | AlterTableOperation::DetachPartitionOf {
+            partition: name, ..
+        }) = op
+        else {
+            return None;
+        };
+        let Some(other) = self.table_key(&parts(name, self.dialect), path) else {
+            return Some(false);
+        };
+        match op {
+            AlterTableOperation::Inherit { .. } => root.parents.push(other),
+            AlterTableOperation::NoInherit { .. } => {
+                self.leave_parents(key, std::slice::from_ref(&other));
+                root.parents.retain(|own| *own != other);
+                self.own_columns(root);
+            }
+            _ => {
+                self.leave_parents(&other, &[key.to_string()]);
+                self.change_table(other, |table| {
+                    table.parents.clear();
+                    table.partition = false;
+                    for column in &mut table.columns {
+                        column.inherited = false;
+                    }
+                });
+            }
+        }
+        Some(true)
+    }
+
+    fn rename_relation(&mut self, key: &str, name: &ObjectName, path: &[String]) {
         let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
         let new_key = match parts(name, self.dialect).as_slice() {
             [only] => format!("{schema}.{only}"),
@@ -177,8 +227,7 @@ impl Loader {
         };
         self.move_relation(key, &new_key);
         self.refresh_relation(key.to_string());
-        self.refresh_relation(new_key.clone());
-        new_key
+        self.refresh_relation(new_key);
     }
 
     pub(super) fn add_not_null(
@@ -223,7 +272,7 @@ impl Loader {
         true
     }
 
-    fn note_losses(
+    pub(super) fn note_losses(
         &mut self,
         key: &str,
         (old, new): (&RawTable, &RawTable),
@@ -252,10 +301,7 @@ impl Loader {
             self.change_table(key.clone(), |table| {
                 drop_check(table, constraint, dialect);
                 for fk in &mut table.foreign_keys {
-                    fk.immediate &= match &fk.name {
-                        Some(name) => name != constraint,
-                        None => *constraint != format!("{bare}_{}_fkey", fk.key.columns.join("_")),
-                    };
+                    fk.immediate &= !fk.is_named(constraint, bare);
                 }
             });
             let new = self.relations.get(&key).and_then(Rel::table).cloned();
@@ -277,7 +323,7 @@ impl Loader {
         let Some((key, table)) = self.table_of(name, path) else {
             return false;
         };
-        if !only && self.inherited.contains(&key) {
+        if !only && self.children.contains_key(&key) {
             return false;
         }
         let has = |column: &Ident| {
@@ -555,11 +601,13 @@ pub(super) fn alter_op(
             ..
         } => {
             if position(table, &column_def.name).is_none() {
-                place(
-                    table,
-                    raw_column(column_def, dialect),
-                    column_position.as_ref(),
-                )?;
+                let mut column = raw_column(column_def, dialect);
+                column.inherited = !strict;
+                if column.primary_key {
+                    forget_primary_key(table);
+                }
+                table.own_checks |= column_has_own_check(column_def);
+                place(table, column, column_position.as_ref())?;
                 named_not_null(table, column_def, dialect);
                 table.unique.extend(unique_columns(column_def, dialect));
                 let bare = key.split_once('.').map_or(key, |(_, name)| name);
@@ -706,6 +754,7 @@ pub(super) fn alter_op(
             constraint: TableConstraint::PrimaryKey(pk),
             ..
         } => {
+            forget_primary_key(table);
             for (position, index_column) in pk.columns.iter().enumerate() {
                 mark_primary_key(
                     &mut table.columns,
@@ -724,10 +773,13 @@ pub(super) fn alter_op(
                 .unique
                 .extend(unique_key(name, &unique.columns, dialect));
         }
+        AlterTableOperation::AddConstraint { constraint, .. }
+            if !strict && is_own_check(constraint) => {}
         AlterTableOperation::AddConstraint {
             constraint: TableConstraint::Check(check),
             not_valid: false,
         } => {
+            table.own_checks |= check.no_inherit;
             apply_check(&mut table.columns, &check.expr, dialect);
             add_proofs(table, &check.expr, dialect);
             let bare = key.split_once('.').map_or(key, |(_, name)| name);
@@ -746,8 +798,13 @@ pub(super) fn alter_op(
         }
         AlterTableOperation::RenameConstraint { old_name, new_name } => {
             let old_name = fold(old_name, dialect);
-            for constraint in table.not_null.iter_mut().filter(|c| c.name == old_name) {
-                constraint.name = fold(new_name, dialect);
+            let not_null = table.not_null.iter_mut().map(|c| &mut c.name);
+            let unique = table.unique.iter_mut().filter_map(|key| key.name.as_mut());
+            let foreign = table.foreign_keys.iter_mut();
+            let foreign = foreign.filter_map(|fk| fk.name.as_mut());
+            let names = not_null.chain(unique).chain(foreign);
+            for name in names.filter(|name| **name == old_name) {
+                *name = fold(new_name, dialect);
             }
         }
         AlterTableOperation::DropIndex { name } => drop_index(table, &fold(name, dialect)),
@@ -792,6 +849,46 @@ fn may_prove_less(op: &AlterTableOperation) -> bool {
     )
 }
 
+fn inherited_op<'a>(
+    op: &'a AlterTableOperation,
+    dropped: Option<&FxHashSet<&str>>,
+    dialect: SqlDialect,
+) -> Cow<'a, AlterTableOperation> {
+    let AlterTableOperation::DropColumn {
+        has_column_keyword,
+        column_names,
+        if_exists,
+        drop_behavior,
+    } = op
+    else {
+        return Cow::Borrowed(op);
+    };
+    let goes = |name: &&Ident| {
+        dropped.is_some_and(|dropped| dropped.contains(fold(name, dialect).as_str()))
+    };
+    Cow::Owned(AlterTableOperation::DropColumn {
+        has_column_keyword: *has_column_keyword,
+        column_names: column_names.iter().filter(goes).cloned().collect(),
+        if_exists: *if_exists,
+        drop_behavior: *drop_behavior,
+    })
+}
+
+fn forget_primary_key(table: &mut RawTable) {
+    for column in &mut table.columns {
+        column.primary_key = false;
+    }
+}
+
+pub(super) fn is_own_check(constraint: &TableConstraint) -> bool {
+    matches!(constraint, TableConstraint::Check(check) if check.no_inherit)
+}
+
+pub(super) fn column_has_own_check(column: &ColumnDef) -> bool {
+    let mut options = column.options.iter();
+    options.any(|o| matches!(&o.option, ColumnOption::Check(check) if check.no_inherit))
+}
+
 fn forget_names(table: &mut RawTable) {
     if let Some(named) = table.named_checks.as_deref_mut() {
         named.unsure = true;
@@ -819,7 +916,7 @@ fn drop_checks_reading(table: &mut RawTable, column: &str, dialect: SqlDialect) 
     }
 }
 
-fn forget_every_check(table: &mut RawTable) {
+pub(super) fn forget_every_check(table: &mut RawTable) {
     for column in &mut table.columns {
         column.values = None;
     }
