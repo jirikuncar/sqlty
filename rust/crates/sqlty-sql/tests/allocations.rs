@@ -26,8 +26,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn analysis_allocations(sql: &str, schema: &Schema) -> usize {
-    let analyzed = || analyze_select(sql, "postgres", Some(schema)).unwrap();
-    analyzed();
+    let analyzed = || analyze_select(sql, "postgres", Some(schema)).is_some();
+    assert!(analyzed(), "{sql}");
     let before = ALLOCATIONS.with(Cell::get);
     analyzed();
     ALLOCATIONS.with(Cell::get) - before

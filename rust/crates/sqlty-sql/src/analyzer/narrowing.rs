@@ -419,8 +419,7 @@ impl<'a> Analyzer<'a> {
                 for (column, constant) in [(left, right), (right, left)] {
                     let constants = std::slice::from_ref(&**constant);
                     let compared = self.compared_values(column, constants, scope);
-                    let kept = compared.and_then(|compared| compared.kept(*op == Eq));
-                    learned.limit(kept);
+                    learned.limit(compared.and_then(|compared| compared.kept(*op == Eq)));
                 }
                 learned
             }
@@ -435,8 +434,7 @@ impl<'a> Analyzer<'a> {
                     learned = learned.union(self.proven_row(inner, scope));
                 }
                 let compared = self.compared_values(inner, list, scope);
-                let kept = compared.and_then(|compared| compared.kept(!negated));
-                learned.limit(kept);
+                learned.limit(compared.and_then(|compared| compared.kept(!negated)));
                 learned
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)

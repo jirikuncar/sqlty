@@ -237,11 +237,13 @@ impl Facts {
 
     pub(super) fn lift(mut self, proven: Learned) -> Self {
         let rolled_up = Rc::make_mut(&mut self.rolled_up);
-        proven.columns.iter().for_each(|(reference, column)| {
-            if let Some(columns) = rolled_up.get_mut(reference) {
-                columns.remove(column);
-            }
-        });
+        Rc::unwrap_or_clone(proven.columns)
+            .into_iter()
+            .for_each(|(reference, column)| {
+                if let Some(columns) = rolled_up.get_mut(&reference) {
+                    columns.remove(&column);
+                }
+            });
         if !self.rolled_up_merged.is_disjoint(&proven.any) {
             Rc::make_mut(&mut self.rolled_up_merged).retain(|keys| !proven.any.contains(keys));
         }
@@ -348,8 +350,14 @@ fn unite<T: Clone + Eq + Hash>(into: &mut Rc<FxHashSet<T>>, mut other: Rc<FxHash
 }
 
 fn keep<T: Clone + Eq + Hash>(known: &mut Rc<FxHashSet<T>>, kept: impl Fn(&T) -> bool) {
-    if !known.iter().all(&kept) {
+    if !known.is_empty() {
         Rc::make_mut(known).retain(kept);
+    }
+}
+
+fn keep_common<T: Clone + Eq + Hash>(known: &mut Rc<FxHashSet<T>>, other: &FxHashSet<T>) {
+    if !known.is_subset(other) {
+        keep(known, |item| other.contains(item));
     }
 }
 
@@ -428,7 +436,7 @@ impl Learned {
         keep(&mut self.present, &kept);
         keep(&mut self.null, |(r, _)| kept(r));
         self.any.retain(|any| any.iter().all(|(r, _)| kept(r)));
-        if !self.values.keys().all(&kept) {
+        if !self.values.is_empty() {
             Rc::make_mut(&mut self.values).retain(|r, _| kept(r));
         }
         self.exprs = Rc::default();
@@ -470,10 +478,10 @@ impl Learned {
     }
 
     fn intersect(mut self, other: &Learned) -> Learned {
-        keep(&mut self.columns, |pair| other.columns.contains(pair));
-        keep(&mut self.present, |r| other.present.contains(r));
-        keep(&mut self.exprs, |expr| other.exprs.contains(expr));
-        keep(&mut self.null, |pair| other.null.contains(pair));
+        keep_common(&mut self.columns, &other.columns);
+        keep_common(&mut self.present, &other.present);
+        keep_common(&mut self.exprs, &other.exprs);
+        keep_common(&mut self.null, &other.null);
         self.any.retain(|any| other.any.contains(any));
         self.relies_on_checks |= other.relies_on_checks;
         self
