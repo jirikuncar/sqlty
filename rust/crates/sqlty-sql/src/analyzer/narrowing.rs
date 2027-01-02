@@ -1,5 +1,6 @@
 use sqlparser::ast::InTarget;
 use std::ops::ControlFlow;
+use std::rc::Rc;
 
 use sqlparser::ast::{
     visit_expressions_mut, BinaryOperator, Expr, Ident, JoinConstraint, JoinOperator, Query,
@@ -9,7 +10,7 @@ use sqlparser::ast::{
 use super::ast::{row_items, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::facts::{merge, restrict, restricted, shown, ColumnValues, Facts, Learned};
+use super::facts::{merge, restricted, shown, ColumnValues, Facts, Learned};
 use super::functions::{function_name, positional_args};
 use super::hashing::ExprKey;
 use super::inference::{Aggregate, FunctionNullability};
@@ -22,7 +23,6 @@ use crate::column::Column;
 use crate::diagnostics::NameDiagnostic;
 use crate::rule_patterns::{given, judged, shape, Known, UNLISTED};
 use crate::values::{Value, ValueSet};
-use rustc_hash::FxHashSet;
 
 const MAX_CASES: usize = 32;
 const MAX_ARMS: usize = 8;
@@ -65,7 +65,11 @@ fn per_value(arm: Learned, split: Vec<ColumnValues>) -> Vec<Learned> {
             let single = values
                 .into_iter()
                 .map(|value| Learned {
-                    values: restricted([(reference.clone(), column.clone(), vec![value])]),
+                    values: Rc::new(restricted([(
+                        reference.clone(),
+                        column.clone(),
+                        vec![value],
+                    )])),
                     ..Learned::default()
                 })
                 .collect();
@@ -367,7 +371,8 @@ impl<'a> Analyzer<'a> {
             {
                 let mut learned = Learned::default();
                 if let Some((reference, _, column)) = self.locate_column(inner, scope) {
-                    (learned.null).insert((reference.into_owned(), column.into_owned()));
+                    Rc::make_mut(&mut learned.null)
+                        .insert((reference.into_owned(), column.into_owned()));
                 }
                 learned
             }
@@ -415,7 +420,7 @@ impl<'a> Analyzer<'a> {
                     let constants = std::slice::from_ref(&**constant);
                     let compared = self.compared_values(column, constants, scope);
                     let kept = compared.and_then(|compared| compared.kept(*op == Eq));
-                    restrict(&mut learned.values, kept);
+                    learned.limit(kept);
                 }
                 learned
             }
@@ -431,7 +436,7 @@ impl<'a> Analyzer<'a> {
                 }
                 let compared = self.compared_values(inner, list, scope);
                 let kept = compared.and_then(|compared| compared.kept(!negated));
-                restrict(&mut learned.values, kept);
+                learned.limit(kept);
                 learned
             }
             Expr::IsDistinctFrom(left, right) | Expr::IsNotDistinctFrom(left, right)
@@ -463,7 +468,9 @@ impl<'a> Analyzer<'a> {
         };
         let compared = self.compared_values(column, constants, scope);
         Learned {
-            values: restricted(compared.and_then(|compared| compared.kept(false))),
+            values: Rc::new(restricted(
+                compared.and_then(|compared| compared.kept(false)),
+            )),
             ..Learned::default()
         }
     }
@@ -573,26 +580,9 @@ impl<'a> Analyzer<'a> {
         };
         let Ok((inner, sources)) = self.correlated(scope).scope_of(&select.from);
         let outer = |reference: &String| !sources.reads(reference) && scope.reads(reference);
-        let learned = inner.learn(selection, true, &sources);
-        Learned {
-            columns: learned
-                .columns
-                .into_iter()
-                .filter(|(r, _)| outer(r))
-                .collect(),
-            present: learned.present.into_iter().filter(|r| outer(r)).collect(),
-            exprs: FxHashSet::default(),
-            any: (learned.any.into_iter())
-                .filter(|any| any.iter().all(|(r, _)| outer(r)))
-                .collect(),
-            values: learned
-                .values
-                .into_iter()
-                .filter(|(r, _)| outer(r))
-                .collect(),
-            null: learned.null.into_iter().filter(|(r, _)| outer(r)).collect(),
-            relies_on_checks: learned.relies_on_checks,
-        }
+        let mut learned = inner.learn(selection, true, &sources);
+        learned.retain(outer);
+        learned
     }
 
     fn is_strict_call(&self, name: &str, args: &[&Expr], scope: &Scope) -> bool {
@@ -628,19 +618,19 @@ impl<'a> Analyzer<'a> {
             Expr::Identifier(_) | Expr::CompoundIdentifier(_) => {
                 if let Some(any) = self.merged_key(expr, scope) {
                     if let [(reference, _)] = any.as_slice() {
-                        learned.present.insert(reference.clone());
+                        Rc::make_mut(&mut learned.present).insert(reference.clone());
                     }
                     learned.any.insert(any);
                     return learned;
                 }
                 if let Some((reference, _, column)) = self.locate_column(expr, scope) {
                     let reference = reference.into_owned();
-                    learned.present.insert(reference.clone());
-                    learned.columns.insert((reference, column.into_owned()));
+                    Rc::make_mut(&mut learned.present).insert(reference.clone());
+                    Rc::make_mut(&mut learned.columns).insert((reference, column.into_owned()));
                 } else if let (Some(_), Expr::Identifier(ident)) =
                     (self.whole_row_table(expr, scope), expr)
                 {
-                    learned.present.insert(fold(ident, self.dialect));
+                    Rc::make_mut(&mut learned.present).insert(fold(ident, self.dialect));
                 }
                 return learned;
             }
@@ -680,7 +670,7 @@ impl<'a> Analyzer<'a> {
                 ..
             } => return self.proven(inner, scope).union(self.proven(pattern, scope)),
             Expr::Function(func) => {
-                learned.exprs.insert(ExprKey::of(expr));
+                Rc::make_mut(&mut learned.exprs).insert(ExprKey::of(expr));
                 let args = positional_args(&func.args);
                 let of_rows = self.per_group && self.is_aggregate(expr);
                 if func.over.is_none()
@@ -695,7 +685,7 @@ impl<'a> Analyzer<'a> {
             }
             _ => {}
         }
-        learned.exprs.insert(ExprKey::of(expr));
+        Rc::make_mut(&mut learned.exprs).insert(ExprKey::of(expr));
         learned
     }
 
@@ -728,7 +718,7 @@ impl<'a> Analyzer<'a> {
         for key in ExprKey::chain(expr) {
             match first {
                 Expr::BinaryOp { left, op, right } if !matches!(op, And | Or | Xor | Spaceship) => {
-                    learned.exprs.insert(key);
+                    Rc::make_mut(&mut learned.exprs).insert(key);
                     learned = learned.union(self.proven(right, scope));
                     first = left;
                 }
