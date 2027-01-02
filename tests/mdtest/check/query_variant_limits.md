@@ -647,6 +647,15 @@ def find(a: Literal["", " "], b: Literal["", " "], c: Literal["", " "], d: Liter
 def arms(a: bool, b: bool, c: bool, d: bool, e: bool, f: bool, g: bool, h: bool, i: bool, j: bool, k: bool, l: bool, m: bool, n: bool, o: bool) -> list[tuple[int]]:
     # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
     return fetch_all(sql.SQL("SELECT 1{}{}{}{}{}{}{}{}{}{}{}{}{}{}{}").format(sql.SQL("") if a else sql.SQL(""), sql.SQL("") if b else sql.SQL(""), sql.SQL("") if c else sql.SQL(""), sql.SQL("") if d else sql.SQL(""), sql.SQL("") if e else sql.SQL(""), sql.SQL("") if f else sql.SQL(""), sql.SQL("") if g else sql.SQL(""), sql.SQL("") if h else sql.SQL(""), sql.SQL("") if i else sql.SQL(""), sql.SQL("") if j else sql.SQL(""), sql.SQL("") if k else sql.SQL(""), sql.SQL("") if l else sql.SQL(""), sql.SQL("") if m else sql.SQL(""), sql.SQL("") if n else sql.SQL(""), sql.SQL("") if o else sql.SQL("")), tuple[int])
+
+
+def same(text: LiteralString) -> LiteralString:
+    return text
+
+
+def argument(a: Literal["", " "], b: Literal["", " "], c: Literal["", " "], d: Literal["", " "], e: Literal["", " "], f: Literal["", " "], g: Literal["", " "], h: Literal["", " "], i: Literal["", " "], j: Literal["", " "], k: Literal["", " "], l: Literal["", " "], m: Literal["", " "]) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + same(a + b + c + d + e + f + g + h + i + j + k + l + m), tuple[int])
 ```
 
 ## A `max-query-variants` over 4096 raises the limit
