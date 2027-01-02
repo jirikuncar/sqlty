@@ -91,14 +91,27 @@ fn same(text: &str) -> Result<(), TestCaseError> {
         let imports: Vec<_> = found
             .imports
             .into_iter()
-            .map(|i| (i.local, i.original, i.module, i.level))
+            .map(|i| {
+                let module = i.module.map(String::from);
+                (
+                    String::from(i.local),
+                    String::from(i.original),
+                    module,
+                    i.level,
+                )
+            })
+            .collect();
+        let aliases: Vec<_> = found
+            .typing_aliases
+            .into_iter()
+            .map(|(local, original)| (String::from(local), String::from(original)))
             .collect();
         (
             found.names,
             found.attributes,
             imports,
             found.any_calls,
-            found.typing_aliases,
+            aliases,
         )
     });
     let rust = serde_json::to_string(&rust).expect("JSON");

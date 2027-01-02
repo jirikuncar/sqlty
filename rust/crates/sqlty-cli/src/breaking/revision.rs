@@ -156,7 +156,7 @@ impl<W: BorrowMut<Workspace>> Queries for Revision<W> {
                 .to_vec();
             found.push(File {
                 relative: relative(&self.root, &path),
-                text: Arc::from(workspace.text(&path).unwrap_or("")),
+                text: workspace.shared_text(&path).cloned().unwrap_or_default(),
                 module: Some(module),
                 names,
                 nested: (nested.into_iter())

@@ -62,7 +62,7 @@ impl Analyzer<'_> {
         }
         let excluded = |(column, non_null): (&Option<String>, bool)| {
             let column = column.as_deref().filter(|_| non_null)?;
-            Some(("excluded".to_string(), self.column_key(column)))
+            Some(("excluded".to_string(), self.column_key(column).into_owned()))
         };
         Learned::columns(listed.iter().zip(non_null).filter_map(excluded).collect())
     }

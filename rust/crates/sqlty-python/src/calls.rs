@@ -2,7 +2,7 @@
 //! parameter marked `Annotated[str, SQL]`), driver calls ([`crate::drivers`]) and `--sql`
 //! t-strings ([`crate::templates`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use regex::Regex;
 use sqlty_sql::{pattern, Pattern};
@@ -184,9 +184,9 @@ pub fn helper_calls_in<'a, 't>(
         std::borrow::Cow::Owned(Default::default())
     };
     let (functions, modules) = &*targets;
-    let own_names: HashSet<String> = own
+    let own_names: BTreeSet<&str> = own
         .iter()
-        .map(|(name, _)| name.rsplit('.').next().unwrap_or(name).to_string())
+        .map(|(name, _)| name.rsplit('.').next().unwrap_or(name))
         .collect();
     let pattern = match helpers.filter(|_| imported) {
         Some(helpers) => {
@@ -194,25 +194,24 @@ pub fn helper_calls_in<'a, 't>(
             let renamed = functions
                 .iter()
                 .filter(|(_, (_, original))| {
-                    known.contains(original) || own_names.contains(original)
+                    known.contains(original.as_str()) || own_names.contains(original.as_str())
                 })
-                .map(|(local, _)| local);
-            let mut added: Vec<&String> = (own_names.iter().chain(renamed))
+                .map(|(local, _)| local.as_str());
+            let mut added: Vec<&str> = (own_names.iter().copied().chain(renamed))
                 .filter(|name| !known.contains(*name))
                 .collect();
             match added.is_empty() {
                 true => Some(helpers.words()),
                 false => {
-                    added.extend(known);
+                    added.extend(known.iter().map(String::as_str));
                     added.sort();
                     added.dedup();
-                    Some(mentions(&added.into_iter().cloned().collect::<Vec<_>>()))
+                    Some(mentions(&added))
                 }
             }
         }
         None => {
-            let mut names: Vec<String> = own_names.into_iter().collect();
-            names.sort();
+            let names: Vec<&str> = own_names.into_iter().collect();
             Some(mentions(&names))
         }
     }

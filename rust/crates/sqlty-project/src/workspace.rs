@@ -363,7 +363,12 @@ impl Workspace {
 
     /// The text of a read file.
     pub fn text(&self, path: &Path) -> Option<&str> {
-        self.modules.get(path).map(|module| &*module.text)
+        self.shared_text(path).map(|text| &**text)
+    }
+
+    /// The text of a read file, to hold without a copy.
+    pub fn shared_text(&self, path: &Path) -> Option<&Arc<str>> {
+        self.modules.get(path).map(|module| &module.text)
     }
 
     /// The module names a read file is imported by, the first its own.
@@ -849,7 +854,11 @@ impl Workspace {
     }
 
     fn absolute(&self, path: &Path) -> PathBuf {
-        self.flags.cwd.join(path)
+        let length = self.flags.cwd.as_os_str().len() + 1 + path.as_os_str().len();
+        let mut absolute = PathBuf::with_capacity(length);
+        absolute.push(&self.flags.cwd);
+        absolute.push(path);
+        absolute
     }
 
     fn resolved(&self, path: &Path) -> PathBuf {
@@ -860,16 +869,20 @@ impl Workspace {
         if self.files.is_link(&absolute) {
             return self.files.canonical(&absolute);
         }
-        self.resolved_directory(&absolute).join(name)
+        let mut resolved = self.resolved_directory(&absolute);
+        resolved.push(name);
+        resolved
     }
 
     fn resolved_directory(&self, path: &Path) -> PathBuf {
         let directory = parent(path);
         let mut known = self.resolved.lock().unwrap_or_else(PoisonError::into_inner);
-        known
-            .entry(directory.to_path_buf())
-            .or_insert_with(|| self.files.canonical(directory))
-            .clone()
+        if let Some(found) = known.get(directory) {
+            return found.clone();
+        }
+        let found = self.files.canonical(directory);
+        known.insert(directory.to_path_buf(), found.clone());
+        found
     }
 
     fn kind(&self, path: &Path) -> Option<Kind> {
@@ -884,17 +897,20 @@ impl Workspace {
     }
 
     fn decoded(&self, path: &Path) -> Result<String, String> {
-        let Read::Text(data) = self.files.read(&self.absolute(path)) else {
+        let Read::Text(mut data) = self.files.read(&self.absolute(path)) else {
             return Err("unreadable".to_string());
         };
-        let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data);
-        match std::str::from_utf8(data) {
-            Ok(text) => Ok(text.replace("\r\n", "\n").replace('\r', "\n")),
+        if data.starts_with(b"\xef\xbb\xbf") {
+            data.drain(..3);
+        }
+        match String::from_utf8(data) {
+            Ok(text) if text.contains('\r') => Ok(text.replace("\r\n", "\n").replace('\r', "\n")),
+            Ok(text) => Ok(text),
             Err(error) => {
-                let at = error.valid_up_to();
-                let reason = match (error.error_len(), data[at]) {
+                let at = error.utf8_error().valid_up_to();
+                let reason = match (error.utf8_error().error_len(), error.as_bytes().get(at)) {
                     (None, _) => "unexpected end of data",
-                    (Some(_), 0x80..=0xc1 | 0xf5..) => "invalid start byte",
+                    (Some(_), Some(0x80..=0xc1 | 0xf5..)) => "invalid start byte",
                     (Some(_), _) => "invalid continuation byte",
                 };
                 Err(format!("{reason} at byte {at}"))
@@ -981,22 +997,18 @@ impl Workspace {
     }
 
     fn directories(&self) -> Vec<PathBuf> {
-        let mut directories: Vec<PathBuf> = self
+        let mut directories: Vec<&Path> = self
             .paths
             .iter()
             .map(|path| match self.kind(path) {
-                Some(Kind::Dir) => path.clone(),
-                _ => path.parent().map(Path::to_path_buf).unwrap_or_default(),
+                Some(Kind::Dir) => path.as_path(),
+                _ => parent(path),
             })
             .collect();
-        directories.extend(
-            self.order
-                .iter()
-                .map(|path| path.parent().map(Path::to_path_buf).unwrap_or_default()),
-        );
+        directories.extend(self.order.iter().map(|path| parent(path)));
         let mut seen = HashSet::new();
-        directories.retain(|directory| seen.insert(directory.clone()));
-        directories
+        directories.retain(|directory| seen.insert(*directory));
+        directories.into_iter().map(Path::to_path_buf).collect()
     }
 
     /// The schemas of the configurations under the paths, one per database that has schema
@@ -1234,14 +1246,19 @@ impl Workspace {
 
     fn folder<'m>(&self, module: &'m Module) -> Option<&'m Path> {
         let folder = parent(&module.resolved);
-        let shared = self.search_path(module).iter().any(|root| root == folder)
-            || !self.packages.package_path(folder).is_empty();
+        let below = folder.strip_prefix(self.home_of(module)).ok();
+        let shared = matches!(below.and_then(Path::to_str), Some("" | "src"))
+            || self.packages.packages(folder).next().is_some();
         (!shared).then_some(folder)
     }
 
     fn search_path(&self, module: &Module) -> [PathBuf; 2] {
-        let home = module.project.as_deref().unwrap_or(&self.home);
+        let home = self.home_of(module);
         [home.to_path_buf(), home.join("src")]
+    }
+
+    fn home_of<'m>(&'m self, module: &'m Module) -> &'m Path {
+        module.project.as_deref().unwrap_or(&self.home)
     }
 
     fn shared_names<'m>(&self, module: &'m Module) -> &'m [String] {
@@ -1436,9 +1453,10 @@ impl Workspace {
     }
 
     fn directories_of(&self, paths: &[PathBuf]) -> Vec<(PathBuf, Result<Arc<Directory>, String>)> {
-        let mut seen = HashSet::new();
+        let (mut written, mut seen) = (HashSet::new(), HashSet::new());
         paths
             .iter()
+            .filter(|path| written.insert(path.parent()))
             .map(|path| self.resolved_directory(&normalized(&self.absolute(path))))
             .filter(|directory| seen.insert(directory.clone()))
             .map(|directory| {
@@ -1962,9 +1980,12 @@ fn walk(discovery: &Discovery, root: &Path) -> Result<Vec<PathBuf>, FindError> {
     let mut found: Vec<PathBuf> = visit(discovery, root)?
         .into_par_iter()
         .map(|path| {
-            path.components()
-                .filter(|part| *part != std::path::Component::CurDir)
-                .collect()
+            let mut found = PathBuf::with_capacity(path.as_os_str().len());
+            found.extend(
+                path.components()
+                    .filter(|part| *part != std::path::Component::CurDir),
+            );
+            found
         })
         .collect();
     found.par_sort();

@@ -912,7 +912,7 @@ fn unix_text(host: &mut dyn Host, path: &Path) -> Option<String> {
 fn module_reports(workspace: &mut Workspace, files: &[PathBuf]) -> Result<Vec<Report>, String> {
     let mut reports = Vec::new();
     for (path, found) in files.iter().zip(workspace.check_all()?) {
-        let text: Arc<str> = Arc::from(workspace.text(path).unwrap_or(""));
+        let text = workspace.shared_text(path).cloned().unwrap_or_default();
         push_reports(&mut reports, path, found, &text);
     }
     Ok(reports)

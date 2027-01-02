@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{Expr, JoinConstraint, JoinOperator, TableFactor, TableWithJoins};
 
-use super::sources::{join_constraint, relation_name};
+use super::sources::{any_outer_join, join_constraint, relation_name};
 
 const REACHED: usize = 64;
 
@@ -39,6 +39,9 @@ struct Joined {
 impl OuterOns {
     pub(super) fn of(from: &[TableWithJoins]) -> Self {
         let mut found = Self::default();
+        if !any_outer_join(from) {
+            return found;
+        }
         for table in from {
             let joined = found.joined(table);
             found.certain.extend(joined.inner);

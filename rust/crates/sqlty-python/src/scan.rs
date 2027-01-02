@@ -2,6 +2,8 @@ use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::ops::Range;
 
+use ruff_python_ast::name::Name;
+
 use crate::import_lines::{imports_of, sql_names, Import};
 use crate::lines::Lines;
 use crate::rules::Rule;
@@ -32,7 +34,7 @@ pub(crate) struct Scan<'s> {
     pub calls: Calls,
     pub lines: Lines,
     /// The names sqlty's `SQL` is bound to (see [`sql_names`]).
-    pub sql_names: Vec<String>,
+    pub sql_names: Vec<Name>,
     groups: OnceCell<Vec<Group>>,
     imports: OnceCell<Vec<Import>>,
 }

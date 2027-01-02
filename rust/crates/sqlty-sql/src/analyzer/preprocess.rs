@@ -668,7 +668,7 @@ pub(super) fn numbered_with_growth(sql: &str) -> Renumbered {
 
 pub(super) const MAX_DEPTH: usize = 1000;
 
-const PRESIZED: usize = 64;
+const PRESIZED: usize = 512;
 const PARSE_RED_ZONE: usize = 2 << 20;
 const PARSE_SEGMENT: usize = 8 << 20;
 const PARSE_STACK_PER_BYTE: usize = 64;

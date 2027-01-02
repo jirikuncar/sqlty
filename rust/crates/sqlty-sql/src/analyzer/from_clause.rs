@@ -20,7 +20,7 @@ use super::names::{alias_name, object_name, rename_columns, table_key};
 use super::narrowing::inner_conditions;
 use super::sources::{
     any_merging_join, derived_table, opaque_source, relation_name, relations, table_source,
-    written_at, Renames, Scope, Source,
+    written_at, written_reference, Renames, Scope, Source,
 };
 use super::table_functions::table_args;
 use super::Inferred;
@@ -47,7 +47,7 @@ fn kept_ons(from: &[TableWithJoins]) -> Conditions<'_> {
 
 impl<'a> Analyzer<'a> {
     pub(super) fn scope_of(&self, from: &[TableWithJoins]) -> Inferred<(Analyzer<'a>, Scope)> {
-        if self.outer.is_empty() && self.facts == Facts::default() {
+        if self.outer.is_empty() && self.facts == Facts::empty() {
             return self.scope_within(from, self);
         }
         let shadow = Shadow::of(from);
@@ -173,10 +173,7 @@ impl<'a> Analyzer<'a> {
                         let names = columns.iter().map(|c| c.name.clone());
                         renames = Renames::new(alias, names, analyzer.dialect);
                     }
-                    let reference = alias.as_ref().map_or_else(
-                        || object_name(name),
-                        |alias| alias.name.value.to_lowercase(),
-                    );
+                    let reference = written_reference(name, alias.as_ref());
                     let source = analyzer.virtual_source(reference, table.into_owned());
                     scope.push(source.renamed(renames).at(written_at(factor)));
                 }
@@ -235,12 +232,12 @@ impl<'a> Analyzer<'a> {
                     scope.push(Source::named(reference, table));
                 }
                 other => {
-                    let mut source = match other {
-                        TableFactor::Table {
-                            name, args: None, ..
-                        } if analyzer.is_system_catalog(name) => opaque_source(other),
-                        _ => table_source(other, analyzer.dialect),
-                    };
+                    let mut source = table_source(other, analyzer.dialect);
+                    if (source.table.named())
+                        .is_some_and(|key| analyzer.schema.is_unmodelled_system_relation(key))
+                    {
+                        source = opaque_source(other);
+                    }
                     let name = match other {
                         TableFactor::Table { name, .. } => name.span(),
                         _ => Span::empty(),
@@ -272,7 +269,7 @@ impl<'a> Analyzer<'a> {
         before: &mut Option<(Facts, Conditions<'f>)>,
     ) -> Facts {
         if !self.reads_siblings(factor) {
-            return Facts::default();
+            return Facts::empty();
         }
         let (facts, conditions) =
             before.get_or_insert_with(|| (self.joined_facts(from), kept_ons(from)));

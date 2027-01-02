@@ -1,28 +1,29 @@
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
+use ruff_python_ast::name::Name;
 use sqlty_sql::{pattern, Pattern};
 
 use crate::header::is_compound;
 use crate::tokens::{Kind, Token};
 
-pub(crate) fn sql_names(imports: &[Import]) -> Vec<String> {
+pub(crate) fn sql_names(imports: &[Import]) -> Vec<Name> {
     imports
         .iter()
         .filter_map(|(from, name, binding)| match from.as_deref() {
             Some("sqlty") if name == "SQL" => Some(binding.clone()),
-            Some("sqlty") if name == "*" => Some("SQL".to_string()),
-            None if name == "sqlty" => Some(format!("{binding}.SQL")),
+            Some("sqlty") if name == "*" => Some(Name::new_static("SQL")),
+            None if name == "sqlty" => Some(Name::concat(&[binding.as_str(), ".SQL"])),
             _ => None,
         })
         .collect()
 }
 
-pub(crate) fn sqlty_imports(imports: &[Import]) -> Vec<(String, String)> {
+pub(crate) fn sqlty_imports(imports: &[Import]) -> Vec<(Name, Name)> {
     from_imports(imports, "sqlty")
 }
 
-fn from_imports(imports: &[Import], module: &str) -> Vec<(String, String)> {
+fn from_imports(imports: &[Import], module: &str) -> Vec<(Name, Name)> {
     imports
         .iter()
         .filter(|(from, _, _)| from.as_deref() == Some(module))
@@ -30,18 +31,20 @@ fn from_imports(imports: &[Import], module: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-pub(crate) fn imported_names(imports: &[Import]) -> Vec<(String, String)> {
+pub(crate) fn imported_names(imports: &[Import]) -> Vec<(Name, Name)> {
     imports
         .iter()
         .filter_map(|(from, name, binding)| match from {
-            Some(module) if name != "*" => Some((binding.clone(), format!("{module}.{name}"))),
+            Some(module) if name != "*" => {
+                Some((binding.clone(), Name::join(&[module, name], ".")))
+            }
             None if name != binding => Some((binding.clone(), name.clone())),
             _ => None,
         })
         .collect()
 }
 
-pub(crate) type Import = (Option<String>, String, String);
+pub(crate) type Import = (Option<Name>, Name, Name);
 
 pub(crate) fn imports_of(source: &str, tokens: &[Token]) -> Vec<Import> {
     let text = |i: usize| {
@@ -49,14 +52,14 @@ pub(crate) fn imports_of(source: &str, tokens: &[Token]) -> Vec<Import> {
             .get(i)
             .map_or("", |t: &Token| &source[t.span.clone()])
     };
-    let mut found = Vec::new();
+    let (mut found, mut names) = (Vec::new(), Vec::new());
     let mut logical = 0;
     for i in 0..tokens.len() {
         if i > 0 && tokens[i - 1].kind == Kind::Newline {
             logical = i;
         }
         let (from, names_at) = match text(i) {
-            "from" if text(i + 2) == "import" => (Some(text(i + 1).to_string()), i + 3),
+            "from" if text(i + 2) == "import" => (Some(Name::new(text(i + 1))), i + 3),
             "import" => (None, i + 1),
             _ => continue,
         };
@@ -75,24 +78,19 @@ pub(crate) fn imports_of(source: &str, tokens: &[Token]) -> Vec<Import> {
         if !statement || line.starts_with([' ', '\t']) {
             continue;
         }
-        let mut pairs = Vec::new();
-        let mut names = Vec::new();
+        names.clear();
         for token in &tokens[names_at..] {
             match (token.kind, &source[token.span.clone()]) {
                 (Kind::Name, name) => names.push(name),
                 (Kind::Op, "*") => names.push("*"),
-                (Kind::Op, "," | "(" | ")") | (Kind::Comment, _) => flush(&mut names, &mut pairs),
+                (Kind::Op, "," | "(" | ")") | (Kind::Comment, _) => {
+                    found.extend(alias(from.as_ref(), &names));
+                    names.clear();
+                }
                 _ => break,
             }
         }
-        flush(&mut names, &mut pairs);
-        for (name, binding) in pairs {
-            let binding = match (&from, name == binding) {
-                (None, true) => binding.split('.').next().unwrap_or_default().to_string(),
-                _ => binding,
-            };
-            found.push((from.clone(), name, binding));
-        }
+        found.extend(alias(from.as_ref(), &names));
     }
     found
 }
@@ -124,7 +122,7 @@ impl Spelling {
                 .iter()
                 .find(|(from, name, _)| from.as_deref() == Some("datetime") && name == class);
             let spelled = match imported {
-                Some((_, _, binding)) => binding.clone(),
+                Some((_, _, binding)) => binding.to_string(),
                 None => {
                     let spelled = if bound(class) {
                         format!("datetime_{class}")
@@ -193,13 +191,17 @@ impl Spelling {
 static DATETIME_TYPE: Pattern =
     pattern!(r"\bdatetime\.(?:datetime|date|timedelta|timezone|time)\b");
 
-fn flush(names: &mut Vec<&str>, pairs: &mut Vec<(String, String)>) {
-    match names[..] {
-        [name] => pairs.push((name.to_string(), name.to_string())),
-        [name, "as", alias] => pairs.push((name.to_string(), alias.to_string())),
-        _ => {}
-    }
-    names.clear();
+fn alias(from: Option<&Name>, names: &[&str]) -> Option<Import> {
+    let (name, binding) = match *names {
+        [name] => (name, name),
+        [name, "as", alias] => (name, alias),
+        _ => return None,
+    };
+    let binding = match from {
+        None if name == binding => binding.split('.').next().unwrap_or_default(),
+        _ => binding,
+    };
+    Some((from.cloned(), Name::new(name), Name::new(binding)))
 }
 
 pub(crate) fn word_regex(name: &str) -> Arc<Pattern> {

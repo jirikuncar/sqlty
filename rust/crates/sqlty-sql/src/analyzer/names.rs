@@ -26,17 +26,11 @@ pub(super) fn table_key(name: &ObjectName, dialect: SqlDialect) -> Cow<'_, str> 
     let skip = idents().count().saturating_sub(2);
     let mut parts = idents().skip(skip);
     match (parts.next(), parts.next()) {
-        (Some(name), None) => folded(name, dialect),
-        (schema, name) => {
-            let mut key = String::new();
-            for (at, ident) in schema.into_iter().chain(name).enumerate() {
-                if at > 0 {
-                    key.push('.');
-                }
-                key.push_str(&folded(ident, dialect));
-            }
-            Cow::Owned(key)
+        (Some(schema), Some(name)) => {
+            let (schema, name) = (folded(schema, dialect), folded(name, dialect));
+            Cow::Owned([&*schema, ".", &*name].concat())
         }
+        (name, _) => name.map_or(Cow::Borrowed(""), |name| folded(name, dialect)),
     }
 }
 

@@ -14,7 +14,7 @@ impl Lines {
     /// The starts of the first `count` lines of `source`, reading no further.
     pub fn first(source: &str, count: usize) -> Self {
         let bytes = source.as_bytes();
-        let mut starts = Vec::with_capacity(count.min(4));
+        let mut starts = Vec::with_capacity(count.min(source.len() / 32 + 4));
         starts.push(0);
         for at in memchr::memchr2_iter(b'\n', b'\r', bytes) {
             if starts.len() >= count {
