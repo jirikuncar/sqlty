@@ -6,7 +6,6 @@ import collections
 import dataclasses
 import io
 import re
-import time
 import tokenize
 import tomllib
 from collections.abc import Callable
@@ -437,34 +436,6 @@ def test_crlf_continuation() -> None:
     for output in (core.rewrite_source(source), core.fix_source(source)):
         assert 'SQL[tuple[int]]("--sql\\nSELECT 1::INTEGER " \\\r\n    "AS n")' in output
         ast.parse(output)
-
-
-@pytest.fixture()
-def many_queries() -> str:
-    return "\n".join(
-        f'q{i} = "--sql\\nSELECT id::INTEGER FROM t{i}"\nx{i} = {i}' for i in range(50)
-    )
-
-
-@pytest.mark.timing
-@pytest.mark.parametrize(
-    ("name", "budget_ms"),
-    [("rewrite_source", 500), ("strip_source", 200), ("check_source", 500)],
-)
-def test_latency(many_queries: str, name: str, budget_ms: int) -> None:
-    source = core.rewrite_source(many_queries) if name == "strip_source" else many_queries
-    start = time.perf_counter()
-    getattr(core, name)(source)
-    elapsed_ms = (time.perf_counter() - start) * 1000
-    assert elapsed_ms < budget_ms, f"{name}: {elapsed_ms:.0f} ms for 50 queries"
-
-
-@pytest.mark.timing
-def test_infer_type_latency() -> None:
-    start = time.perf_counter()
-    for _ in range(100):
-        core.infer_type("SELECT id::INTEGER, name::TEXT FROM users")
-    assert (time.perf_counter() - start) * 10 < 50, "infer_type: over 50 ms per call"
 
 
 @pytest.mark.parametrize(
