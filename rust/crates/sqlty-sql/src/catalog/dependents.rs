@@ -169,6 +169,47 @@ impl Loader {
         }
     }
 
+    pub(super) fn dropped_in_children<'a>(
+        &self,
+        key: &str,
+        columns: &'a [String],
+    ) -> FxHashMap<String, FxHashSet<&'a str>> {
+        let table = |key: &str| self.relations.get(key).and_then(Rel::table);
+        let mut dropped: FxHashMap<String, FxHashSet<&str>> = FxHashMap::default();
+        for name in columns {
+            let mut holders: FxHashMap<&str, usize> = FxHashMap::default();
+            let mut queue = vec![key];
+            while let Some(parent) = queue.pop() {
+                for child in self.children.get(parent).into_iter().flatten() {
+                    let Some(known) = table(child).filter(|table| table.inherits_column(name))
+                    else {
+                        continue;
+                    };
+                    let left = holders.entry(child).or_insert_with(|| {
+                        let parents = known.parents.iter().filter_map(|parent| table(parent));
+                        parents.filter(|parent| parent.has_column(name)).count()
+                    });
+                    *left = left.saturating_sub(1);
+                    if *left == 0 {
+                        dropped.entry(child.clone()).or_default().insert(name);
+                        queue.push(child);
+                    }
+                }
+            }
+        }
+        dropped
+    }
+
+    pub(super) fn own_columns(&self, table: &mut RawTable) {
+        let parents = table.parents.iter();
+        let parents = parents.filter_map(|parent| self.relations.get(parent)?.table());
+        let held = parents.flat_map(|parent| parent.columns.iter().map(|c| c.name.as_str()));
+        let held: FxHashSet<&str> = held.collect();
+        for column in &mut table.columns {
+            column.inherited &= held.contains(column.name.as_str());
+        }
+    }
+
     pub(super) fn drop_table(&mut self, key: &str) {
         let at = self.stamp();
         for key in std::iter::once(key.to_string()).chain(self.descendants(key)) {

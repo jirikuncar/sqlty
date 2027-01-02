@@ -71,12 +71,9 @@ impl RawForeignKey {
 }
 
 impl RawTable {
-    pub(super) fn leave(&mut self, parent: &str) {
-        self.parents.retain(|own| own != parent);
-        self.partition = false;
-        for column in &mut self.columns {
-            column.inherited &= !self.parents.is_empty();
-        }
+    pub(super) fn inherits_column(&self, name: &str) -> bool {
+        let mut columns = self.columns.iter();
+        columns.any(|column| column.inherited && column.name == name)
     }
 
     pub(super) fn null_in_children(&self, column: &str) -> bool {

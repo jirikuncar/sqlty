@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
@@ -127,13 +128,15 @@ impl Loader {
         let columns: Arc<[String]> = columns.into();
         let mut changed = vec![(key.clone(), root)];
         if !alter.only {
+            let dropped = self.dropped_in_children(&key, &columns);
             let children = self.descendants(&key).into_iter().filter_map(|child| {
                 let table = self.relations.get(&child)?.table()?.clone();
                 Some((child, table))
             });
             for (child, mut table) in children {
                 for op in alter.operations.iter().filter(|op| !row_security(op)) {
-                    let _ = alter_op(&mut table, &child, op, false, &mut None, self.dialect);
+                    let op = inherited_op(op, dropped.get(&child), self.dialect);
+                    let _ = alter_op(&mut table, &child, &op, false, &mut None, self.dialect);
                 }
                 changed.push((child, table));
             }
@@ -199,11 +202,18 @@ impl Loader {
             AlterTableOperation::Inherit { .. } => root.parents.push(other),
             AlterTableOperation::NoInherit { .. } => {
                 self.leave_parents(key, std::slice::from_ref(&other));
-                root.leave(&other);
+                root.parents.retain(|own| *own != other);
+                self.own_columns(root);
             }
             _ => {
                 self.leave_parents(&other, &[key.to_string()]);
-                self.change_table(other, |table| table.leave(key));
+                self.change_table(other, |table| {
+                    table.parents.clear();
+                    table.partition = false;
+                    for column in &mut table.columns {
+                        column.inherited = false;
+                    }
+                });
             }
         }
         Some(true)
@@ -657,7 +667,6 @@ pub(super) fn alter_op(
         } => {
             for name in column_names {
                 match position(table, name) {
-                    Some(at) if !strict && table.columns.get(at).is_some_and(|c| !c.inherited) => {}
                     Some(at) => {
                         let name = table.columns.remove(at).name;
                         table
@@ -838,6 +847,22 @@ fn may_prove_less(op: &AlterTableOperation) -> bool {
                 ..
             }
     )
+}
+
+fn inherited_op<'a>(
+    op: &'a AlterTableOperation,
+    dropped: Option<&FxHashSet<&str>>,
+    dialect: SqlDialect,
+) -> Cow<'a, AlterTableOperation> {
+    let mut op = Cow::Borrowed(op);
+    if matches!(*op, AlterTableOperation::DropColumn { .. }) {
+        if let AlterTableOperation::DropColumn { column_names, .. } = op.to_mut() {
+            column_names.retain(|name| {
+                dropped.is_some_and(|dropped| dropped.contains(fold(name, dialect).as_str()))
+            });
+        }
+    }
+    op
 }
 
 fn forget_primary_key(table: &mut RawTable) {
