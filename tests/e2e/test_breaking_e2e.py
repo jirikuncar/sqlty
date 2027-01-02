@@ -65,6 +65,18 @@ def lines(result: subprocess.CompletedProcess[str]) -> list[str]:
     return result.stdout.splitlines()
 
 
+def test_a_commit_starts_no_background_maintenance(
+    repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trace = tmp_path / "trace"
+    monkeypatch.setenv("GIT_TRACE", str(trace))
+
+    commit(repo, OLD_SCHEMA, OLD_CODE, "again")
+
+    assert "git commit" in trace.read_text()
+    assert "maintenance" not in trace.read_text()
+
+
 def test_both_directions_between_two_refs(cli: Cli, repo: Path) -> None:
     result = cli(["breaking", "--against", "HEAD~1", "--head", "HEAD"], {"cwd": repo})
 
