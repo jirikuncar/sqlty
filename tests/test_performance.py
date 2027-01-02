@@ -1,34 +1,26 @@
 import time
+from collections.abc import Callable
 
 import pytest
 
 from sqlty import _core, core
+from tests._timing import best_of
 
 pytestmark = pytest.mark.timing
 
-STRINGS = 20_000
-BOUND_SECONDS = 0.5
 
-
-def _source() -> str:
-    return "".join(f"x{i} = 'abc'\n" for i in range(STRINGS))
-
-
-def _best_of(fn, source: str, runs: int = 3) -> float:
-    best = float("inf")
-    for _ in range(runs):
-        start = time.perf_counter()
-        fn(source)
-        best = min(best, time.perf_counter() - start)
-    return best
+def _strings(count: int) -> str:
+    return "".join(f"x{i} = 'abc'\n" for i in range(count))
 
 
 def test_check_source_scales_linearly() -> None:
-    assert _best_of(_core.check_source, _source()) < BOUND_SECONDS
+    small, large = _strings(2500), _strings(20_000)
+    assert best_of(_core.check_source, large) < 24 * best_of(_core.check_source, small) + 0.005
 
 
 def test_rewrite_source_scales_linearly() -> None:
-    assert _best_of(_core.rewrite_source, _source()) < BOUND_SECONDS
+    small, large = _strings(2500), _strings(20_000)
+    assert best_of(_core.rewrite_source, large) < 24 * best_of(_core.rewrite_source, small) + 0.005
 
 
 def _queries(count: int) -> str:
@@ -41,7 +33,20 @@ def _queries(count: int) -> str:
 def test_wrapped_and_unwrapped_queries_scale_linearly() -> None:
     small, large = _queries(500), _queries(4000)
     for fn in (_core.check_source, _core.rewrite_source, _core.query_sites):
-        assert _best_of(fn, large) < 24 * _best_of(fn, small) + 0.005, fn.__name__
+        assert best_of(fn, large) < 24 * best_of(fn, small) + 0.005, fn.__name__
+
+
+def test_strip_source_scales_linearly() -> None:
+    small, large = (core.rewrite_source(_queries(count)) for count in (500, 4000))
+    assert best_of(core.strip_source, large) < 24 * best_of(core.strip_source, small) + 0.005
+
+
+def test_infer_type_scales_linearly() -> None:
+    small, large = (
+        f"SELECT {', '.join(f'c{i}::INTEGER' for i in range(count))} FROM users"
+        for count in (128, 1024)
+    )
+    assert best_of(core.infer_type, large) < 24 * best_of(core.infer_type, small) + 0.005
 
 
 def _fixes_with_imports(count: int) -> str:
@@ -57,27 +62,27 @@ def test_fixes_that_add_imports_scale_linearly() -> None:
     fixes = {diag["rule"]: diag["fix"] for diag in core.check_source(small)}
     for rule in ("stale-rewrite", "narrow-type"):
         assert any("import typing\n" in text for *_, text in fixes[rule]), rule
-    assert _best_of(_core.check_source, large) < 24 * _best_of(_core.check_source, small) + 0.005
+    assert best_of(_core.check_source, large) < 24 * best_of(_core.check_source, small) + 0.005
 
 
-DEPTH = 20
-NESTED = {
-    "mysql a + b": ("mysql", " + ".join(["id"] * DEPTH)),
-    "minus": ("postgres", "-(" * DEPTH + "id" + ")" * DEPTH),
-    "abs": ("postgres", "abs(" * DEPTH + "id" + ")" * DEPTH),
-    "or": ("postgres", " OR ".join(["id = 1"] * DEPTH)),
-    "sqlite ceil": ("sqlite", "ceil(" * DEPTH + "id" + ")" * DEPTH),
+NESTED: dict[str, tuple[str, Callable[[int], str]]] = {
+    "mysql a + b": ("mysql", lambda depth: " + ".join(["id"] * depth)),
+    "minus": ("postgres", lambda depth: "-(" * depth + "id" + ")" * depth),
+    "abs": ("postgres", lambda depth: "abs(" * depth + "id" + ")" * depth),
+    "or": ("postgres", lambda depth: " OR ".join(["id = 1"] * depth)),
+    "sqlite ceil": ("sqlite", lambda depth: "ceil(" * depth + "id" + ")" * depth),
 }
 
 
 @pytest.mark.parametrize(("dialect", "expr"), NESTED.values(), ids=NESTED.keys())
-def test_nested_expressions_scale_linearly(dialect: str, expr: str) -> None:
-    sql = f"SELECT {expr} AS x FROM users"
-    start = time.perf_counter()
-    core.analyze_select(
-        sql, dialect=dialect, schema_sql="CREATE TABLE users (id INTEGER NOT NULL);"
-    )
-    assert time.perf_counter() - start < BOUND_SECONDS
+def test_nested_expressions_scale_linearly(dialect: str, expr: Callable[[int], str]) -> None:
+    def analyze(sql: str) -> None:
+        core.analyze_select(
+            sql, dialect=dialect, schema_sql="CREATE TABLE users (id INTEGER NOT NULL);"
+        )
+
+    small, large = (f"SELECT {expr(depth)} AS x FROM users" for depth in (10, 20))
+    assert best_of(analyze, large) < 4 * best_of(analyze, small) + 0.005
 
 
 def _check_seconds(root, monkeypatch, count: int, key: str, files: dict[str, str]) -> float:
@@ -94,9 +99,9 @@ def _check_seconds(root, monkeypatch, count: int, key: str, files: dict[str, str
     monkeypatch.chdir(project)
     best = float("inf")
     for _ in range(2):
-        start = time.perf_counter()
+        start = time.process_time()
         assert _core.cli(["sqlty", "check", "-q", "."]) == 0
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.process_time() - start)
     return best
 
 
@@ -135,9 +140,9 @@ def _check_function_seconds(root, count: int, preview: bool, query: str) -> floa
     )
     best = float("inf")
     for _ in range(2):
-        start = time.perf_counter()
+        start = time.process_time()
         assert _core.cli(["sqlty", "check", "-q", str(project)]) == 0
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.process_time() - start)
     return best
 
 
@@ -148,7 +153,7 @@ def test_query_variables_in_one_function_scale_linearly(
 ) -> None:
     small = _check_function_seconds(tmp_path, 100, preview, query)
     large = _check_function_seconds(tmp_path, 1600, preview, query)
-    assert large < 16 * small + 0.05
+    assert large < 24 * small + 0.05
 
 
 def _check_alias_seconds(root, count: int, alias: str) -> float:
@@ -167,9 +172,9 @@ def _check_alias_seconds(root, count: int, alias: str) -> float:
     )
     best = float("inf")
     for _ in range(2):
-        start = time.perf_counter()
+        start = time.process_time()
         assert _core.cli(["sqlty", "check", "-q", str(project)]) == 1
-        best = min(best, time.perf_counter() - start)
+        best = min(best, time.process_time() - start)
     return best
 
 

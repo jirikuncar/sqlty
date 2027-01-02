@@ -24,7 +24,11 @@ paths:
   `#[coverage(off)]` only on test modules and `Debug` impls.
 - Tests run in parallel and random order: no dependence on another test, the working
   directory or shared global state.
-- Mark a test that measures wall time `timing`.
+- Never compare a time with a fixed limit: a slow runner breaks it, and it hides a slowdown
+  below it. Measure two sizes in CPU time and bound the growth, as `tests/scaling.rs` of
+  `sqlty-sql` and `tests/test_performance.py` do (`check-escapes` sees the direct forms). Run
+  the test on slow code once to see it fail.
+- Mark a Python test that measures time `timing`.
 - Import an optional package inside the test that needs it, and add the package to a
   `[dependency-groups]` group. No `pytest.importorskip`.
 - Skip only for what CI does not provide everywhere: a server (`SQLTY_PG_DSN`), a package

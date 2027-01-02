@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import time
-
 import pytest
 
 from sqlty.core import HelperIndex, ParsedSource, Settings, check_source
+from tests._timing import best_of
 
 SCHEMA = "CREATE TABLE t (id INTEGER NOT NULL, note TEXT);"
 RULES = {"dynamic-query": "warn", "unchecked-query": "warn"}
@@ -72,24 +71,32 @@ def test_bare_generator_argument_spans_the_parentheses():
     assert source[diagnostic["start"] : diagnostic["end"]] == "(q for q in other)"
 
 
+def _adding(count: int) -> str:
+    names = [f"p{i}" for i in range(count)]
+    params = ", ".join(f"{name}: Literal['a{name}', 'b{name}']" for name in names)
+    return f"def build({params}):\n    run({' + '.join(names)})\n"
+
+
 @pytest.mark.timing
 def test_many_variants_are_counted_in_linear_time():
-    names = [f"p{i}" for i in range(15)]
-    params = ", ".join(f"{name}: Literal['a{name}', 'b{name}']" for name in names)
-    started = time.perf_counter()
-    (diagnostic,) = found(f"def build({params}):\n    run({' + '.join(names)})\n")
-    assert "more than max-query-variants" in diagnostic[2]
-    assert time.perf_counter() - started < 3
+    (diagnostic,) = found(_adding(16))
+    assert "65536 variants, more than max-query-variants" in diagnostic[2]
+    small, large = (best_of(found, _adding(count)) for count in (13, 16))
+    assert large < 16 * small
 
 
-@pytest.mark.timing
-def test_constants_of_a_large_module_are_read_once():
-    parts = "".join(f"C{i} = 'SELECT id FROM t WHERE id = {i}'\n" for i in range(4000))
-    calls = "".join(f"def f{i}():\n    run(parts.C{i}, int)\n" for i in range(400))
+def _check_constants(count: int) -> float:
+    parts = "".join(f"C{i} = 'SELECT id FROM t WHERE id = {i}'\n" for i in range(10 * count))
+    calls = "".join(f"def f{i}():\n    run(parts.C{i}, int)\n" for i in range(count))
     app = "from db import run\nimport parts\n" + calls
     index = HelperIndex()
     for name, text in (("db", HEAD), ("parts", parts), ("app", app)):
         index.add(name, ParsedSource(text, name))
-    started = time.perf_counter()
-    assert check_source(ParsedSource(app, "app"), Settings(schema_sql=SCHEMA, helpers=index)) == []
-    assert time.perf_counter() - started < 3
+    settings = Settings(schema_sql=SCHEMA, helpers=index)
+    assert check_source(ParsedSource(app, "app"), settings) == []
+    return best_of(lambda text: check_source(ParsedSource(text, "app"), settings), app)
+
+
+@pytest.mark.timing
+def test_constants_of_a_large_module_are_read_once():
+    assert _check_constants(400) < 24 * _check_constants(50) + 0.005
