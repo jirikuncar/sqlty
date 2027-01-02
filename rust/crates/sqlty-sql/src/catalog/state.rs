@@ -28,6 +28,7 @@ pub(super) struct RawTable {
     pub(super) columns: Vec<RawColumn>,
     pub(super) parents: Vec<String>,
     pub(super) partition: bool,
+    pub(super) own_checks: bool,
     pub(super) child_rows: Option<Arc<ChildRows>>,
     pub(super) unknown: bool,
     pub(super) nonnull_groups: Vec<Vec<String>>,
@@ -70,6 +71,14 @@ impl RawForeignKey {
 }
 
 impl RawTable {
+    pub(super) fn leave(&mut self, parent: &str) {
+        self.parents.retain(|own| own != parent);
+        self.partition = false;
+        for column in &mut self.columns {
+            column.inherited &= !self.parents.is_empty();
+        }
+    }
+
     pub(super) fn null_in_children(&self, column: &str) -> bool {
         (self.child_rows.as_ref()).is_some_and(|rows| rows.nullable.contains(column))
     }
@@ -538,7 +547,7 @@ impl Loader {
     pub(super) fn move_relation(&mut self, from: &str, to: &str) {
         self.outdate_readers(from);
         let at = self.stamp();
-        self.lose_keys(at, from, LostKeys::Every);
+        self.lose_keys(at, from, &LostKeys::Every);
         self.losses.moved.insert(to.to_string(), from.to_string());
         let moved = self.defined.remove(from).map(|mut defined| {
             defined.at = self.at.clone();
@@ -548,6 +557,7 @@ impl Loader {
             .extend(moved.map(|defined| (to.to_string(), defined)));
         let moved = self.relations.remove(from);
         for table in moved.iter().filter_map(Rel::table) {
+            self.leave_parents(from, &table.parents);
             self.index(to, table);
         }
         let replaced = moved.and_then(|moved| self.relations.insert(to.to_string(), moved));
@@ -578,6 +588,17 @@ impl Loader {
             let children = self.children.entry(parent.clone()).or_default();
             if !children.contains(key) {
                 children.insert(key.to_string());
+            }
+        }
+    }
+
+    pub(super) fn leave_parents(&mut self, child: &str, parents: &[String]) {
+        for parent in parents {
+            if let Some(children) = self.children.get_mut(parent) {
+                children.remove(child);
+                if children.is_empty() {
+                    self.children.remove(parent);
+                }
             }
         }
     }
@@ -648,7 +669,10 @@ impl Loader {
                 self.held = self
                     .held
                     .saturating_sub(self.relations.get(&key).map_or(0, Rel::width));
-                self.relations.remove(&key);
+                let removed = self.relations.remove(&key);
+                for table in removed.iter().filter_map(Rel::table) {
+                    self.leave_parents(&key, &table.parents);
+                }
                 self.defined.remove(&key);
                 self.views.remove(&key);
                 self.instead.remove(&key);

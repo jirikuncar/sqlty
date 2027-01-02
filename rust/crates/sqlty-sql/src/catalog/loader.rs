@@ -9,16 +9,16 @@ use sqlparser::ast::{
     Query, Spanned, SqlOption, Statement, TableConstraint, TableFactor, Visit, Visitor,
 };
 
-use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
+use crate::analyzer::{called, canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::Like;
 use crate::values::{self, Value};
 
-use super::alter::named_not_null;
+use super::alter::{column_has_own_check, is_own_check, named_not_null};
 use super::columns::{
     add_proofs, apply_check, column_named, is_rowid_type, mark_loose_primary_key, mark_primary_key,
     merge_columns, raw_column, unique_columns, unique_key, RawColumn,
 };
-use super::dependents::{dropped_index, LostKeys};
+use super::dependents::dropped_index;
 use super::losses::rows_of;
 use super::names::{fold, key_of, parts, type_key};
 use super::policies;
@@ -330,6 +330,7 @@ impl Loader {
         table.unknown |= from_table.unknown;
         table.unread_keys = true;
         let copied = from_table.columns.iter().map(|column| RawColumn {
+            inherited: false,
             at: 0..0,
             number: 0,
             ..column.clone()
@@ -361,6 +362,7 @@ impl Loader {
         for column in &create.columns {
             named_not_null(&mut table, column, self.dialect);
         }
+        table.own_checks = has_own_checks(create);
         let loose_keys =
             self.dialect == SqlDialect::Sqlite && create.sqlite_table_options.options.is_empty();
         if loose_keys {
@@ -413,7 +415,12 @@ impl Loader {
             }
             table.unknown |= parent_table.unknown;
             table.unread_keys = true;
-            merge_columns(&mut table.columns, parent_table.columns.clone());
+            let inherited = parent_table.columns.iter().cloned().map(|mut column| {
+                column.inherited = true;
+                column.values = column.values.filter(|_| !parent_table.own_checks);
+                column
+            });
+            merge_columns(&mut table.columns, inherited);
             for constraint in &parent_table.not_null {
                 if constraint.inherit {
                     table.not_null.push(constraint.clone());
@@ -776,7 +783,7 @@ impl Loader {
         struct Sources {
             relations: Vec<ObjectName>,
             calls: Vec<ObjectName>,
-            lateral: Vec<ObjectName>,
+            functions: Vec<ObjectName>,
             ctes: FxHashSet<String>,
             dialect: SqlDialect,
         }
@@ -801,16 +808,15 @@ impl Loader {
                 ControlFlow::Continue(())
             }
             fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-                if let TableFactor::Function { name, .. } = factor {
-                    self.lateral.push(name.clone());
-                }
+                let name = called(factor).map(|(name, _)| name);
+                self.functions.extend(name.cloned());
                 ControlFlow::Continue(())
             }
         }
         let mut sources = Sources {
             relations: Vec::new(),
             calls: Vec::new(),
-            lateral: Vec::new(),
+            functions: Vec::new(),
             ctes: FxHashSet::default(),
             dialect: self.dialect,
         };
@@ -823,14 +829,13 @@ impl Loader {
             let parts = parts(name, self.dialect);
             let cte = parts.len() == 1 && sources.ctes.contains(&parts[0]);
             let relation = self.lookup(&self.relations, &parts, path);
-            relation
-                .or_else(|| function(&parts))
-                .or_else(|| cte.then(String::new))
+            let known = cte || self.lookup(&self.functions, &parts, path).is_some();
+            relation.or_else(|| known.then(String::new))
         };
-        let lateral =
-            (sources.lateral.iter()).filter_map(|name| function(&parts(name, self.dialect)));
+        let functions = sources.functions.iter();
+        let functions = functions.filter_map(|name| function(&parts(name, self.dialect)));
         let relations = sources.relations.iter().map(read);
-        let relations = relations.chain(lateral.map(Some)).collect();
+        let relations = relations.chain(functions.map(Some)).collect();
         let undefined_calls = sources.calls.iter().any(|name| {
             self.lookup(&self.functions, &parts(name, self.dialect), path)
                 .is_none()
@@ -891,7 +896,7 @@ impl Loader {
                         });
                         let at = self.stamp();
                         for (key, keys) in dropped.into_iter().filter(|_| *cascade) {
-                            self.lose_keys(at, &key, keys);
+                            self.lose_keys(at, &key, &keys);
                         }
                     }
                     ObjectType::Type => {
@@ -909,9 +914,8 @@ impl Loader {
                             dropped.extend((!kept).then(|| key.clone()));
                             kept
                         });
-                        let at = self.stamp();
                         for key in dropped {
-                            self.lose_keys(at, &key, LostKeys::Every);
+                            self.drop_table(&key);
                         }
                         self.defined.retain(|key, _| !key.starts_with(&prefix));
                         self.held = self.relations.values().map(Rel::width).sum();
@@ -1077,6 +1081,7 @@ impl Loader {
 
     fn add_function(&mut self, key: String, function: RawFunction) {
         self.unknown_functions.remove(&key);
+        self.losses.linked.remove(&key);
         let dialect = self.dialect;
         if let RawReturn::Scalar(ty) | RawReturn::SetOf(ty) = &function.returns {
             if let Some(name) = type_key(ty, dialect) {
@@ -1097,6 +1102,11 @@ impl Loader {
 fn signature(args: &[DataType], dialect: SqlDialect) -> Box<str> {
     let types: Vec<_> = args.iter().map(|ty| canonical_type(ty, dialect)).collect();
     types.join("\n").into()
+}
+
+fn has_own_checks(create: &CreateTable) -> bool {
+    let columns = create.columns.iter().any(column_has_own_check);
+    columns || create.constraints.iter().any(is_own_check)
 }
 
 fn has_other_engine(create: &CreateTable) -> bool {

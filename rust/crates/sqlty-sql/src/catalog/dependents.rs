@@ -6,6 +6,7 @@ use sqlparser::ast::{AlterTableOperation, DropBehavior};
 
 use crate::analyzer::SqlDialect;
 
+use super::alter::forget_every_check;
 use super::names::fold;
 use super::state::{primary_key, Loader, RawForeignKey, RawTable, RawUnique, Rel};
 
@@ -24,6 +25,7 @@ struct Cut<'a> {
     columns: FxHashMap<&'a str, u32>,
 }
 
+#[derive(Clone)]
 pub(super) enum LostKeys {
     Every,
     Of(Vec<Vec<String>>),
@@ -33,6 +35,7 @@ pub(super) enum LostKeys {
 pub(super) struct ChildRows {
     pub(super) nullable: FxHashSet<String>,
     pub(super) unkeyed: bool,
+    unchecked: bool,
 }
 
 impl ChildRows {
@@ -40,8 +43,9 @@ impl ChildRows {
         let required = parent.columns.iter().filter(|c| c.not_null);
         let required: FxHashSet<&String> = required.map(|c| &c.name).collect();
         self.nullable.retain(|name| required.contains(name));
+        self.unchecked = self.unkeyed && parent.own_checks;
         self.unkeyed &= !parent.foreign_keys.is_empty();
-        self.unkeyed || !self.nullable.is_empty()
+        self.unkeyed || self.unchecked || !self.nullable.is_empty()
     }
 }
 
@@ -80,6 +84,18 @@ pub(super) fn lost_columns(
     };
     let names = names.iter().map(|name| fold(name, dialect));
     names.filter(|name| table.has_column(name)).collect()
+}
+
+pub(super) fn gone_from(old: &RawTable, new: &RawTable, lost: &Arc<[String]>) -> Arc<[String]> {
+    let number = |table: &RawTable, name: &String| {
+        let column = table.columns.iter().find(|c| c.name == *name);
+        column.map(|c| c.number)
+    };
+    let kept = |name: &String| number(new, name).is_some_and(|n| number(old, name) == Some(n));
+    match lost.iter().any(kept) {
+        true => lost.iter().filter(|name| !kept(name)).cloned().collect(),
+        false => Arc::clone(lost),
+    }
 }
 
 pub(super) fn lost_keys(
@@ -130,15 +146,15 @@ impl Loader {
         self.numbered
     }
 
-    pub(super) fn lose_keys(&mut self, at: u32, table: &str, lost: LostKeys) {
-        if !self.postgres || matches!(&lost, LostKeys::Of(keys) if keys.is_empty()) {
+    pub(super) fn lose_keys(&mut self, at: u32, table: &str, lost: &LostKeys) {
+        if !self.postgres || matches!(lost, LostKeys::Of(keys) if keys.is_empty()) {
             return;
         }
         let dropped = self.dropped_keys.0.entry(table.to_string()).or_default();
         match lost {
             LostKeys::Every => dropped.every_key = at,
             LostKeys::Of(keys) => {
-                for mut columns in keys {
+                for mut columns in keys.iter().cloned() {
                     columns.sort_unstable();
                     dropped.keys.insert(columns, at);
                 }
@@ -156,7 +172,7 @@ impl Loader {
     pub(super) fn drop_table(&mut self, key: &str) {
         let at = self.stamp();
         for key in std::iter::once(key.to_string()).chain(self.descendants(key)) {
-            self.lose_keys(at, &key, LostKeys::Every);
+            self.lose_keys(at, &key, &LostKeys::Every);
             self.set_relation(key, None);
         }
     }
@@ -197,10 +213,23 @@ impl Loader {
         if self.children.is_empty() {
             return;
         }
+        let mut values = Some(FxHashSet::default());
         for (parent, rows) in self.child_rows() {
             self.lose(&parent);
-            self.change_table(parent, |table| table.child_rows = Some(Arc::new(rows)));
+            let old = self.relations.get(&parent).and_then(Rel::table).cloned();
+            let own_checks = rows.unchecked;
+            self.change_table(parent.clone(), |table| {
+                table.child_rows = Some(Arc::new(rows));
+                if own_checks {
+                    forget_every_check(table);
+                }
+            });
+            let new = self.relations.get(&parent).and_then(Rel::table).cloned();
+            for (old, new) in old.iter().zip(&new).filter(|_| own_checks) {
+                self.note_losses(&parent, (old, new), false, &mut values);
+            }
         }
+        self.forget_view_values(values.as_ref());
     }
 
     fn child_rows(&self) -> BTreeMap<String, ChildRows> {

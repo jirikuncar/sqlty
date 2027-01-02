@@ -2,15 +2,16 @@ use std::collections::BTreeSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sqlparser::ast::{CreateView, Statement};
 
 use crate::analyzer::{Nullability, SqlDialect};
 use crate::column::{Column, Nulls};
 use crate::ddl;
 
+use super::names::lookup_type;
 use super::read::parse_view;
-use super::state::{Loader, RawTable, Rel};
+use super::state::{Loader, RawOverloads, RawReturn, RawTable, Rel};
 
 const ANY_CHECK: u32 = 0;
 
@@ -29,6 +30,8 @@ pub(super) struct Losses {
     readers: FxHashMap<String, Vec<String>>,
     outdated: FxHashMap<String, u32>,
     pub(super) moved: FxHashMap<String, String>,
+    returns: FxHashMap<String, BTreeSet<String>>,
+    pub(super) linked: FxHashSet<String>,
     lost: BTreeSet<String>,
     pub(super) source: Arc<str>,
 }
@@ -89,10 +92,29 @@ impl Loader {
             sources,
         };
         for source in &query.sources {
+            if let Some(function) = source.strip_suffix("()") {
+                self.link(function, path);
+            }
             let readers = self.losses.readers.entry(source.clone()).or_default();
             readers.push(key.to_string());
         }
         self.losses.queries.insert(key.to_string(), query);
+    }
+
+    fn link(&mut self, function: &str, path: &[String]) {
+        if !self.losses.linked.insert(function.to_string()) {
+            return;
+        }
+        let overloads = self.functions.get(function).into_iter();
+        for overload in overloads.flat_map(RawOverloads::iter) {
+            let (RawReturn::Scalar(ty) | RawReturn::SetOf(ty)) = &overload.returns else {
+                continue;
+            };
+            if let Some(source) = lookup_type(&self.relations, path, ty, self.dialect) {
+                let returned = self.losses.returns.entry(source.to_string()).or_default();
+                returned.insert(function.to_string());
+            }
+        }
     }
 
     pub(super) fn outdate_readers(&mut self, source: &str) {
@@ -133,9 +155,7 @@ impl Loader {
 
     fn readers_of(&mut self, source: &str) -> Vec<(u32, String)> {
         let queries = &self.losses.queries;
-        let bare = source.split_once('.').map_or(source, |(_, name)| name);
-        let functions = [source, bare].map(|name| self.returned_by.get(name));
-        let functions = functions.into_iter().flatten().flatten();
+        let functions = self.losses.returns.get(source).into_iter().flatten();
         let mut found = Vec::new();
         for name in functions
             .map(|key| rows_of(key))
