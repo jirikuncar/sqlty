@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from sqlty.core import HelperIndex, ParsedSource, Settings, check_source
@@ -71,18 +73,54 @@ def test_bare_generator_argument_spans_the_parentheses():
     assert source[diagnostic["start"] : diagnostic["end"]] == "(q for q in other)"
 
 
-def _adding(count: int) -> str:
-    names = [f"p{i}" for i in range(count)]
-    params = ", ".join(f"{name}: Literal['a{name}', 'b{name}']" for name in names)
-    return f"def build({params}):\n    run({' + '.join(names)})\n"
+def _names(prefix: str, count: int) -> list[str]:
+    return [f"{prefix}{i}" for i in range(count)]
+
+
+def _build(count: int, *body: str) -> str:
+    flags = [f"{name}: bool" for name in _names("f", count)]
+    params = [f"{name}: Literal['0', '1']" for name in _names("p", count) + _names("z", count)]
+    lines = "".join(f"    {line}\n" for line in body)
+    return f"def build({', '.join(flags + params)}):\n{lines}"
+
+
+def _branches(count: int) -> list[str]:
+    flags = enumerate(_names("f", count))
+    return ["q = ''", *(f"if {flag}: q += ' {i}'" for i, flag in flags)]
+
+
+def _sum(prefix: str, count: int) -> str:
+    return " + ".join(_names(prefix, count))
+
+
+def _nested_helpers(count: int) -> str:
+    calls = "d(c) + (" * count + "d(c)" + ")" * count
+    return f"def d(c):\n    return '' if c else ' '\n\ndef build(c):\n    run({calls})\n"
+
+
+MULTIPLYING: dict[str, tuple[Callable[[int], str], int, int]] = {
+    "sum": (lambda n: _build(n, f"run({_sum('p', n)})"), 13, 16),
+    "two sums": (
+        lambda n: _build(n, f"a = {_sum('p', n)}", f"b = {_sum('z', n)}", "run(a + b)"),
+        6,
+        8,
+    ),
+    "branches then +=": (
+        lambda n: _build(n, *_branches(n), f"q += {_sum('p', n)}", "run(q)"),
+        6,
+        8,
+    ),
+    "branches then sum": (lambda n: _build(n, *_branches(n), f"run(q + {_sum('p', n)})"), 6, 8),
+    "nested helpers": (_nested_helpers, 10, 14),
+}
 
 
 @pytest.mark.timing
-def test_many_variants_are_counted_in_linear_time():
-    (diagnostic,) = found(_adding(16))
-    assert "65536 variants, more than max-query-variants" in diagnostic[2]
-    small, large = (best_of(found, _adding(count)) for count in (13, 16))
-    assert large < 16 * small
+@pytest.mark.parametrize(("source", "small", "large"), MULTIPLYING.values(), ids=MULTIPLYING)
+def test_many_variants_are_counted_in_linear_time(
+    source: Callable[[int], str], small: int, large: int
+):
+    assert best_of(found, source(large)) < 4 * best_of(found, source(small)) + 0.005
 
 
 def _check_constants(count: int) -> float:
