@@ -15,6 +15,7 @@ use crate::ddl::{self, InsteadOf, Like, RowEvents, RowTrigger};
 use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::{proves, RawColumn};
+use super::dependents::{ChildRows, DroppedKeys, LostKeys};
 use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
@@ -26,6 +27,9 @@ use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 pub(super) struct RawTable {
     pub(super) columns: Vec<RawColumn>,
     pub(super) parents: Vec<String>,
+    pub(super) partition: bool,
+    pub(super) own_checks: bool,
+    pub(super) child_rows: Option<Arc<ChildRows>>,
     pub(super) unknown: bool,
     pub(super) nonnull_groups: Vec<Vec<String>>,
     pub(super) checks: Vec<Expr>,
@@ -44,7 +48,7 @@ pub(super) struct RawTable {
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct NamedCheck {
-    name: Arc<str>,
+    pub(super) name: Arc<str>,
     pub(super) proof: Option<Box<Expr>>,
     pub(super) reads: FxHashSet<String>,
 }
@@ -57,7 +61,32 @@ pub(super) struct NamedChecks {
     next_suffix: FxHashMap<String, usize>,
 }
 
+impl RawForeignKey {
+    pub(super) fn is_named(&self, name: &str, bare: &str) -> bool {
+        match &self.name {
+            Some(own) => own == name,
+            None => *name == format!("{bare}_{}_fkey", self.key.columns.join("_")),
+        }
+    }
+}
+
 impl RawTable {
+    pub(super) fn inherits_column(&self, name: &str) -> bool {
+        let mut columns = self.columns.iter();
+        columns.any(|column| column.inherited && column.name == name)
+    }
+
+    pub(super) fn null_in_children(&self, column: &str) -> bool {
+        (self.child_rows.as_ref()).is_some_and(|rows| rows.nullable.contains(column))
+    }
+
+    pub(super) fn proven_keys(&self) -> Vec<ForeignKey> {
+        let inherited = (self.child_rows.as_ref()).is_none_or(|rows| !rows.unkeyed);
+        let proven = |fk: &&RawForeignKey| inherited && fk.immediate && fk.validated;
+        let proven = self.foreign_keys.iter().filter(proven);
+        proven.map(|fk| fk.key.clone()).collect()
+    }
+
     pub(super) fn has_column(&self, name: &str) -> bool {
         self.columns.iter().any(|column| column.name == name)
     }
@@ -143,6 +172,7 @@ pub(super) struct NotNullConstraint {
 #[derive(Clone, PartialEq)]
 pub(super) struct RawForeignKey {
     pub(super) name: Option<String>,
+    pub(super) number: u32,
     pub(super) key: ForeignKey,
     pub(super) immediate: bool,
     pub(super) validated: bool,
@@ -322,7 +352,9 @@ pub(super) struct Loader {
     pub(super) overrides: Arc<TypeOverrides>,
     pub(super) returned_by: BTreeMap<String, BTreeSet<String>>,
     pub(super) readers: TypeReaders,
-    pub(super) inherited: FxHashSet<String>,
+    pub(super) children: BTreeMap<String, BTreeSet<String>>,
+    pub(super) dropped_keys: DroppedKeys,
+    pub(super) dependents: BTreeSet<String>,
     pub(super) held: usize,
     pub(super) numbered: u32,
     pub(super) allowance: usize,
@@ -364,7 +396,9 @@ impl Loader {
             returned_by: BTreeMap::default(),
             overrides: Arc::default(),
             readers: TypeReaders::default(),
-            inherited: FxHashSet::default(),
+            children: BTreeMap::default(),
+            dropped_keys: DroppedKeys::default(),
+            dependents: BTreeSet::default(),
             held: 0,
             numbered: 0,
             allowance: 0,
@@ -398,7 +432,9 @@ impl Loader {
             overrides: Arc::clone(&self.overrides),
             returned_by: self.returned_by.clone(),
             readers: TypeReaders::default(),
-            inherited: self.inherited.clone(),
+            children: self.children.clone(),
+            dropped_keys: DroppedKeys::default(),
+            dependents: BTreeSet::default(),
             held: self.held,
             numbered: self.numbered,
             allowance: self.allowance,
@@ -489,6 +525,7 @@ impl Loader {
         let characteristics = fk.characteristics.as_ref();
         RawForeignKey {
             name: fk.name.as_ref().map(|name| fold(name, self.dialect)),
+            number: self.numbered,
             key: ForeignKey {
                 columns: columns
                     .iter()
@@ -506,6 +543,8 @@ impl Loader {
 
     pub(super) fn move_relation(&mut self, from: &str, to: &str) {
         self.outdate_readers(from);
+        let at = self.stamp();
+        self.lose_keys(at, from, &LostKeys::Every);
         self.move_view(from, to);
         move_entry(&mut self.views, from, to);
         move_entry(&mut self.instead, from, to);
@@ -518,27 +557,59 @@ impl Loader {
             .extend(moved.map(|defined| (to.to_string(), defined)));
         let moved = self.relations.remove(from);
         for table in moved.iter().filter_map(Rel::table) {
-            self.readers.table(to, table, self.dialect);
+            self.leave_parents(from, &table.parents);
+            self.index(to, table);
         }
         let replaced = moved.and_then(|moved| self.relations.insert(to.to_string(), moved));
         self.held = self
             .held
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
+        for child in self.children.remove(from).into_iter().flatten() {
+            self.change_table(child, |table| {
+                for parent in table.parents.iter_mut().filter(|parent| *parent == from) {
+                    *parent = to.to_string();
+                }
+            });
+        }
+    }
+
+    fn index(&mut self, key: &str, table: &RawTable) {
+        self.readers.table(key, table, self.dialect);
+        let depends = !table.parents.is_empty() || !table.foreign_keys.is_empty();
+        if self.postgres && depends && !self.dependents.contains(key) {
+            self.dependents.insert(key.to_string());
+        }
+        for parent in &table.parents {
+            let children = self.children.entry(parent.clone()).or_default();
+            if !children.contains(key) {
+                children.insert(key.to_string());
+            }
+        }
+    }
+
+    pub(super) fn leave_parents(&mut self, child: &str, parents: &[String]) {
+        for parent in parents {
+            let childless = self.children.get_mut(parent).is_some_and(|children| {
+                children.remove(child);
+                children.is_empty()
+            });
+            if childless {
+                self.children.remove(parent);
+            }
+        }
     }
 
     pub(super) fn descendants(&self, key: &str) -> Vec<String> {
         let mut found: Vec<String> = Vec::new();
-        let mut queue = vec![key.to_string()];
+        let mut seen: FxHashSet<&str> = FxHashSet::from_iter([key]);
+        let mut queue = vec![key];
         while let Some(parent) = queue.pop() {
-            if !self.inherited.contains(&parent) {
-                continue;
-            }
-            for (name, rel) in &self.relations {
-                if let Rel::Table(table) = rel {
-                    if table.parents.contains(&parent) && !found.contains(name) {
-                        found.push(name.clone());
-                        queue.push(name.clone());
-                    }
+            for child in self.children.get(parent).into_iter().flatten() {
+                let table = self.relations.get(child).and_then(Rel::table);
+                let inherits = table.is_some_and(|table| table.parents.iter().any(|p| p == parent));
+                if inherits && seen.insert(child) {
+                    found.push(child.clone());
+                    queue.push(child);
                 }
             }
         }
@@ -586,7 +657,7 @@ impl Loader {
                 }
                 let rel = self.within_limits(&key, rel);
                 if let Rel::Table(table) = &rel {
-                    self.readers.table(&key, table, self.dialect);
+                    self.index(&key, table);
                 }
                 self.relations.insert(key.clone(), rel);
             }
@@ -594,7 +665,10 @@ impl Loader {
                 self.held = self
                     .held
                     .saturating_sub(self.relations.get(&key).map_or(0, Rel::width));
-                self.relations.remove(&key);
+                let removed = self.relations.remove(&key);
+                for table in removed.iter().filter_map(Rel::table) {
+                    self.leave_parents(&key, &table.parents);
+                }
                 self.defined.remove(&key);
                 self.views.remove(&key);
                 self.instead.remove(&key);

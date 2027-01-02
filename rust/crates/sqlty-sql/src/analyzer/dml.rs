@@ -213,11 +213,8 @@ pub(super) fn dml_scope(stmt: &Statement, dialect: SqlDialect) -> Scope {
                     || object_name(name),
                     |alias| alias.alias.value.to_lowercase(),
                 );
-                vec![Source::named(
-                    reference,
-                    table_key(name, dialect).into_owned(),
-                )]
-                .into()
+                let table = table_key(name, dialect).into_owned();
+                vec![Source::named(reference, table).only(true)].into()
             }
             _ => Scope::new(),
         },
@@ -859,11 +856,8 @@ impl Analyzer<'_> {
 
 fn other_sources() -> Source {
     Source {
-        reference: String::new(),
         table: Table::ExtraSources,
-        span: Span::empty(),
-        renames: None,
-        rows: None,
+        ..Source::named(String::new(), String::new())
     }
 }
 

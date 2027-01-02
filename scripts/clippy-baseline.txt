@@ -257,10 +257,9 @@ rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::indexing_slicing 5
 rust/crates/sqlty-sql/src/analyzer/tokens.rs clippy::string_slice 9
 rust/crates/sqlty-sql/src/analyzer/versions.rs clippy::indexing_slicing 3
 rust/crates/sqlty-sql/src/analyzer/view_writes.rs clippy::too_many_arguments 1
-rust/crates/sqlty-sql/src/catalog/alter.rs clippy::disallowed_methods(hash) 2
-rust/crates/sqlty-sql/src/catalog/alter.rs clippy::excessive_nesting 1
+rust/crates/sqlty-sql/src/catalog/alter.rs clippy::disallowed_methods(hash) 1
 rust/crates/sqlty-sql/src/catalog/alter.rs clippy::indexing_slicing 15
-rust/crates/sqlty-sql/src/catalog/alter.rs clippy::iter_over_hash_type 2
+rust/crates/sqlty-sql/src/catalog/alter.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/catalog/alter.rs clippy::too_many_arguments 1
 rust/crates/sqlty-sql/src/catalog/alter.rs clippy::too_many_lines 2
 rust/crates/sqlty-sql/src/catalog/column_index.rs clippy::cast_possible_truncation 3
@@ -291,7 +290,6 @@ rust/crates/sqlty-sql/src/catalog/resolve.rs clippy::indexing_slicing 29
 rust/crates/sqlty-sql/src/catalog/resolve.rs clippy::iter_over_hash_type 5
 rust/crates/sqlty-sql/src/catalog/resolve.rs clippy::too_many_arguments 1
 rust/crates/sqlty-sql/src/catalog/state.rs clippy::disallowed_methods(hash) 1
-rust/crates/sqlty-sql/src/catalog/state.rs clippy::iter_over_hash_type 1
 rust/crates/sqlty-sql/src/catalog/state.rs clippy::too_many_arguments 1
 rust/crates/sqlty-sql/src/ddl.rs clippy::excessive_nesting 2
 rust/crates/sqlty-sql/src/ddl.rs clippy::indexing_slicing 124
