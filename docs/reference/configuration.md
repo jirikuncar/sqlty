@@ -422,6 +422,8 @@ preview = false
 The most variants of one query that `check` checks, `64` by default. A
 query with more is reported as `dynamic-query`, or `unchecked-query` for a
 `psycopg.sql` composition, with the count: it is never checked on part of its variants.
+Counting stops past 4096 variants, or past this setting if it is higher, and the message
+then says `over 4096 variants`.
 
 ```toml
 [tool.sqlty]

@@ -111,6 +111,15 @@ all literals, names bound to them, conditional expressions of these, or concaten
 these with its `LiteralString` parameters.
 Verified by: tests/mdtest/check/query_variants.md, tests/mdtest/check/imported_fragments.md, tests/mdtest/check/query_variant_limits.md, tests/mdtest/check/psycopg_sql.md, tests/test_query_variants_spec.py
 
+r[hosts.python.marker.variants.limit]
+Reading the variants of one query MUST stop once more than 4096 paths or values are held, or
+more than `max-query-variants` when that is larger: paths through the branches, values of a
+name, an expression or a helper call, and the queries themselves, each counted over all paths.
+Equal values on paths that do not differ otherwise count once. A query whose reading stops
+MUST be reported with the limit it passed, `over 4096 variants`, and not checked on part of
+its variants, so time and memory do not multiply with the parts of a query (`r[perf.linear]`).
+Verified by: tests/mdtest/check/query_variant_limits.md, tests/test_composed_edges.py::test_many_variants_are_counted_in_linear_time
+
 r[hosts.python.queries-files]
 Named queries in `.sql` files (aiosql, sqlc, PugSQL, PgTyped headers, or one query per
 file) MUST be checked like queries in source. `check --fix` and the editor's quick fix MUST

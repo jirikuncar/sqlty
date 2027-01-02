@@ -154,7 +154,7 @@ import contextlib
 from typing import Literal
 
 
-# The walk stops at 4096 paths, whatever `max-query-variants` is.
+# The walk stops at 4096 paths, or `max-query-variants` if that is larger.
 def many_paths(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, f7: bool, f8: bool, f9: bool, f10: bool, f11: bool, f12: bool) -> list[tuple[int]]:
     query = "SELECT id FROM foos WHERE TRUE"
     if f0:
@@ -342,6 +342,262 @@ def bad_key() -> list[tuple[int]]:
 def bad_dict_key() -> list[tuple[int]]:
     query = {{}: "SELECT id FROM foos"}["a"]
     # error: [dynamic-query] "query is not a string literal, so it is not checked"
+    return fetch_all(query, tuple[int])
+```
+
+## Parts that multiply
+
+Thirteen parts of two values are 8192 queries, however they are put together. The walk stops
+once it holds more than 4096 values, so its cost does not double with each part.
+
+### Added parameters
+
+<!-- mdtest:xfail variant limit -->
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def find(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + a + b + c + d + e + f + g + h + i + j + k + l + m, tuple[int])
+```
+
+### Parameters of a composition
+
+<!-- mdtest:xfail variant limit -->
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def formatted(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(sql.SQL("SELECT 1{}{}{}{}{}{}{}{}{}{}{}{}{}").format(sql.SQL(a), sql.SQL(b), sql.SQL(c), sql.SQL(d), sql.SQL(e), sql.SQL(f), sql.SQL(g), sql.SQL(h), sql.SQL(i), sql.SQL(j), sql.SQL(k), sql.SQL(l), sql.SQL(m)), tuple[int])
+
+
+def joined(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [unchecked-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("".join(["SELECT 1", a, b, c, d, e, f, g, h, i, j, k, l, m]), tuple[int])
+```
+
+### Arguments of a helper
+
+<!-- mdtest:xfail variant limit -->
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def number(a: LiteralString, b: LiteralString, c: LiteralString, d: LiteralString, e: LiteralString, f: LiteralString, g: LiteralString, h: LiteralString, i: LiteralString, j: LiteralString, k: LiteralString, l: LiteralString, m: LiteralString) -> LiteralString:
+    return a + b + c + d + e + f + g + h + i + j + k + l + m
+
+
+def find(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"]) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + number(a, b, c, d, e, f, g, h, i, j, k, l, m), tuple[int])
+```
+
+### Helpers that call helpers
+
+<!-- mdtest:xfail variant limit -->
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def twice0(flag: bool) -> LiteralString:
+    return "0" if flag else "1"
+
+
+def twice1(flag: bool) -> LiteralString:
+    return twice0(flag) + twice0(flag)
+
+
+def twice2(flag: bool) -> LiteralString:
+    return twice1(flag) + twice1(flag)
+
+
+def twice3(flag: bool) -> LiteralString:
+    return twice2(flag) + twice2(flag)
+
+
+def twice4(flag: bool) -> LiteralString:
+    return twice3(flag) + twice3(flag)
+
+
+def find(flag: bool) -> list[tuple[int]]:
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + twice4(flag), tuple[int])
+```
+
+### Two names of 128 values each
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def find(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"], h: Literal["0", "1"], i: Literal["0", "1"], j: Literal["0", "1"], k: Literal["0", "1"], l: Literal["0", "1"], m: Literal["0", "1"], n: Literal["0", "1"]) -> list[tuple[int]]:
+    left = a + b + c + d + e + f + g
+    right = h + i + j + k + l + m + n
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all("SELECT 1" + left + right, tuple[int])
+```
+
+### Branches before the last part
+
+<!-- mdtest:xfail variant limit -->
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def find(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Literal["0", "1"], e: Literal["0", "1"], f: Literal["0", "1"], g: Literal["0", "1"]) -> list[tuple[int]]:
+    query = "SELECT id FROM foos WHERE TRUE"
+    if f0:
+        query += " AND n = 0"
+    if f1:
+        query += " AND n = 1"
+    if f2:
+        query += " AND n = 2"
+    if f3:
+        query += " AND n = 3"
+    if f4:
+        query += " AND n = 4"
+    if f5:
+        query += " AND n = 5"
+    if f6:
+        query += " AND n = 6"
+    # error: [dynamic-query] "query has over 4096 variants, more than max-query-variants (64), so it is not checked"
+    return fetch_all(query + " LIMIT 1" + a + b + c + d + e + f + g, tuple[int])
+```
+
+## Equal values count once
+
+Each call has five `return`s but two values, so the query has 64 variants and is checked.
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def direction(key: int) -> LiteralString:
+    if key == 1:
+        return " ASC"
+    if key == 2:
+        return " ASC"
+    if key == 3:
+        return " ASC"
+    if key == 4:
+        return " ASC"
+    return " DESC"
+
+
+def find(key: int) -> list[tuple[int]]:
+    # error: [unknown-column] "nope"
+    return fetch_all("SELECT nope FROM foos ORDER BY id" + direction(key) + ", n" + direction(key + 1) + ", foo" + direction(key + 2) + ", id" + direction(key + 3) + ", n" + direction(key + 4) + ", foo" + direction(key + 5), tuple[int])
+```
+
+## A `max-query-variants` over 4096 raises the limit
+
+```toml
+[tool.sqlty]
+max-query-variants = 5000
+
+[tool.sqlty.rules]
+dynamic-query = "warn"
+```
+
+<!-- mdtest:xfail variant limit -->
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def find(f0: bool, f1: bool, f2: bool, f3: bool, f4: bool, f5: bool, f6: bool, f7: bool, f8: bool, f9: bool, f10: bool, f11: bool, f12: bool) -> list[tuple[int]]:
+    query = "SELECT id FROM foos WHERE TRUE"
+    if f0:
+        query += " AND n = 0"
+    if f1:
+        query += " AND n = 1"
+    if f2:
+        query += " AND n = 2"
+    if f3:
+        query += " AND n = 3"
+    if f4:
+        query += " AND n = 4"
+    if f5:
+        query += " AND n = 5"
+    if f6:
+        query += " AND n = 6"
+    if f7:
+        query += " AND n = 7"
+    if f8:
+        query += " AND n = 8"
+    if f9:
+        query += " AND n = 9"
+    if f10:
+        query += " AND n = 10"
+    if f11:
+        query += " AND n = 11"
+    if f12:
+        query += " AND n = 12"
+    # error: [dynamic-query] "query has over 5000 variants, more than max-query-variants (5000), so it is not checked"
     return fetch_all(query, tuple[int])
 ```
 
