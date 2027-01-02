@@ -107,6 +107,16 @@ struct Bound<'a> {
     lines: Lines<'a>,
 }
 
+impl Bound<'_> {
+    fn key(&self, name: &str, key: &mut String) {
+        let _ = write!(key, "{}:{name}", name.len());
+        match &self.value {
+            None => key.push('?'),
+            Some(value) => value.key(key),
+        }
+    }
+}
+
 type Conds = Dict<(bool, Rc<HashSet<String>>)>;
 
 #[derive(Clone, Default)]
@@ -157,11 +167,7 @@ impl<'a> Path<'a> {
     fn key(&self) -> String {
         let mut key = String::new();
         for (name, bound) in &self.env {
-            let _ = write!(key, "{}:{name}", name.len());
-            match &bound.value {
-                None => key.push('?'),
-                Some(value) => value.key(&mut key),
-            }
+            bound.key(name, &mut key);
             let _ = write!(key, "{:?}", bound.lines);
         }
         key
@@ -855,14 +861,61 @@ fn taken_key((value, _, path): &Taken<'_>) -> String {
     key + &path.exact_key()
 }
 
+type Entered<'a> = (Path<'a>, Lines<'a>, Path<'a>);
+
+#[derive(Clone, Copy)]
+enum Given<'a> {
+    Passed(&'a Expr),
+    Default(&'a Expr),
+}
+
+fn given<'a>(function: &'a StmtFunctionDef, node: &'a ExprCall) -> HashMap<&'a str, Given<'a>> {
+    let parameters = &function.parameters;
+    let positional = || parameters.posonlyargs.iter().chain(&parameters.args);
+    let mut given = HashMap::new();
+    for parameter in positional().chain(&parameters.kwonlyargs) {
+        if let Some(default) = parameter.default.as_deref() {
+            given.insert(parameter.parameter.name.as_str(), Given::Default(default));
+        }
+    }
+    for (parameter, value) in positional().zip(&*node.arguments.args) {
+        given.insert(parameter.parameter.name.as_str(), Given::Passed(value));
+    }
+    for keyword in &*node.arguments.keywords {
+        if let Some(name) = &keyword.arg {
+            given.insert(name.as_str(), Given::Passed(&keyword.value));
+        }
+    }
+    given
+}
+
+fn entered<'a>(
+    (name, literal): (&str, bool),
+    (entry, lines, caller): Entered<'a>,
+    found: Walked<'a, Vec<Taken<'a>>>,
+) -> Walked<'a, Vec<Entered<'a>>> {
+    match found {
+        Err(Halt::Dynamic) if literal => Ok(vec![(entry, lines, caller)]),
+        Err(Halt::Dynamic) => Ok(vec![(entry.bind(name, Bound::default()), lines, caller)]),
+        Err(halt) => Err(halt),
+        Ok(found) => Ok(found
+            .into_iter()
+            .map(|(value, own, after)| {
+                let bound = Bound {
+                    value: Some(value),
+                    lines: Lines::new(),
+                };
+                let lines = lines.union(&own).copied().collect();
+                (entry.bind(name, bound), lines, after)
+            })
+            .collect()),
+    }
+}
+
 fn bound_key(bindings: &Dict<Bound<'_>>) -> String {
     let mut key = String::new();
     for (name, bound) in bindings.iter() {
-        let _ = write!(key, "{}:{name}", name.len());
-        match &bound.value {
-            None => key.push('?'),
-            Some(value) => value.key(&mut key),
-        }
+        bound.key(name, &mut key);
     }
     key
 }
@@ -1832,6 +1885,25 @@ impl<'a, 'r> Walk<'a, 'r> {
         }
     }
 
+    fn given(
+        &mut self,
+        given: Given<'a>,
+        caller: &Path<'a>,
+        frame: &Frame<'a>,
+        constants: &Frame<'a>,
+    ) -> Walked<'a, Vec<Taken<'a>>> {
+        match given {
+            Given::Passed(value) => self.values(Operand::Expr(value), caller, frame),
+            Given::Default(value) => {
+                let found = self.values(Operand::Expr(value), &Path::default(), constants)?;
+                Ok(found
+                    .into_iter()
+                    .map(|(value, lines, _)| (value, lines, caller.clone()))
+                    .collect())
+            }
+        }
+    }
+
     fn returns(
         &mut self,
         (source, function): (&'a Source, &'a StmtFunctionDef),
@@ -1859,23 +1931,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         if callee.names.returns_guarded {
             return Err(Halt::Dynamic);
         }
-        let parameters = &function.parameters;
-        let positional = || parameters.posonlyargs.iter().chain(&parameters.args);
-        let mut defaults: HashMap<&str, &'a Expr> = HashMap::new();
-        for parameter in positional().chain(&parameters.kwonlyargs) {
-            if let Some(default) = parameter.default.as_deref() {
-                defaults.insert(parameter.parameter.name.as_str(), default);
-            }
-        }
-        let mut passed: HashMap<&str, &'a Expr> = HashMap::new();
-        for (parameter, value) in positional().zip(&*node.arguments.args) {
-            passed.insert(parameter.parameter.name.as_str(), value);
-        }
-        for keyword in &*node.arguments.keywords {
-            if let Some(name) = &keyword.arg {
-                passed.insert(name.as_str(), &keyword.value);
-            }
-        }
+        let given = given(function, node);
         let mut read: Vec<&str> = callee
             .names
             .params
@@ -1884,8 +1940,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             .filter(|name| callee.relevant.contains(*name))
             .collect();
         read.sort_unstable();
-        let mut entries: Vec<(Path<'a>, Lines<'a>, Path<'a>)> =
-            vec![(Path::default(), Lines::new(), path.clone())];
+        let mut entries: Vec<Entered<'a>> = vec![(Path::default(), Lines::new(), path.clone())];
         let constants = Rc::clone(&self.module(source).frame);
         for name in read {
             let annotation = callee
@@ -1894,50 +1949,16 @@ impl<'a, 'r> Walk<'a, 'r> {
                 .get(name)
                 .and_then(|param| param.annotation.as_deref());
             let literal = literal_members(annotation, &source.text).is_some();
-            if !passed.contains_key(name) && !defaults.contains_key(name) {
+            let Some(&given) = given.get(name) else {
                 if literal {
                     continue;
                 }
                 return Err(Halt::Dynamic);
-            }
+            };
             let mut forked = Vec::new();
-            for (entry, lines, caller) in entries {
-                let found = match passed.get(name) {
-                    Some(value) => self.values(Operand::Expr(value), &caller, frame),
-                    None => self
-                        .values(Operand::Expr(defaults[name]), &Path::default(), &constants)
-                        .map(|found| {
-                            found
-                                .into_iter()
-                                .map(|(value, lines, _)| (value, lines, caller.clone()))
-                                .collect()
-                        }),
-                };
-                match found {
-                    Err(Halt::Dynamic) => {
-                        let unknown = Bound {
-                            value: None,
-                            lines: Lines::new(),
-                        };
-                        let entry = if literal {
-                            entry
-                        } else {
-                            entry.bind(name, unknown)
-                        };
-                        forked.push((entry, lines, caller));
-                    }
-                    found => {
-                        for (value, v_lines, after) in found? {
-                            let bound = Bound {
-                                value: Some(value),
-                                lines: Lines::new(),
-                            };
-                            let mut lines = lines.clone();
-                            lines.extend(v_lines);
-                            forked.push((entry.bind(name, bound), lines, after));
-                        }
-                    }
-                }
+            for entry in entries {
+                let found = self.given(given, &entry.2, frame, &constants);
+                forked.extend(entered((name, literal), entry, found)?);
                 self.hold(&mut forked, 1, |(entry, _, caller)| {
                     entry.exact_key() + &caller.exact_key()
                 })?;
@@ -2163,6 +2184,31 @@ impl<'a> Variants<'a> {
     }
 }
 
+type Text<'a> = (String, Option<Declared<'a>>, Lines<'a>);
+
+fn distinguished(found: Vec<Text<'_>>) -> Vec<Variant<'_>> {
+    let shared: Lines<'_> = found
+        .iter()
+        .map(|(_, _, lines)| lines.clone())
+        .reduce(|shared, lines| shared.intersection(&lines).copied().collect())
+        .unwrap_or_default();
+    found
+        .into_iter()
+        .map(|(query, declared, lines)| {
+            let own: Vec<Line<'_>> = lines.difference(&shared).copied().collect();
+            Variant {
+                query,
+                declared,
+                lines: if own.is_empty() {
+                    lines.into_iter().collect()
+                } else {
+                    own
+                },
+            }
+        })
+        .collect()
+}
+
 fn query_variants<'a>(
     variants: &Variants<'a>,
     stack: &[Scope<'a>],
@@ -2206,7 +2252,7 @@ fn query_variants<'a>(
         return unchecked(&walk, None);
     };
     let frame = Frame { hidden, ..frame };
-    let mut found: Vec<(String, Option<Declared<'a>>, Lines<'a>)> = Vec::new();
+    let mut found: Vec<Text<'a>> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let walked: Walked<'a, ()> = (|| {
         let body = Body::Stmts(frame.body);
@@ -2253,26 +2299,5 @@ fn query_variants<'a>(
         );
         return unchecked(&walk, Some(reason));
     }
-    let shared: Lines<'_> = found
-        .iter()
-        .map(|(_, _, lines)| lines.clone())
-        .reduce(|shared, lines| shared.intersection(&lines).copied().collect())
-        .unwrap_or_default();
-    Some(Found::Variants(
-        found
-            .into_iter()
-            .map(|(query, declared, lines)| {
-                let own: Vec<Line<'_>> = lines.difference(&shared).copied().collect();
-                Variant {
-                    query,
-                    declared,
-                    lines: if own.is_empty() {
-                        lines.into_iter().collect()
-                    } else {
-                        own
-                    },
-                }
-            })
-            .collect(),
-    ))
+    Some(Found::Variants(distinguished(found)))
 }

@@ -595,6 +595,34 @@ def find(flag: bool) -> list[tuple[int]]:
     return fetch_all("SELECT nope" + joined("" if flag else "", "" if flag and 1 else "", "" if flag and 2 else "", "" if flag and 3 else "", "" if flag and 4 else "", "" if flag and 5 else "", "" if flag and 6 else "", "" if flag and 7 else "", "" if flag and 8 else "", "" if flag and 9 else "", "" if flag and 10 else "", "" if flag and 11 else "", "" if flag and 12 else "") + " FROM foos", tuple[int])
 ```
 
+### Names bound together
+
+```python
+from typing import Annotated, Literal, LiteralString
+
+from psycopg import sql
+
+from sqlty import SQL
+
+
+def fetch_all[T](query: Annotated[LiteralString | sql.Composable, SQL], form: type[T], /) -> list[T]: ...
+
+
+def one(flag: bool) -> list[tuple[int]]:
+    a, b, c, d, e, f, g, h, i, j, k, l, m = "" if flag and 1 else "", "" if flag and 2 else "", "" if flag and 3 else "", "" if flag and 4 else "", "" if flag and 5 else "", "" if flag and 6 else "", "" if flag and 7 else "", "" if flag and 8 else "", "" if flag and 9 else "", "" if flag and 10 else "", "" if flag and 11 else "", "" if flag and 12 else "", "" if flag and 13 else ""
+    # error: [unknown-column] "nope"
+    return fetch_all("SELECT nope" + a + b + c + d + e + f + g + h + i + j + k + l + m + " FROM foos", tuple[int])
+
+
+def after(flag: bool, kind: Literal["x", "y", "z"]) -> list[tuple[int]]:
+    name = kind
+    a, b, c, d, e, f, g, h, i, j, k, l = "" if flag and 1 else "", "" if flag and 2 else "", "" if flag and 3 else "", "" if flag and 4 else "", "" if flag and 5 else "", "" if flag and 6 else "", "" if flag and 7 else "", "" if flag and 8 else "", "" if flag and 9 else "", "" if flag and 10 else "", "" if flag and 11 else "", "" if flag and 12 else ""
+    # error: [unknown-column] "x"
+    # error: [unknown-column] "y"
+    # error: [unknown-column] "z"
+    return fetch_all("SELECT " + name + a + b + c + d + e + f + g + h + i + j + k + l + " FROM foos", tuple[int])
+```
+
 ## Equal texts still stop past the limit
 
 Thirteen parameters give 14 texts in 8192 ways. The ways are counted, as each binds the
