@@ -4,6 +4,7 @@
 
 use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use std::cell::{Cell, RefCell};
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::rc::Rc;
@@ -22,7 +23,7 @@ use crate::types::info::Dict;
 use crate::types::symbols::Source;
 use crate::unparse::unparse;
 
-/// Paths followed at most, whatever the limit of variants.
+/// Paths and values held at most, unless more variants are allowed.
 pub const PATH_LIMIT: usize = 4096;
 const DEPTH: usize = 64;
 const CALLS: usize = 8;
@@ -161,6 +162,14 @@ impl<'a> Path<'a> {
                 Some(value) => value.key(&mut key),
             }
             let _ = write!(key, "{:?}", bound.lines);
+        }
+        key
+    }
+
+    fn exact_key(&self) -> String {
+        let mut key = self.key();
+        for (name, (outcome, _)) in self.conds.iter() {
+            let _ = write!(key, "{}:{name}{outcome}", name.len());
         }
         key
     }
@@ -839,6 +848,23 @@ fn literal_members(annotation: Option<&Expr>, source: &str) -> Option<Vec<String
 
 type Taken<'a> = (Value<'a>, Lines<'a>, Path<'a>);
 
+fn taken_key((value, _, path): &Taken<'_>) -> String {
+    let mut key = String::new();
+    value.key(&mut key);
+    key + &path.exact_key()
+}
+
+fn value_key((value, _): &(Value<'_>, Lines<'_>)) -> String {
+    let mut key = String::new();
+    value.key(&mut key);
+    key
+}
+
+fn keep_first<T>(found: &mut Vec<T>, key: impl Fn(&T) -> String) {
+    let mut seen = HashSet::new();
+    found.retain(|one| seen.insert(key(one)));
+}
+
 #[derive(Clone, Copy)]
 enum Operand<'a, 'n> {
     Expr(&'a Expr),
@@ -850,12 +876,33 @@ struct Walk<'a, 'r> {
     composed: bool,
     depth: usize,
     calls: usize,
+    limit: usize,
     touches: HashMap<(usize, usize), bool>,
     variants: &'r Variants<'a>,
     conditions: HashMap<*const Expr, Condition>,
 }
 
 impl<'a, 'r> Walk<'a, 'r> {
+    fn within(&self, held: usize) -> Walked<'a, ()> {
+        if held > self.limit {
+            return Err(Halt::TooMany);
+        }
+        Ok(())
+    }
+
+    fn hold<T>(
+        &self,
+        found: &mut Vec<T>,
+        slack: usize,
+        key: impl Fn(&T) -> String,
+    ) -> Walked<'a, ()> {
+        if found.len() > self.limit.saturating_mul(slack) {
+            keep_first(found, key);
+            self.within(found.len())?;
+        }
+        Ok(())
+    }
+
     fn line(&self, source: &'a Source, offset: usize) -> Line<'a> {
         let other = !std::ptr::eq(source, self.variants.source);
         Line {
@@ -1050,9 +1097,7 @@ impl<'a, 'r> Walk<'a, 'r> {
         branch: bool,
     ) -> Walked<'a, Vec<Path<'a>>> {
         let paths = self.statement(frame, node, paths, returns, branch)?;
-        if paths.len() > PATH_LIMIT {
-            return Err(Halt::TooMany);
-        }
+        self.within(paths.len())?;
         Ok(paths)
     }
 
@@ -1173,6 +1218,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                             lines.insert(line);
                             returns.push((found, lines));
                         }
+                        self.hold(returns, 2, value_key)?;
                     }
                 }
                 Ok(Vec::new())
@@ -1220,6 +1266,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
+                self.within(entry.len() + rest.len())?;
             }
             blocks.push((Body::Stmts(&case.body), entry));
             paths = rest;
@@ -1288,6 +1335,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                             }
                         }
                     }
+                    self.within(next.len())?;
                 }
                 options = next;
             }
@@ -1302,6 +1350,10 @@ impl<'a, 'r> Walk<'a, 'r> {
                     current = current.bind(name, binding.clone());
                 }
                 found.push(current);
+            }
+            if found.len() > self.limit.saturating_mul(2) {
+                found = dedupe(found);
+                self.within(found.len())?;
             }
         }
         Ok(dedupe(found))
@@ -1348,13 +1400,22 @@ impl<'a, 'r> Walk<'a, 'r> {
         frame: &Frame<'a>,
     ) -> Walked<'a, Vec<Taken<'a>>> {
         let mut found = Vec::new();
+        let mut rights: HashMap<String, Vec<Taken<'a>>> = HashMap::new();
         for (a, a_lines, middle) in self.values(left, path, frame)? {
-            for (b, b_lines, end) in self.values(Operand::Expr(right), &middle, frame)? {
+            let rights = match rights.entry(middle.exact_key()) {
+                Entry::Occupied(read) => read.into_mut(),
+                Entry::Vacant(unread) => {
+                    unread.insert(self.values(Operand::Expr(right), &middle, frame)?)
+                }
+            };
+            for (b, b_lines, end) in rights.iter() {
                 let mut lines = a_lines.clone();
                 lines.extend(b_lines);
-                found.push((a.clone().plus(b)?, lines, end));
+                found.push((a.clone().plus(b.clone())?, lines, end.clone()));
             }
+            self.hold(&mut found, 2, taken_key)?;
         }
+        self.hold(&mut found, 1, taken_key)?;
         Ok(found)
     }
 
@@ -1402,6 +1463,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
+                self.hold(&mut found, 1, taken_key)?;
                 Ok(found)
             }
             Expr::Subscript(node) if !node.slice.is_slice_expr() => {
@@ -1422,7 +1484,9 @@ impl<'a, 'r> Walk<'a, 'r> {
                             found.push((value.clone(), lines, end));
                         }
                     }
+                    self.hold(&mut found, 2, taken_key)?;
                 }
+                self.hold(&mut found, 1, taken_key)?;
                 Ok(found)
             }
             Expr::Dict(node) if node.items.iter().all(|item| item.key.is_some()) => {
@@ -1598,13 +1662,19 @@ impl<'a, 'r> Walk<'a, 'r> {
                         .into_iter()
                         .map(|taken| taken.2),
                 );
+                if next.len() > self.limit {
+                    break;
+                }
             }
             paths = next;
         }
         let mut found = Vec::new();
-        for path in paths {
-            found.extend(self.compose(whole, &path, frame)?);
+        for path in &paths {
+            found.extend(self.compose(whole, path, frame)?);
+            self.within(paths.len())?;
+            self.hold(&mut found, 2, taken_key)?;
         }
+        self.hold(&mut found, 1, taken_key)?;
         Ok(found)
     }
 
@@ -1626,12 +1696,12 @@ impl<'a, 'r> Walk<'a, 'r> {
             }
             match choices.last_mut() {
                 Some(last) => *last = false,
-                None => return Ok(found),
+                None => break,
             }
-            if found.len() >= PATH_LIMIT {
-                return Err(Halt::TooMany);
-            }
+            self.hold(&mut found, 2, taken_key)?;
         }
+        self.hold(&mut found, 1, taken_key)?;
+        Ok(found)
     }
 
     fn composed_once(
@@ -1832,6 +1902,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
+                self.within(forked.len())?;
             }
             entries = forked;
         }
@@ -1861,9 +1932,13 @@ impl<'a, 'r> Walk<'a, 'r> {
                 lines.extend(v_lines);
                 results.push((value, lines, caller.clone()));
             }
+            walked = self.hold(&mut results, 2, taken_key);
         }
         self.calls -= 1;
-        walked.map(|()| results)
+        walked?;
+        keep_first(&mut results, taken_key);
+        self.within(results.len())?;
+        Ok(results)
     }
 }
 
@@ -2067,6 +2142,7 @@ fn query_variants<'a>(
         composed: false,
         depth: 0,
         calls: 0,
+        limit: limit.max(PATH_LIMIT),
         touches: HashMap::new(),
         variants,
         conditions: HashMap::new(),
@@ -2112,6 +2188,7 @@ fn query_variants<'a>(
                     found.push((text, declared, lines));
                 }
             }
+            walk.within(found.len())?;
         }
         Ok(())
     })();
@@ -2119,8 +2196,10 @@ fn query_variants<'a>(
         Ok(()) => {}
         Err(Halt::Unread) => return None,
         Err(Halt::TooMany) => {
-            let reason =
-                format!("over {PATH_LIMIT} variants, more than max-query-variants ({limit})");
+            let reason = format!(
+                "over {} variants, more than max-query-variants ({limit})",
+                walk.limit
+            );
             return unchecked(&walk, Some(reason));
         }
         Err(Halt::Dynamic | Halt::Reached(_)) => return unchecked(&walk, None),

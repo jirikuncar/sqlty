@@ -352,8 +352,6 @@ once it holds more than 4096 values, so its cost does not double with each part.
 
 ### Added parameters
 
-<!-- mdtest:xfail variant limit -->
-
 ```python
 from typing import Annotated, Literal, LiteralString
 
@@ -371,8 +369,6 @@ def find(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Li
 ```
 
 ### Parameters of a composition
-
-<!-- mdtest:xfail variant limit -->
 
 ```python
 from typing import Annotated, Literal, LiteralString
@@ -397,8 +393,6 @@ def joined(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: 
 
 ### Arguments of a helper
 
-<!-- mdtest:xfail variant limit -->
-
 ```python
 from typing import Annotated, Literal, LiteralString
 
@@ -420,8 +414,6 @@ def find(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Li
 ```
 
 ### Helpers that call helpers
-
-<!-- mdtest:xfail variant limit -->
 
 ```python
 from typing import Annotated, Literal, LiteralString
@@ -480,8 +472,6 @@ def find(a: Literal["0", "1"], b: Literal["0", "1"], c: Literal["0", "1"], d: Li
 ```
 
 ### Branches before the last part
-
-<!-- mdtest:xfail variant limit -->
 
 ```python
 from typing import Annotated, Literal, LiteralString
@@ -555,8 +545,6 @@ max-query-variants = 5000
 [tool.sqlty.rules]
 dynamic-query = "warn"
 ```
-
-<!-- mdtest:xfail variant limit -->
 
 ```python
 from typing import Annotated, Literal, LiteralString
