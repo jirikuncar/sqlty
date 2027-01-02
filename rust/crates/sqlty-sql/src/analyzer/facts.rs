@@ -61,8 +61,11 @@ thread_local! {
 
 const OUTER: &str = " (outer)";
 
-pub(super) fn shown(reference: &str) -> &str {
-    reference.trim_end_matches(OUTER)
+pub(super) fn shown(mut reference: &str) -> &str {
+    while let Some(inner) = reference.strip_suffix(OUTER) {
+        reference = inner;
+    }
+    reference
 }
 
 pub(super) struct Shadow(FxHashSet<String>);
