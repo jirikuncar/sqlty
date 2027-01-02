@@ -113,6 +113,17 @@ fn actions(n: usize, action: impl Fn(usize) -> String) -> String {
     format!("ALTER TABLE t {}", actions.join(", "))
 }
 
+fn views_over_many_types(n: usize) -> Measured {
+    let each =
+        |form: &str| -> String { (0..n).map(|i| form.replace('#', &i.to_string())).collect() };
+    let (types, columns) = (each("CREATE TYPE p# AS (x int);"), each(", f# p#"));
+    let views = each("CREATE VIEW v# AS SELECT id FROM t;");
+    loaded(&format!(
+        "{types} CREATE TYPE e AS ENUM ('a'); CREATE TABLE t (id int{columns});
+        CREATE VIEW w AS SELECT id FROM t; ALTER TYPE e ADD VALUE 'b'; {views}"
+    ))
+}
+
 fn steps_between_views(n: usize) -> Measured {
     let steps = [
         ("types", "CREATE TYPE pair# AS (l int, r text);"),
@@ -125,11 +136,22 @@ fn steps_between_views(n: usize) -> Measured {
         ),
         ("sequences", "DROP SEQUENCE IF EXISTS q#;"),
         ("extensions", "DROP EXTENSION IF EXISTS q#;"),
+        (
+            "enum values",
+            "ALTER TYPE e ADD VALUE 'x#'; CREATE TABLE public.r# (k public.e);",
+        ),
+        (
+            "values of a nested enum",
+            "ALTER TYPE nested ADD VALUE 'x#'; CREATE TABLE public.r# (k holder);",
+        ),
     ];
     let script = |step: &str| {
         let each = format!("{step} CREATE VIEW public.v# AS SELECT id FROM t;");
         let steps: String = (0..n).map(|i| each.replace('#', &i.to_string())).collect();
-        format!("CREATE TABLE t (id int); {steps}")
+        format!(
+            "CREATE TABLE t (id int); CREATE TYPE e AS ENUM ('a');
+            CREATE TYPE nested AS ENUM ('a'); CREATE TYPE holder AS (k nested); {steps}"
+        )
     };
     (steps.iter())
         .flat_map(|(name, step)| {
@@ -682,7 +704,7 @@ fn calls_of_overloads(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 42] = [
+const CASES: [Case; 43] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -723,6 +745,7 @@ const CASES: [Case; 42] = [
     Case { name: "scripts of many objects", small: 128, large: 2048, measure: scripts_of_many_objects },
     Case { name: "overloads", small: 1000, large: 16_000, measure: overloads },
     Case { name: "calls of overloads", small: 128, large: 2048, measure: calls_of_overloads },
+    Case { name: "views over many types", small: 128, large: 2048, measure: views_over_many_types },
     Case { name: "steps between views", small: 64, large: 1024, measure: steps_between_views },
     Case { name: "cases over checks", small: 64, large: 1024, measure: cases_over_checks },
 ];
