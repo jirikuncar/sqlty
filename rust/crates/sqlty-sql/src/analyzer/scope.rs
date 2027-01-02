@@ -41,11 +41,6 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn is_system_catalog(&self, name: &ObjectName) -> bool {
-        self.schema
-            .is_unmodelled_system_relation(&table_key(name, self.dialect))
-    }
-
     pub(super) fn correlated(&self, scope: &Scope) -> Analyzer<'a> {
         let mut inner = self.clone();
         inner.outer = scope.with_outer(&self.outer);

@@ -187,7 +187,7 @@ fn functional_classes<'a>(source: &'a Source) -> Vec<ClassNode<'a>> {
             continue;
         };
         let name = get_name(&call.func).unwrap_or("");
-        let kind = source.aliases.get(name).map_or(name, String::as_str);
+        let kind = source.aliases.get(name).unwrap_or(name);
         let pairs: Option<Vec<(&Expr, &Expr)>> = match (kind, spec) {
             ("TypedDict", Expr::Dict(dict)) => dict
                 .items
@@ -320,7 +320,7 @@ fn has_default(value: Option<&Expr>) -> bool {
 fn field_calls<'e>(mut annotation: &'e Expr, aliases: &Aliases) -> Vec<&'e Expr> {
     let mut calls = Vec::new();
     while let Expr::Subscript(sub) = annotation {
-        let name = get_name(&sub.value).map(|name| aliases.get(name).map_or(name, String::as_str));
+        let name = get_name(&sub.value).map(|name| aliases.get(name).unwrap_or(name));
         match (name, sub.slice.as_ref()) {
             (Some("Annotated"), Expr::Tuple(tuple)) => {
                 let Some((first, metadata)) = tuple.elts.split_first() else {
@@ -505,7 +505,7 @@ fn lax_fields(node: &ClassNode<'_>, config: &Options<'_>, source: &Source) -> BT
         while let Some(annotation) = pending.pop() {
             let head = match annotation {
                 Expr::Subscript(sub) => {
-                    get_name(&sub.value).map(|name| aliases.get(name).map_or(name, String::as_str))
+                    get_name(&sub.value).map(|name| aliases.get(name).unwrap_or(name))
                 }
                 _ => None,
             };

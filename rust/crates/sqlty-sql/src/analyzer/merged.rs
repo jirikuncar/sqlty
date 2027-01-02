@@ -217,7 +217,7 @@ impl<'a> Analyzer<'a> {
                 let renamed = source.renames.as_ref().and_then(|names| names.of(column));
                 let name = renamed.map_or_else(
                     || column.to_string(),
-                    |rename| self.column_key(&rename.alias),
+                    |rename| self.column_key(&rename.alias).into_owned(),
                 );
                 (self.read(merges, &name).non_null.iter())
                     .any(|(r, c)| *r == resolved.reference && *c == column)

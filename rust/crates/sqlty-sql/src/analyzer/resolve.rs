@@ -500,17 +500,13 @@ impl<'a> Analyzer<'a> {
         }
     }
 
-    pub(super) fn locate_column(
-        &self,
-        expr: &Expr,
-        scope: &Scope,
-    ) -> Option<(String, String, String)> {
+    pub(super) fn locate_column<'r>(
+        &'r self,
+        expr: &'r Expr,
+        scope: &'r Scope,
+    ) -> Option<(Cow<'r, str>, Cow<'r, str>, Cow<'r, str>)> {
         let found = self.resolve_reference(expr, scope)?;
-        Some((
-            found.reference.into_owned(),
-            found.table.into_owned(),
-            found.column.into_owned(),
-        ))
+        Some((found.reference, found.table, found.column))
     }
 
     pub(super) fn resolves(&self, expr: &Expr, scope: &Scope) -> bool {

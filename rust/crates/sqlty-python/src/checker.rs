@@ -25,6 +25,7 @@ use crate::sql_marker::{
     strip_line_break,
 };
 use crate::wrappers::{content, Call, Written};
+use ruff_python_ast::name::Name;
 use sqlty_sql::analyzer::{expand_star, parse, route, unknown_database, SchemaData};
 use sqlty_sql::{pattern, Pattern};
 use std::ops::Range;
@@ -200,7 +201,7 @@ struct Checker<'a> {
     any_calls: Vec<usize>,
     diagnostics: Vec<Diagnostic>,
     spelling: Spelling,
-    imported: Vec<(String, String)>,
+    imported: Vec<(Name, Name)>,
     analyses: &'a Analyses<'a>,
 }
 
@@ -1098,22 +1099,22 @@ impl Lit {
     }
 }
 
-fn qualify(annotation: &str, imported: &[(String, String)]) -> String {
+fn qualify(annotation: &str, imported: &[(Name, Name)]) -> String {
     rename(annotation, |name| qualified(name, imported))
 }
 
-fn qualified(name: &str, imported: &[(String, String)]) -> Option<String> {
+fn qualified(name: &str, imported: &[(Name, Name)]) -> Option<String> {
     let (head, rest) = name.find('.').map_or((name, ""), |dot| name.split_at(dot));
     let (_, qualified) = imported.iter().find(|(binding, _)| binding == head)?;
     Some(format!("{qualified}{rest}"))
 }
 
-fn unqualify(row_type: &str, imported: &[(String, String)]) -> String {
+fn unqualify(row_type: &str, imported: &[(Name, Name)]) -> String {
     rename(row_type, |name| {
         let (binding, _) = imported.iter().find(|(_, qualified)| {
             qualified == name && qualified.contains('.') && !qualified.starts_with("typing.")
         })?;
-        Some(binding.clone())
+        Some(binding.to_string())
     })
 }
 

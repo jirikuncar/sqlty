@@ -203,7 +203,7 @@ pub fn get_name(expr: &Expr) -> Option<&str> {
 
 /// `_is_name`: whether [`get_name`] of `expr` is `name`, directly or through a local alias.
 pub fn is_name(expr: &Expr, name: &str, aliases: &TypingAliases) -> bool {
-    get_name(expr).is_some_and(|n| aliases.get(n).map_or(n, String::as_str) == name)
+    get_name(expr).is_some_and(|n| aliases.get(n).unwrap_or(n) == name)
 }
 
 /// `_qualname`: the dotted name `expr` spells, its first part resolved through `imports`.
@@ -214,7 +214,7 @@ pub fn qualname(expr: &Expr, imports: Option<&Table>) -> Option<String> {
             Some(
                 imports
                     .and_then(|imports| imports.get(id))
-                    .map_or(id, String::as_str)
+                    .map_or(id, |name| name.as_str())
                     .to_string(),
             )
         }
@@ -245,7 +245,7 @@ pub fn unwrap_qualifiers<'e>(
         let Some(name) = get_name(&sub.value) else {
             break;
         };
-        let name = aliases.get(name).map_or(name, String::as_str);
+        let name = aliases.get(name).unwrap_or(name);
         if !QUALIFIERS.contains(&name) {
             break;
         }
@@ -354,7 +354,7 @@ impl<'a> Resolver<'a> {
                     return None;
                 };
                 let base = base.id.as_str();
-                let module = self.aliases.get(base).map_or(base, String::as_str);
+                let module = self.aliases.get(base).unwrap_or(base);
                 if !TYPING_MODULES.contains(&module) {
                     return None;
                 }
@@ -469,7 +469,7 @@ pub fn classify<'e>(
     models: &dyn Fn(&str) -> bool,
 ) -> Option<Kind> {
     for base in bases {
-        let name = get_name(base).map(|name| aliases.get(name).map_or(name, String::as_str));
+        let name = get_name(base).map(|name| aliases.get(name).unwrap_or(name));
         let bare = match base {
             Expr::Name(name) => Some(name.id.as_str()),
             _ => None,

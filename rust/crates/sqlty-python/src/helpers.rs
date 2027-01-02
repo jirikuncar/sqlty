@@ -8,7 +8,7 @@ use sqlty_sql::Words;
 
 use crate::scopes::{Lines, Node};
 
-pub(crate) fn mentions(names: &[String]) -> Arc<Words> {
+pub(crate) fn mentions(names: &[&str]) -> Arc<Words> {
     type Last = Option<(Vec<String>, Arc<Words>)>;
     static LAST: Mutex<Last> = Mutex::new(None);
     let mut last = LAST
@@ -19,8 +19,11 @@ pub(crate) fn mentions(names: &[String]) -> Arc<Words> {
             return Arc::clone(pattern);
         }
     }
-    let pattern = Arc::new(Words::new(names.iter().map(String::as_str)));
-    *last = Some((names.to_vec(), Arc::clone(&pattern)));
+    let pattern = Arc::new(Words::new(names.iter().copied()));
+    *last = Some((
+        names.iter().map(ToString::to_string).collect(),
+        Arc::clone(&pattern),
+    ));
     pattern
 }
 

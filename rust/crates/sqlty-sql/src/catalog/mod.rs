@@ -905,8 +905,9 @@ impl Catalog {
 
     pub(crate) fn entity<'c>(&'c self, name: &str, column: &'c str) -> Option<(&'c str, &'c str)> {
         let (table, column) = self.chain_end(name, column)?;
-        let keys = self.unique_keys(table)?;
-        let keyed = keys.iter().flatten().any(|c| *c == column);
+        let known = self.table_at(table)?;
+        let primary = (known.columns.iter()).any(|c| c.primary_key && c.name == column);
+        let keyed = primary || known.unique.iter().flatten().any(|c| *c == column);
         keyed.then_some((table, column))
     }
 

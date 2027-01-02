@@ -1,6 +1,5 @@
-use foldhash::{HashMap, HashMapExt};
-
-use ruff_python_ast::{ExceptHandler, Stmt, StmtImport, StmtImportFrom};
+use ruff_python_ast::name::Name;
+use ruff_python_ast::{Alias, ExceptHandler, Stmt, StmtImport, StmtImportFrom};
 
 use crate::frozen::{Frozen, Table};
 
@@ -11,11 +10,11 @@ pub const TYPING_MODULES: [&str; 2] = ["typing", "typing_extensions"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Import {
     /// The name bound: `asname`, else the name as spelled (`a.b` for `import a.b`).
-    pub local: String,
+    pub local: Name,
     /// The name imported.
-    pub original: String,
+    pub original: Name,
     /// The module of a `from` import, without its leading dots; `None` for `import`.
-    pub module: Option<String>,
+    pub module: Option<Name>,
     /// The number of leading dots.
     pub level: u32,
 }
@@ -28,7 +27,7 @@ pub struct Imports {
     /// binding wins.
     pub imported: Table,
     /// `(local, original)` names of `typing` and its members, a later pair wins.
-    pub typing: Vec<(String, String)>,
+    pub typing: Vec<(Name, Name)>,
 }
 
 impl Imports {
@@ -37,69 +36,83 @@ impl Imports {
         let mut imports = Vec::new();
         collect_imports(body, 1, &mut imports);
         imports.sort_by_key(|(depth, _)| *depth);
-        let mut imported = HashMap::new();
-        let mut found = Self {
-            entries: Vec::new(),
-            imported: Table::default(),
-            typing: Vec::new(),
-        };
+        let aliases = imports.iter().map(|(_, stmt)| stmt.names().len()).sum();
+        let mut entries = Vec::with_capacity(aliases);
+        let mut imported = Vec::with_capacity(aliases);
+        let mut typing = Vec::new();
         for (_, stmt) in &imports {
-            match stmt {
-                ImportStmt::From(from) => {
-                    let module_name = from.module.as_ref().map_or("", |m| m.as_str());
-                    let is_typing = TYPING_MODULES.contains(&module_name);
-                    for alias in &from.names {
-                        let local = alias.asname.as_ref().unwrap_or(&alias.name).to_string();
-                        let original = alias.name.to_string();
-                        if is_typing {
-                            found.typing.push((local.clone(), original.clone()));
-                        }
-                        if from.level == 0 && !module_name.is_empty() {
-                            imported
-                                .entry(local.clone())
-                                .or_insert_with(|| format!("{module_name}.{original}"));
-                        }
-                        found.entries.push(Import {
-                            local,
-                            original,
-                            module: Some(module_name.to_string()),
-                            level: from.level,
-                        });
+            let from = stmt.module();
+            for alias in stmt.names() {
+                let original = &alias.name.id;
+                let local = alias.asname.as_ref().map_or(original, |asname| &asname.id);
+                if TYPING_MODULES.contains(&from.as_ref().unwrap_or(original).as_str()) {
+                    typing.push((local.clone(), original.clone()));
+                }
+                match &from {
+                    Some(module) if stmt.level() == 0 && !module.is_empty() => {
+                        imported.push((local.clone(), dotted(module, original)));
+                    }
+                    Some(_) => {}
+                    None if alias.asname.is_some() => {
+                        imported.push((local.clone(), original.clone()));
+                    }
+                    None => {
+                        let root = original
+                            .split_once('.')
+                            .map_or_else(|| original.clone(), |(root, _)| Name::new(root));
+                        imported.push((root.clone(), root));
                     }
                 }
-                ImportStmt::Plain(import) => {
-                    for alias in &import.names {
-                        let name = alias.name.as_str();
-                        if TYPING_MODULES.contains(&name) {
-                            let local = alias.asname.as_ref().unwrap_or(&alias.name).to_string();
-                            found.typing.push((local, name.to_string()));
-                        }
-                        let root = name.split('.').next().unwrap_or(name);
-                        let (local, dotted) = match &alias.asname {
-                            Some(asname) => (asname.as_str(), name),
-                            None => (root, root),
-                        };
-                        imported
-                            .entry(local.to_string())
-                            .or_insert_with(|| dotted.to_string());
-                        found.entries.push(Import {
-                            local: alias.asname.as_ref().unwrap_or(&alias.name).to_string(),
-                            original: name.to_string(),
-                            module: None,
-                            level: 0,
-                        });
-                    }
-                }
+                entries.push(Import {
+                    local: local.clone(),
+                    original: original.clone(),
+                    module: from.clone(),
+                    level: stmt.level(),
+                });
             }
         }
-        found.imported = imported.into();
-        found
+        Self {
+            entries,
+            imported: imported.into_iter().rev().collect(),
+            typing,
+        }
     }
+}
+
+fn dotted(module: &str, name: &str) -> Name {
+    Name::join(&[module, name], ".")
 }
 
 enum ImportStmt<'a> {
     From(&'a StmtImportFrom),
     Plain(&'a StmtImport),
+}
+
+impl ImportStmt<'_> {
+    fn names(&self) -> &[Alias] {
+        match self {
+            Self::From(node) => &node.names,
+            Self::Plain(node) => &node.names,
+        }
+    }
+
+    fn module(&self) -> Option<Name> {
+        match self {
+            Self::From(node) => Some(
+                node.module
+                    .as_ref()
+                    .map_or_else(Name::empty, |m| m.id.clone()),
+            ),
+            Self::Plain(_) => None,
+        }
+    }
+
+    fn level(&self) -> u32 {
+        match self {
+            Self::From(node) => node.level,
+            Self::Plain(_) => 0,
+        }
+    }
 }
 
 fn collect_imports<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, ImportStmt<'a>)>) {
@@ -144,7 +157,7 @@ fn collect_imports<'a>(body: &'a [Stmt], depth: usize, out: &mut Vec<(usize, Imp
 }
 
 /// Local names bound to imported names `(module, name)`.
-pub type Functions = Frozen<(String, String)>;
+pub type Functions = Frozen<(Name, Name)>;
 /// What `imports_of` gives: the functions, and the modules by local name.
 pub type Targets = (Functions, Table);
 
@@ -152,44 +165,22 @@ pub type Targets = (Functions, Table);
 /// which tell what a call of the module `module` reaches in another; relative imports are
 /// left out when `module` is `None`.
 pub fn imports_of(entries: &[Import], module: Option<&str>) -> Targets {
-    let mut functions = Vec::new();
-    let mut modules = Vec::new();
-    let package = module.map_or("", |module| {
-        module.rsplit_once('.').map_or("", |(package, _)| package)
-    });
+    let mut functions = Vec::with_capacity(entries.len());
+    let mut modules = Vec::with_capacity(entries.len());
     for import in entries {
-        let Some(base) = &import.module else {
+        let Some(written) = &import.module else {
             modules.push((import.local.clone(), import.original.clone()));
             continue;
         };
-        let mut base = base.clone();
-        if import.level != 0 {
-            if module.is_none() {
-                continue;
-            }
-            let parts: Vec<&str> = if package.is_empty() {
-                Vec::new()
-            } else {
-                package.split('.').collect()
-            };
-            let up = import.level as usize - 1;
-            if up > parts.len() {
-                continue;
-            }
-            let mut parts: Vec<&str> = parts[..parts.len() - up].to_vec();
-            if !base.is_empty() {
-                parts.push(&base);
-            }
-            base = parts.join(".");
-        }
-        modules.push((
-            import.local.clone(),
-            if base.is_empty() {
-                import.original.clone()
-            } else {
-                format!("{base}.{}", import.original)
-            },
-        ));
+        let Some(base) = absolute(written, import.level, module) else {
+            continue;
+        };
+        let target = if base.is_empty() {
+            import.original.clone()
+        } else {
+            dotted(&base, &import.original)
+        };
+        modules.push((import.local.clone(), target));
         functions.push((import.local.clone(), (base, import.original.clone())));
     }
     (
@@ -198,11 +189,31 @@ pub fn imports_of(entries: &[Import], module: Option<&str>) -> Targets {
     )
 }
 
+fn absolute(written: &Name, level: u32, module: Option<&str>) -> Option<Name> {
+    if level == 0 {
+        return Some(written.clone());
+    }
+    let mut package = module?;
+    for _ in 1..level {
+        package = parent(package)?;
+    }
+    let package = parent(package).unwrap_or_default();
+    Some(match (package, written.as_str()) {
+        ("", _) => written.clone(),
+        (_, "") => Name::new(package),
+        _ => dotted(package, written),
+    })
+}
+
+fn parent(module: &str) -> Option<&str> {
+    module.rsplit_once('.').map(|(parent, _)| parent)
+}
+
 /// The module a dotted prefix names, through the modules `modules` binds.
 pub fn module_of(prefix: &str, modules: &Table) -> String {
     let (head, rest) = prefix.split_once('.').unwrap_or((prefix, ""));
     match modules.get(head) {
-        Some(module) if rest.is_empty() => module.clone(),
+        Some(module) if rest.is_empty() => module.to_string(),
         Some(module) => format!("{module}.{rest}"),
         None => prefix.to_string(),
     }

@@ -52,7 +52,6 @@ struct Empty {
     virtuals: Virtuals,
     outer: Rc<Scope>,
     merged: Rc<Merges>,
-    facts: Facts,
     numbers: Rc<Numbers>,
 }
 
@@ -73,7 +72,7 @@ impl<'a> Analyzer<'a> {
             diag: Diagnostics::default(),
             outer: empty.outer,
             merged: empty.merged,
-            facts: empty.facts,
+            facts: Facts::empty(),
             explain: None,
             source: None,
             view_names: Rc::default(),

@@ -106,7 +106,10 @@ impl Analyzer<'_> {
     pub(super) fn carried(&self, columns: &[Column]) -> Option<Carried> {
         let sink = self.tenant_sink.as_ref()?;
         let found = std::mem::take(&mut *sink.found.borrow_mut());
-        let names: Vec<String> = columns.iter().map(|c| self.column_key(&c.name)).collect();
+        let names: Vec<String> = columns
+            .iter()
+            .map(|c| self.column_key(&c.name).into_owned())
+            .collect();
         let unique = names.iter().collect::<HashSet<_>>().len() == names.len();
         let whole = unique
             && (found.iter())
@@ -243,7 +246,7 @@ impl Analyzer<'_> {
                     Some(columns) if columns.iter().any(Column::is_unknown_star) => return None,
                     Some(columns) => columns
                         .iter()
-                        .map(|column| self.column_key(&column.name))
+                        .map(|column| self.column_key(&column.name).into_owned())
                         .collect(),
                     None => (self.schema.table(table)?.iter())
                         .filter(|column| !column.invisible)
@@ -677,22 +680,24 @@ impl Analyzer<'_> {
         let outer = !scope.reads(&reference);
         let (column, keyed) = match self.virtuals.carried(&table) {
             Some(carried) => {
-                let column = self.column_key(&column);
+                let column = self.column_key(&column).into_owned();
                 let keyed = carried.pinned.contains(&column)
                     || (carried.unpinned.iter())
                         .flat_map(|found| found.alternatives.iter().flatten().flatten())
                         .any(|(_, carrier)| *carrier == column);
                 (column, keyed)
             }
-            None if self.virtual_columns(&table).is_some() => (self.column_key(&column), false),
+            None if self.virtual_columns(&table).is_some() => {
+                (self.column_key(&column).into_owned(), false)
+            }
             None => {
                 let keys = self.schema.catalog().tenant_keys(&table);
                 let keyed =
                     keys.is_some_and(|keys| keys.iter().flatten().any(|key| *key == column));
-                (column, keyed)
+                (column.into_owned(), keyed)
             }
         };
-        Some(((reference, column), outer && keyed))
+        Some(((reference.into_owned(), column), outer && keyed))
     }
 
     fn unpinned<'f>(

@@ -55,6 +55,10 @@ pub(super) struct Facts {
     pub(super) relies_on_checks: bool,
 }
 
+thread_local! {
+    static EMPTY: Facts = Facts::default();
+}
+
 const OUTER: &str = " (outer)";
 
 pub(super) fn shown(reference: &str) -> &str {
@@ -96,6 +100,10 @@ impl Shadow {
 }
 
 impl Facts {
+    pub(super) fn empty() -> Self {
+        EMPTY.with(Clone::clone)
+    }
+
     pub(super) fn join(&mut self, extended: Vec<String>) {
         if !extended.is_empty() {
             let counts = Rc::make_mut(&mut self.null_extended);

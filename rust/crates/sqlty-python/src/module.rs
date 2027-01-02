@@ -8,12 +8,12 @@
 //! - [`Facts::typing_aliases`]: local names of `typing` objects, a later pair wins.
 //! - [`Facts::driver_calls`]: see [`crate::drivers`].
 
+use ruff_python_ast::name::Name;
 use ruff_python_ast::visitor::{walk_expr, Visitor};
 use ruff_python_ast::{Expr, ExprCall};
 use ruff_text_size::Ranged;
 
 use crate::drivers::{self, DriverCall};
-use crate::imports::TYPING_MODULES;
 pub use crate::imports::{Import, Imports};
 use crate::scopes::Scan;
 use crate::source_types::SourceTypes;
@@ -32,7 +32,7 @@ pub struct Facts {
     /// `(offset, callee)` of each `X[T](...)` whose `T` is `typing.Any`.
     pub any_calls: Vec<(usize, String)>,
     /// `(local, original)` names of `typing` and its members, a later pair wins.
-    pub typing_aliases: Vec<(String, String)>,
+    pub typing_aliases: Vec<(Name, Name)>,
     /// Driver calls running a known query, by the offset of the query.
     pub driver_calls: Vec<DriverCall>,
 }
@@ -46,7 +46,7 @@ pub struct Facts {
 ///
 /// let found = facts("from typing import Any as A\nfrom m import run as r\nr(SQL[A]('x'))\n", (3, 14)).unwrap();
 /// assert_eq!(found.names, ["r"]);
-/// assert_eq!(found.typing_aliases, [("A".to_string(), "Any".to_string())]);
+/// assert_eq!(found.typing_aliases, [("A".into(), "Any".into())]);
 /// assert_eq!(found.any_calls, [(53, "SQL".to_string())]);
 /// ```
 pub fn facts(source: &str, version: Version) -> Option<Facts> {
@@ -97,39 +97,18 @@ pub fn facts(source: &str, version: Version) -> Option<Facts> {
 struct Aliases<'p>(&'p TypingAliases);
 
 impl Aliases<'_> {
-    fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
-    }
-
-    fn member<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
-        match expr {
-            Expr::Name(name) => self.get(name.id.as_str()),
-            Expr::Attribute(attr) => match attr.value.as_ref() {
-                Expr::Name(base)
-                    if self
-                        .get(base.id.as_str())
-                        .is_some_and(|m| TYPING_MODULES.contains(&m)) =>
-                {
-                    Some(attr.attr.as_str())
-                }
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
     fn is_any(&self, expr: &Expr) -> bool {
         match expr {
             Expr::StringLiteral(text) => crate::parse::expression(text.value.to_str())
                 .is_some_and(|parsed| self.is_any(parsed.syntax().body.as_ref())),
-            Expr::Subscript(sub) if self.member(&sub.value) == Some("Annotated") => match sub
+            Expr::Subscript(sub) if self.0.member(&sub.value) == Some("Annotated") => match sub
                 .slice
                 .as_ref()
             {
                 Expr::Tuple(items) => items.elts.first().is_some_and(|first| self.is_any(first)),
                 _ => false,
             },
-            _ => self.member(expr) == Some("Any"),
+            _ => self.0.member(expr) == Some("Any"),
         }
     }
 }
