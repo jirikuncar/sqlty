@@ -18,7 +18,7 @@ use super::columns::{proves, RawColumn};
 use super::losses::Losses;
 use super::names::{fold, key_of, lookup_key, parts, schema_for_new};
 use super::policies;
-use super::readers::TypeReaders;
+use super::readers::{Reader, StaleType, TypeReaders};
 use super::view_writes::ViewKind;
 use super::{Catalog, ForeignKey, Index, Policy, SkippedObject, TypeOverrides};
 
@@ -317,6 +317,8 @@ pub(super) struct Loader {
     pub(super) cache: Option<Catalog>,
     pub(super) stale_functions: FxHashSet<String>,
     pub(super) stale_relations: FxHashMap<String, usize>,
+    pub(super) stale_types: BTreeMap<String, StaleType>,
+    pub(super) outdated: FxHashMap<Reader, BTreeSet<String>>,
     pub(super) type_aliases: FxHashMap<String, String>,
     pub(super) skipped: Vec<SkippedObject>,
     pub(super) overrides: Arc<TypeOverrides>,
@@ -359,6 +361,8 @@ impl Loader {
             cache: None,
             stale_functions: FxHashSet::default(),
             stale_relations: FxHashMap::default(),
+            stale_types: BTreeMap::default(),
+            outdated: FxHashMap::default(),
             skipped: Vec::new(),
             type_aliases: FxHashMap::default(),
             returned_by: BTreeMap::default(),
@@ -393,6 +397,8 @@ impl Loader {
             cache: None,
             stale_functions: self.stale_functions.clone(),
             stale_relations: FxHashMap::default(),
+            stale_types: BTreeMap::default(),
+            outdated: FxHashMap::default(),
             type_aliases: self.type_aliases.clone(),
             skipped: self.skipped.clone(),
             overrides: Arc::clone(&self.overrides),
@@ -520,6 +526,7 @@ impl Loader {
         for table in moved.iter().filter_map(Rel::table) {
             self.readers.table(to, table, self.dialect);
         }
+        self.outdate(Reader::Relation(to.to_string()));
         let replaced = moved.and_then(|moved| self.relations.insert(to.to_string(), moved));
         self.held = self
             .held
@@ -588,6 +595,7 @@ impl Loader {
                 if let Rel::Table(table) = &rel {
                     self.readers.table(&key, table, self.dialect);
                 }
+                self.outdate(Reader::Relation(key.clone()));
                 self.relations.insert(key.clone(), rel);
             }
             None => {

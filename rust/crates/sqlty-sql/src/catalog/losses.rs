@@ -186,8 +186,7 @@ impl Loader {
         if self.view_sources(&view.query, &query.path).0.as_ref() != Some(&query.sources) {
             return Vec::new();
         }
-        let (typer, dialect) = (self.view_typer, self.dialect);
-        typer(self.snapshot(), dialect, view)
+        self.type_view(view, &query.sources)
     }
 
     fn keep_proven(&mut self, key: &str, typed: &[Column]) -> bool {

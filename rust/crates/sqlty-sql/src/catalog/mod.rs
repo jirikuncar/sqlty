@@ -32,7 +32,7 @@ pub(crate) use view_writes::{ViewKind, ViewWrites};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use sqlparser::ast::{CreatePolicyCommand, Expr};
 
@@ -43,6 +43,7 @@ use crate::{pattern, Pattern};
 use crate::column::Column;
 use linked::Linked;
 use names::lookup_key;
+use readers::Reader;
 
 pub(crate) type Typed = (Option<String>, Option<String>);
 
@@ -283,6 +284,7 @@ enum Relation {
 #[derive(Clone, Default)]
 pub struct Catalog {
     data: Arc<CatalogData>,
+    reads: Option<Arc<Mutex<Vec<Reader>>>>,
     pub(crate) databases: Option<Arc<Databases>>,
     oldest: u32,
 }
@@ -308,6 +310,7 @@ impl Catalog {
                 .unwrap_or_else(|| crate::analyzer::empty(SqlDialect::from_name(dialect)));
             *schema = Some(Arc::new(Self {
                 data: Arc::clone(&base.data),
+                reads: None,
                 databases: schema
                     .as_ref()
                     .map_or_else(|| Some(absent()), |schema| schema.databases.clone()),
@@ -317,6 +320,7 @@ impl Catalog {
         let oldest = oldest_of(&databases.name);
         Self {
             data: Arc::clone(&self.data),
+            reads: None,
             databases: Some(Arc::new(databases)),
             oldest,
         }
@@ -784,8 +788,15 @@ impl Catalog {
     fn find(&self, name: &str) -> Option<&Relation> {
         #[cfg(test)]
         visit();
-        lookup_key(&self.relations, &self.search_path, self.norm(name))
-            .and_then(|key| self.relations.get(key))
+        let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
+        self.note(Reader::Relation, key);
+        self.relations.get(key)
+    }
+
+    fn note(&self, reader: fn(String) -> Reader, key: &str) {
+        if let Some(Ok(mut reads)) = self.reads.as_ref().map(|reads| reads.lock()) {
+            reads.push(reader(key.to_string()));
+        }
     }
 
     pub(crate) fn source(&self, name: &str) -> Option<(&str, &Source)> {
@@ -822,6 +833,7 @@ impl Catalog {
 
     fn table_entry(&self, name: &str) -> Option<(&str, &TableRelation)> {
         let key = lookup_key(&self.relations, &self.search_path, self.norm(name))?;
+        self.note(Reader::Relation, key);
         Some((key, self.table_at(key)?))
     }
 
@@ -959,18 +971,21 @@ impl Catalog {
     }
 
     pub(crate) fn user_type(&self, name: &str) -> Option<&UserType> {
-        lookup_key(&self.types, &self.search_path, self.norm(name))
-            .and_then(|key| self.types.get(key))
+        let key = lookup_key(&self.types, &self.search_path, self.norm(name))?;
+        self.note(Reader::Type, key);
+        self.types.get(key)
     }
 
     pub(crate) fn composite(&self, name: &str) -> Option<&[SchemaColumn]> {
-        lookup_key(&self.composites, &self.search_path, self.norm(name))
-            .and_then(|key| self.composites.get(key))
-            .map(Vec::as_slice)
+        let key = lookup_key(&self.composites, &self.search_path, self.norm(name))?;
+        self.note(Reader::Type, key);
+        self.composites.get(key).map(Vec::as_slice)
     }
 
     fn overloads(&self, name: &str, args: usize) -> Overloads<'_> {
         let key = lookup_key(&self.functions, &self.search_path, self.norm(name));
+        key.into_iter()
+            .for_each(|key| self.note(Reader::Function, key));
         let overloads = key.and_then(|key| self.functions.get(key));
         let mut fits =
             (overloads.into_iter().flatten()).filter(|f| f.required <= args && args <= f.max);
