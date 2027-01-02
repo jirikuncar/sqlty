@@ -204,7 +204,7 @@ impl<'a> Analyzer<'a> {
         let proven = (names.into_iter()).flat_map(|name| self.read(merges, name).non_null.clone());
         let columns: Vec<_> = proven.collect();
         Learned {
-            present: columns.iter().map(|(r, _)| r.clone()).collect(),
+            present: Rc::new(columns.iter().map(|(r, _)| r.clone()).collect()),
             ..Learned::columns(columns)
         }
     }
