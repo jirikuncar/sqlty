@@ -332,6 +332,18 @@ CREATE TABLE base (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
 CREATE TABLE derived (PRIMARY KEY (id)) INHERITS (base);
 CREATE TABLE to_derived (id INTEGER NOT NULL REFERENCES derived);
 ALTER TABLE base DROP CONSTRAINT base_pkey CASCADE;
+
+CREATE TABLE ranged (id INTEGER PRIMARY KEY, n INTEGER NOT NULL) PARTITION BY RANGE (id);
+CREATE TABLE ranged_1 PARTITION OF ranged FOR VALUES FROM (1) TO (9);
+CREATE TABLE to_ranged (id INTEGER NOT NULL REFERENCES ranged_1 (id));
+ALTER TABLE ranged DROP CONSTRAINT ranged_pkey CASCADE;
+
+CREATE TABLE rekeyed (id INTEGER PRIMARY KEY, k INTEGER NOT NULL, n INTEGER NOT NULL);
+ALTER TABLE rekeyed DROP CONSTRAINT rekeyed_pkey;
+ALTER TABLE rekeyed ADD PRIMARY KEY (k);
+CREATE TABLE to_rekeyed (k INTEGER NOT NULL REFERENCES rekeyed (k));
+ALTER TABLE rekeyed DROP CONSTRAINT rekeyed_pkey CASCADE;
+ALTER TABLE rekeyed ADD COLUMN serial INTEGER PRIMARY KEY;
 ```
 
 ```sql
@@ -389,5 +401,11 @@ SELECT r.n FROM to_relabeled LEFT JOIN relabeled AS r ON r.id = to_relabeled.id
 -- inferred: tuple[int | None]
 
 SELECT r.n FROM to_widened LEFT JOIN widened AS r ON r.id = to_widened.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_ranged LEFT JOIN ranged_1 AS r ON r.id = to_ranged.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_rekeyed LEFT JOIN rekeyed AS r ON r.k = to_rekeyed.k
 -- inferred: tuple[int | None]
 ```

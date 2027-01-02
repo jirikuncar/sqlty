@@ -186,8 +186,16 @@ CREATE TABLE plain (a INTEGER NOT NULL);
 CREATE VIEW mixed AS SELECT plain.a FROM plain, pick(1);
 ALTER TABLE other RENAME COLUMN z TO zz;
 CREATE FUNCTION pick(TEXT) RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
-ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
 ALTER TABLE plain ALTER COLUMN a DROP NOT NULL;
+
+CREATE TABLE same (z INTEGER NOT NULL);
+CREATE FUNCTION same(INTEGER) RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
+CREATE VIEW by_name AS SELECT a FROM same(1);
+CREATE SCHEMA app;
+CREATE TABLE app.t (a INTEGER NOT NULL);
+CREATE FUNCTION app.rows_of_t() RETURNS SETOF app.t LANGUAGE sql AS 'SELECT * FROM app.t';
+CREATE VIEW app.v AS SELECT a FROM app.rows_of_t();
+ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
 ```
 
 ```sql
@@ -205,4 +213,10 @@ SELECT a, b FROM through
 
 SELECT a FROM mixed
 -- inferred: tuple[int | None]
+
+SELECT a FROM by_name
+-- inferred: tuple[int | None]
+
+SELECT a FROM app.v
+-- inferred: tuple[int]
 ```

@@ -128,6 +128,23 @@ CREATE TABLE computed_child () INHERITS (computed);
 ALTER TABLE computed_child ALTER COLUMN a DROP NOT NULL;
 CREATE TABLE checked (a INTEGER CHECK (a IS NOT NULL) NO INHERIT);
 CREATE TABLE unchecked () INHERITS (checked);
+
+CREATE TABLE solo (s TEXT NOT NULL CHECK (s IN ('a', 'b')) NO INHERIT);
+ALTER TABLE solo ADD COLUMN n TEXT CHECK (n IN ('x')) NO INHERIT;
+CREATE TABLE listed (s TEXT NOT NULL CHECK (s IN ('a', 'b')) NO INHERIT);
+CREATE TABLE unlisted () INHERITS (listed);
+ALTER TABLE listed ADD CONSTRAINT s_a CHECK (s IN ('a')) NO INHERIT;
+CREATE VIEW over_listed AS SELECT s FROM listed;
+CREATE SCHEMA app;
+CREATE TABLE app.parent (a INTEGER NOT NULL);
+CREATE TABLE elsewhere () INHERITS (app.parent);
+ALTER TABLE elsewhere ALTER COLUMN a DROP NOT NULL;
+DROP SCHEMA app CASCADE;
+CREATE SCHEMA app;
+CREATE TABLE app.parent (a INTEGER NOT NULL);
+CREATE TABLE keyed_by (a INTEGER NOT NULL REFERENCES refs);
+ALTER TABLE detached ALTER COLUMN a SET NOT NULL;
+ALTER TABLE detached INHERIT keyed_by;
 ```
 
 ```sql
@@ -198,6 +215,70 @@ SELECT a FROM joined_by
 
 SELECT a FROM named
 -- inferred: tuple[int | None]
+
+SELECT s, n FROM solo
+-- inferred: tuple[typing.Literal['a', 'b'], typing.Literal['x'] | None]
+
+-- A `CHECK ... NO INHERIT` does not hold for the children:
+SELECT s FROM listed
+-- inferred: tuple[str]
+
+SELECT s FROM unlisted
+-- inferred: tuple[str]
+
+SELECT s FROM over_listed
+-- inferred: tuple[str]
+
+SELECT a FROM app.parent
+-- inferred: tuple[int]
+
+SELECT refs.name FROM keyed_by LEFT JOIN refs ON refs.id = keyed_by.a
+-- inferred: tuple[str | None]
+```
+
+## A child keeps the columns it declared
+
+`DROP COLUMN` on the parent drops a child's column only if the child inherited it.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE parent (a INTEGER NOT NULL, b INTEGER NOT NULL);
+CREATE TABLE inherits (c INTEGER) INHERITS (parent);
+CREATE TABLE declares (b INTEGER PRIMARY KEY) INHERITS (parent);
+CREATE TABLE joins (a INTEGER NOT NULL, b INTEGER NOT NULL);
+CREATE TABLE refers (b INTEGER NOT NULL REFERENCES declares (b));
+ALTER TABLE joins INHERIT parent;
+ALTER TABLE parent ADD COLUMN d INTEGER;
+ALTER TABLE parent DROP COLUMN b, DROP COLUMN d;
+CREATE TABLE left_parent (x INTEGER NOT NULL);
+CREATE TABLE right_parent (x INTEGER NOT NULL, y INTEGER NOT NULL, z TEXT NOT NULL);
+CREATE TABLE both_parents () INHERITS (left_parent, right_parent);
+ALTER TABLE both_parents NO INHERIT left_parent;
+ALTER TABLE right_parent DROP COLUMN x;
+CREATE TABLE alone () INHERITS (right_parent);
+ALTER TABLE alone NO INHERIT right_parent;
+ALTER TABLE right_parent DROP COLUMN y;
+```
+
+```sql
+SELECT * FROM inherits
+-- inferred: tuple[int, int | None]
+
+SELECT * FROM declares
+-- inferred: tuple[int, int]
+
+SELECT a, b FROM joins
+-- inferred: tuple[int, int]
+
+SELECT * FROM alone
+-- inferred: tuple[int, str]
+
+SELECT * FROM both_parents
+-- inferred: tuple[str]
+
+SELECT declares.a FROM refers LEFT JOIN declares ON declares.b = refers.b
+-- inferred: tuple[int]
 ```
 
 ## LIKE

@@ -206,9 +206,10 @@ of the table, and of one of two keys on the same columns as dropping both.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
 r[sql.schema.drop-column]
-In PostgreSQL, `DROP COLUMN` MUST remove every `CHECK` that names the column, with the values and
-the non-null columns it proved, and keep the others, also after a rename. Where SQLTy does not
-know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
+In PostgreSQL, `DROP COLUMN` MUST leave the column to a child table that declared it itself, and
+remove every `CHECK` that names the column, with the values and the non-null columns it proved,
+and keep the others, also after a rename. Where SQLTy does not know a table's constraints
+(`LIKE`, `INHERITS`), all of them count as naming it.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
 r[sql.schema.builtin]
@@ -419,11 +420,12 @@ Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog
 
 r[sql.nullability.children]
 In PostgreSQL, a read of a table without `ONLY` also returns the rows of the tables that inherit
-from it, at any depth. A column that one of them lets be NULL MUST be read as nullable, and a
-foreign key MUST NOT prove a referenced row when a table `INHERITS` from its table, since the key
-is not inherited; a `CHECK ... NO INHERIT` proves nothing. `INHERIT`, `NO INHERIT` and
-`DETACH PARTITION` MUST add and remove the children. `FROM ONLY`, `INSERT ... RETURNING` and the check of written values follow the
-table's own `NOT NULL`. The cost is linear in the size of the schema.
+from it, at any depth. A column that one of them lets be NULL MUST be read as nullable. Where a
+table `INHERITS` from another, a foreign key or a `CHECK ... NO INHERIT` of the parent MUST NOT
+prove anything about the rows read, since the child does not inherit it. `INHERIT`,
+`NO INHERIT` and `DETACH PARTITION` MUST add and remove the children. `FROM ONLY`,
+`INSERT ... RETURNING` and the check of written values follow the table's own `NOT NULL`. The
+cost is linear in the size of the schema.
 Verified by: tests/mdtest/postgres/schema/inheritance.md
 
 r[sql.nullability.unenforced]
