@@ -17,7 +17,7 @@ use super::dialect::SqlDialect;
 use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
 use super::names::table_key;
-use super::sources::{relations, Named, Scope, Source, Table};
+use super::sources::{relations, Meant, Named, Scope, Source, Table};
 use super::suggest;
 use super::typed::Typed;
 use super::Candidate;
@@ -765,31 +765,28 @@ impl<'a> Analyzer<'a> {
                 if matches!(qualifier.as_str(), "old" | "new" | "excluded") {
                     return self.diag.explain_silently();
                 }
-                let mut message =
-                    format!("`{qualifier}` is not a table or alias in the FROM clause");
-                if let Some(meant) = Self::meant_source(qualifier, &all) {
-                    let _ = write!(message, "; did you mean `{meant}`?");
-                }
-                return self.diag.record_about(
-                    Rule::UnknownTable,
-                    message,
-                    Some(qualifier),
-                    Some(&column.value),
-                );
+                let message = format!("`{qualifier}` is not a table or alias in the FROM clause");
+                let unknown = NameDiagnostic {
+                    table: Some(qualifier.clone()),
+                    column: Some(column.value.clone()),
+                    ..NameDiagnostic::new(Rule::UnknownTable, message)
+                };
+                let meant = self.meant_source(qualifier, &all);
+                return self.diag.push_suggesting(unknown, meant);
             }
         }
-        let unreadable = candidates.iter().any(|source| !self.reads_columns(source));
-        if unreadable {
+        let tables = || self.listed_tables(&candidates);
+        let tables = match &qualifier {
+            Some(_) => tables(),
+            None => scope.listed(&self.outer, tables),
+        };
+        let Some(tables) = tables else {
             return self.diag.explain_silently();
-        }
-        let mut named = FxHashSet::default();
-        let tables: Vec<&str> = candidates
-            .iter()
-            .map(|source| shown(&source.reference))
-            .filter(|reference| named.insert(*reference))
-            .collect();
-        let suggestion = self.suggestion(column, &candidates);
-        let mut message = match (&qualifier, tables.is_empty()) {
+        };
+        let named = (qualifier.clone(), column.to_string());
+        let suggest = || self.suggestion(column, &candidates);
+        let suggestion = scope.meant(&self.outer, named, suggest);
+        let message = match (&qualifier, tables.is_empty()) {
             (Some(qualifier), _) => {
                 format!("column `{}` does not exist in `{qualifier}`", column.value)
             }
@@ -797,50 +794,57 @@ impl<'a> Analyzer<'a> {
                 "column `{}` does not exist: the query has no FROM",
                 column.value
             ),
-            (None, false) => format!(
-                "column `{}` does not exist in {}",
-                column.value,
-                list(&tables)
-            ),
+            (None, false) => format!("column `{}` does not exist in {}", column.value, tables),
         };
-        let replacement = suggestion.map(|(name, spelling)| {
-            let shown = spelling.as_deref().unwrap_or(&name);
-            let _ = write!(message, "; did you mean `{shown}`?");
-            spelling.map(|spelling| {
-                let mut spelled: Vec<String> = qualifiers.iter().map(Ident::to_string).collect();
-                spelled.push(spelling);
-                spelled.join(".")
-            })
+        let (name, spelling) = suggestion.unzip();
+        let spelling = spelling.flatten();
+        let meant = spelling.clone().or(name);
+        let replacement = spelling.map(|spelling| {
+            let mut spelled: Vec<String> = qualifiers.iter().map(Ident::to_string).collect();
+            spelled.push(spelling);
+            spelled.join(".")
         });
         let table = match candidates.as_slice() {
             [source] => source.table.named(),
             _ => None,
         };
-        self.diag.push(NameDiagnostic {
-            replacement: replacement.flatten(),
+        let unknown = NameDiagnostic {
+            replacement,
             table: table.map(str::to_string),
             column: Some(column.value.clone()),
             ..NameDiagnostic::new(Rule::UnknownColumn, message)
-        });
+        };
+        self.diag.push_suggesting(unknown, meant.as_deref());
     }
 
-    fn meant_source<'s>(qualifier: &str, all: &[&'s Source]) -> Option<&'s str> {
+    fn listed_tables(&self, candidates: &[&&Source]) -> Option<String> {
+        if !(candidates.iter()).all(|source| self.reads_columns(source)) {
+            return None;
+        }
+        let mut named = FxHashSet::default();
+        let references = candidates.iter().map(|source| shown(&source.reference));
+        let tables: Vec<&str> = references.filter(|name| named.insert(*name)).collect();
+        Some(list(&tables))
+    }
+
+    fn meant_source<'s>(&self, qualifier: &str, all: &[&'s Source]) -> Option<&'s str> {
         let named = |source: &&Source| {
-            source.table.named().is_some_and(|table| {
-                table == qualifier || table.rsplit('.').next() == Some(qualifier)
-            })
+            let schema = source.table.named().and_then(|t| t.strip_suffix(qualifier));
+            schema.is_some_and(|schema| schema.is_empty() || schema.ends_with('.'))
         };
-        let references: Vec<&str> = all
-            .iter()
-            .map(|source| shown(&source.reference))
-            .filter(|reference| !reference.is_empty())
-            .collect();
+        let references = || -> Vec<&str> {
+            let shown = all.iter().map(|source| shown(&source.reference));
+            shown.filter(|reference| !reference.is_empty()).collect()
+        };
         all.iter()
             .copied()
             .find(named)
             .map(|source| shown(&source.reference))
             .filter(|reference| !reference.is_empty())
-            .or_else(|| suggest::closest(qualifier, &references))
+            .or_else(|| {
+                let compares = self.diag.compares(all.len());
+                compares.then(|| suggest::closest(qualifier, &references()))?
+            })
     }
 
     fn plain(&self, name: &str) -> bool {
@@ -879,11 +883,10 @@ impl<'a> Analyzer<'a> {
         suggest::closest(name, &names).map(str::to_string)
     }
 
-    fn suggestion(
-        &self,
-        column: &Ident,
-        candidates: &[&&Source],
-    ) -> Option<(String, Option<String>)> {
+    fn suggestion(&self, column: &Ident, candidates: &[&&Source]) -> Option<Meant> {
+        if !self.diag.compares(candidates.len()) {
+            return None;
+        }
         let plain = |name: &str| self.plain(name);
         let mut names: Vec<(&str, Option<&str>)> = Vec::new();
         for source in candidates {
@@ -909,6 +912,12 @@ impl<'a> Analyzer<'a> {
                     }
                 }
             }
+        }
+        if !self
+            .diag
+            .compares(names.len().saturating_sub(candidates.len()))
+        {
+            return None;
         }
         let keys: Vec<&str> = names.iter().map(|(name, _)| *name).collect();
         let name = suggest::closest(&fold(column, self.dialect), &keys)?;

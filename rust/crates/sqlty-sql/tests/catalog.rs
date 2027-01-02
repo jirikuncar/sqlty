@@ -1136,18 +1136,21 @@ fn python_types(schema: &str, query: &str) -> Vec<Option<String>> {
 }
 
 #[test]
-fn enum_labels_keep_quotes_backslashes_and_control_characters() {
-    let types = python_types(
-        "CREATE TYPE e AS ENUM ('it''s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\u{1}', 'x');
-        CREATE TABLE t (m e NOT NULL);",
-        "SELECT m FROM t WHERE m <> 'x'",
-    );
-    assert_eq!(
-        types,
-        [Some(
-            r"typing.Literal['it\'s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\x01']".to_string()
-        )]
-    );
+fn labels_keep_quotes_backslashes_and_control_characters() {
+    let labels = "('it''s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\u{1}', 'x')";
+    for schema in [
+        format!("CREATE TYPE e AS ENUM {labels}; CREATE TABLE t (m e NOT NULL);"),
+        format!("CREATE TABLE t (m text NOT NULL CHECK (m IN {labels}));"),
+    ] {
+        let types = python_types(&schema, "SELECT m FROM t WHERE m <> 'x'");
+        assert_eq!(
+            types,
+            [Some(
+                r"typing.Literal['it\'s', 'a\\b', 'line\nbreak', 'a\rb', 'c\td', '\x01']"
+                    .to_string()
+            )]
+        );
+    }
 }
 
 #[test]

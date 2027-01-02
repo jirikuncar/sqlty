@@ -625,7 +625,9 @@ const SCHEMAS: &[Case] = &[
     ("postgres", "CREATE TYPE mood AS ENUM ('sad'); ALTER TYPE mood ADD VALUE 'ok'; ALTER TYPE mood RENAME VALUE 'sad' TO 'blue'; ALTER TYPE mood OWNER TO x; CREATE TABLE t (m mood)", &["m: typing.Literal['blue', 'ok'] | None (MOOD)"]),
     ("postgres", "CREATE TYPE mood AS ENUM ('sad'); ALTER TYPE mood SET SCHEMA other; CREATE TABLE t (m mood)", &["m: None (MOOD)", "skipped type mood"]),
     ("postgres", "CREATE DOMAIN pos AS INT; ALTER DOMAIN pos ADD CONSTRAINT p CHECK (VALUE > 0); CREATE TABLE t (n pos)", &["n: None (POS)", "skipped type pos"]),
-    ("postgres", "CREATE TABLE u (id INT); CREATE VIEW v AS SELECT id FROM u; ALTER VIEW v RENAME TO t", &["*: None (None)", "skipped table v"]),
+    ("postgres", "CREATE TABLE u (id INT); CREATE VIEW v AS SELECT id FROM u; ALTER VIEW v RENAME TO t", &["id: int | None (INT)"]),
+    ("postgres", "CREATE TABLE u (id INT); CREATE VIEW t AS SELECT id FROM u; ALTER VIEW t RENAME id TO x", &["*: None (None)", "skipped table t"]),
+    ("postgres", "CREATE TABLE u (id INT); CREATE VIEW t AS SELECT id FROM u; ALTER VIEW t RENAME TO 1", &["*: None (None)", "skipped table t"]),
     ("postgres", "CREATE TABLE t (id INT); CREATE FUNCTION f() RETURNS INT LANGUAGE sql AS 'SELECT 1'; ALTER FUNCTION f() RENAME TO g", &["id: int | None (INT)"]),
     ("postgres", "CREATE TABLE t (id INT); CREATE TABLE u (id INT); DROP TABLE u CASCADE; DROP VIEW IF EXISTS nope; DROP MATERIALIZED VIEW m; DROP TYPE IF EXISTS x; DROP SEQUENCE s", &["id: int | None (INT)"]),
     ("mysql", "CREATE TABLE t (id INT, k INT, UNIQUE KEY uk (k), CONSTRAINT fk FOREIGN KEY (id) REFERENCES u (id)); ALTER TABLE t DROP INDEX uk, DROP FOREIGN KEY fk", &["id: int | None (INT)", "k: int | None (INT)"]),
@@ -1287,6 +1289,49 @@ fn flavored(dialect: &str, sql: &str) -> Vec<String> {
 #[test]
 fn each_flavor_rejects_what_its_server_does() {
     check(FLAVORS, flavored);
+}
+
+#[test]
+fn a_query_compares_a_bounded_number_of_names_for_suggestions() {
+    let columns: String = (0..1024).map(|i| format!("c{i} INT, ")).collect();
+    let schema = format!("CREATE TABLE t ({columns}total INT);");
+    let (schema, _) = analyzer::load_schema_with_skipped(&schema, "postgres");
+    let suggested = |unknown: fn(usize) -> String, from: &str| {
+        let unknown: Vec<String> = (0..70).map(unknown).collect();
+        let sql = format!("SELECT {} FROM {from}", unknown.join(", "));
+        let found = analyzer::analyze_with_diagnostics(&sql, "postgres", Some(&schema)).1;
+        let meant = found.iter().filter(|d| d.message.contains("did you mean"));
+        meant.count()
+    };
+    assert_eq!(suggested(|i| format!("total{i}"), "t"), 63);
+    let joined: String = (0..1023).map(|i| format!(", t j{i}")).collect();
+    let from = format!("t total{joined}");
+    assert_eq!(suggested(|i| format!("total{i}.c1"), &from), 64);
+}
+
+#[test]
+fn a_name_used_past_the_suggestion_budget_is_reported_once() {
+    let columns: Vec<String> = (0..1024).map(|i| format!("c{i} INT")).collect();
+    let columns = columns.join(", ");
+    let schema = format!("CREATE TABLE t (total INT); CREATE TABLE u ({columns});");
+    let (schema, _) = analyzer::load_schema_with_skipped(&schema, "postgres");
+    for (selects, name, uses, joined) in [
+        (1, "totl", 200, 1),
+        (1, "totl", 2, 40),
+        (80, "totl", 1, 1),
+        (1, "summry.total", 200, 400),
+    ] {
+        let joined: String = (0..joined).map(|i| format!(", u j{i}")).collect();
+        let uses = vec![format!("{name} = 1"); uses].join(" OR ");
+        let select = format!("SELECT 1 AS one FROM t summary{joined} WHERE {uses}");
+        let sql = vec![select; selects].join(" UNION ALL ");
+        let found = analyzer::analyze_with_diagnostics(&sql, "postgres", Some(&schema)).1;
+        let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
+        assert!(
+            matches!(messages.as_slice(), [only] if only.contains("did you mean")),
+            "{messages:?}"
+        );
+    }
 }
 
 #[test]

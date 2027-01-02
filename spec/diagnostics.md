@@ -143,6 +143,12 @@ A suggestion or fix MUST be offered only when it is unambiguous: a tie between c
 names offers none ([adr/0014](../adr/0014-diagnostics-rules-and-fixes.md)).
 Verified by: tests/test_name_rules.py
 
+r[diagnostics.rules.suggestion-budget]
+To keep the cost linear, the unknown columns and table aliases of one query MUST be compared with
+at most 65,536 names in all. Those past that are reported without a suggestion, and an error
+already reported with one MUST NOT be reported again.
+Verified by: rust/crates/sqlty-sql/tests/diagnostics.rs
+
 r[diagnostics.rules.named-tables]
 A message that a column is in none, or in several, of the tables in `FROM` MUST name at most
 five of them, in `FROM` order, and count the rest; its related locations MUST be those of the
