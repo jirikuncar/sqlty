@@ -22,6 +22,7 @@ use super::dependents::dropped_index;
 use super::losses::rows_of;
 use super::names::{fold, key_of, parts, type_key};
 use super::policies;
+use super::readers::Reader;
 use super::state::{
     forget_values, name_check, primary_key, Commented, Loader, NamedChecks, Op, OpKind,
     RawForeignKey, RawFunction, RawOverloads, RawReturn, RawTable, Rel, TypeDef, MAX_RETRIED,
@@ -718,7 +719,7 @@ impl Loader {
         }
         let key = self.new_key(&view.name, path);
         let dialect = self.dialect;
-        let mut columns = (self.view_typer)(self.snapshot(), dialect, view);
+        let mut columns = self.type_view(view, sources.as_deref().unwrap_or_default());
         if table {
             for column in &mut columns {
                 forget_values(column, dialect);
@@ -1092,6 +1093,7 @@ impl Loader {
             }
         }
         self.readers.function(&key, &function, dialect);
+        self.outdate(Reader::Function(key.clone()));
         let signature = signature(&function.args, dialect);
         let overloads = self.functions.entry(key.clone()).or_default();
         overloads.add(signature, function);
