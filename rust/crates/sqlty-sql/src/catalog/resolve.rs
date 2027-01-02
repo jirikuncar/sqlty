@@ -3,14 +3,18 @@ use std::sync::{Arc, OnceLock};
 
 use rustc_hash::FxHashMap;
 
-use sqlparser::ast::{visit_expressions, ArrayElemTypeDef, DataType, EnumMember, Expr, Ident};
+use sqlparser::ast::{
+    visit_expressions, ArrayElemTypeDef, CreateView, DataType, EnumMember, Expr, Ident,
+};
 
 use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
+use crate::column::Column;
 use crate::ddl::{RowEvents, ViewEvents};
 use crate::values::{self, Reliance, Value, ValueSet};
 
 use super::columns::{narrowed, Checks, RawColumn};
 use super::names::lookup_type;
+use super::readers::Reader;
 use super::state::{
     primary_key, u32_range, Loader, RawOverloads, RawReturn, RawTable, Rel, TypeDef,
 };
@@ -90,6 +94,28 @@ impl Loader {
     }
 
     pub(super) fn snapshot(&mut self) -> &Catalog {
+        self.refresh_stale_types();
+        self.fresh()
+    }
+
+    pub(super) fn type_view(&mut self, view: &CreateView, sources: &[String]) -> Vec<Column> {
+        let (typer, dialect) = (self.view_typer, self.dialect);
+        self.refresh_read(sources.iter().cloned().map(Reader::Relation).collect());
+        while !self.stale_types.is_empty() {
+            let cache = self.fresh();
+            let reads = Arc::default();
+            cache.reads = Some(Arc::clone(&reads));
+            let columns = typer(cache, dialect, view);
+            cache.reads = None;
+            let reads = reads.lock().map(|mut reads| std::mem::take(&mut *reads));
+            if !self.refresh_read(reads.unwrap_or_default()) {
+                return columns;
+            }
+        }
+        typer(self.snapshot(), dialect, view)
+    }
+
+    fn fresh(&mut self) -> &mut Catalog {
         self.resolve_stale_relations();
         if !self.stale_functions.is_empty() {
             self.rebuild_functions();
@@ -170,6 +196,7 @@ impl Loader {
         };
         Catalog {
             data: Arc::new(data),
+            reads: None,
             databases: None,
             oldest: 0,
         }
@@ -443,6 +470,8 @@ impl Catalog {
         dt: &DataType,
         dialect: SqlDialect,
     ) -> (String, Option<String>, Option<ValueSet>) {
+        let key = lookup_type(&self.types, &self.search_path, element(dt), dialect);
+        key.into_iter().for_each(|key| self.note(Reader::Type, key));
         let resolved = self.resolver(dialect).resolve(dt);
         (resolved.sql_type, resolved.python_type, resolved.values)
     }
@@ -919,7 +948,7 @@ fn scalar_return(returned: Resolved, dialect: SqlDialect) -> (Option<String>, Op
     }
 }
 
-fn view_column(column: &crate::analyzer::Column) -> SchemaColumn {
+fn view_column(column: &Column) -> SchemaColumn {
     SchemaColumn {
         name: column.name.clone(),
         ident: column.name.clone(),

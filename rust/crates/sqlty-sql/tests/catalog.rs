@@ -952,6 +952,82 @@ fn large_enum(statements: &str) -> Option<Vec<String>> {
 }
 
 #[test]
+fn a_view_reads_the_values_added_before_it() {
+    let c = pg("CREATE TYPE mood AS ENUM ('a');
+        CREATE TABLE t (id INT, k mood);
+        CREATE TABLE u (id INT);
+        CREATE FUNCTION f(INT) RETURNS mood LANGUAGE sql AS 'SELECT NULL';
+        CREATE VIEW lists AS SELECT array_agg(k) AS ks FROM t;
+        ALTER TYPE mood ADD VALUE 'b';
+        CREATE VIEW unread AS SELECT id FROM u;
+        CREATE VIEW direct AS SELECT k AS m FROM t;
+        ALTER TYPE mood ADD VALUE 'c';
+        CREATE VIEW cast_to AS SELECT 'a'::mood AS m FROM u;
+        ALTER TYPE mood ADD VALUE 'd';
+        CREATE VIEW called AS SELECT f(id) AS m FROM u;
+        ALTER TYPE mood ADD VALUE 'e';
+        CREATE VIEW element AS SELECT ks[1] AS m FROM lists;
+        ALTER TYPE mood ADD VALUE 'g';");
+    let read = |view: &str| {
+        let sql = format!("SELECT m FROM {view}");
+        let columns = analyze_select(&sql, "postgres", Some(&c)).unwrap();
+        columns[0].python_type.clone().unwrap()
+    };
+    assert_eq!(read("direct"), "typing.Literal['a', 'b']");
+    assert_eq!(read("cast_to"), "typing.Literal['a', 'b', 'c']");
+    assert_eq!(read("called"), "typing.Literal['a', 'b', 'c', 'd']");
+    assert_eq!(read("element"), "typing.Literal['a', 'b', 'c', 'd', 'e']");
+    assert_eq!(
+        table(&c, "t").unwrap()[1].python_type.as_deref(),
+        Some("typing.Literal['a', 'b', 'c', 'd', 'e', 'g']")
+    );
+}
+
+#[test]
+fn a_view_follows_types_to_the_values_added_before_it() {
+    let read = |schema: &str, view: &str| {
+        let c = pg(&format!(
+            "CREATE SCHEMA s; CREATE TABLE u (id INT); CREATE TYPE mood AS ENUM ('a');
+            CREATE TABLE t (id INT, name TEXT, k mood); {schema} CREATE VIEW v AS {view};"
+        ));
+        let columns = analyze_select("SELECT m FROM v", "postgres", Some(&c)).unwrap();
+        columns[0].python_type.clone()
+    };
+    let add = "CREATE VIEW w AS SELECT 1 AS o; ALTER TYPE mood ADD VALUE 'b';";
+    let both = Some("typing.Literal['a', 'b']".to_string());
+    for (schema, view) in [
+        ("CREATE TABLE r (x t);", "SELECT (x).k AS m FROM r"),
+        (
+            "CREATE TYPE pair AS (p mood);",
+            "SELECT (NULL::pair).p AS m FROM u",
+        ),
+        (
+            "CREATE TYPE pair AS (p mood); CREATE TYPE nest AS (n pair);",
+            "SELECT ((NULL::nest).n).p AS m FROM u",
+        ),
+        ("CREATE DOMAIN d AS mood;", "SELECT 'a'::d AS m FROM u"),
+        (
+            "CREATE FUNCTION g() RETURNS SETOF t LANGUAGE sql AS 'SELECT 1';",
+            "SELECT k AS m FROM g()",
+        ),
+    ] {
+        assert_eq!(read(&format!("{schema} {add}"), view), both, "{view}");
+    }
+    let later = format!("{add} CREATE TYPE pair AS (p mood);");
+    assert_eq!(read(&later, "SELECT (NULL::pair).p AS m FROM u"), both);
+    let function = "CREATE FUNCTION g(TEXT) RETURNS INT LANGUAGE sql AS 'SELECT 1';";
+    let dropped = format!("{function} {add} DROP FUNCTION g(TEXT);");
+    assert_eq!(read(&dropped, "SELECT g(name) AS m FROM t"), None);
+    let moved = "CREATE TABLE q (k s.mood); CREATE VIEW n AS SELECT k FROM q;
+        CREATE TYPE s.mood AS ENUM ('a'); CREATE VIEW w AS SELECT 1 AS o;
+        ALTER TYPE s.mood ADD VALUE 'b';";
+    assert_eq!(
+        read(moved, "SELECT array_agg(k) AS m FROM n").as_deref(),
+        Some("list[typing.Literal['a', 'b']]")
+    );
+}
+
+#[test]
 fn values_added_to_a_large_enum_keep_their_place() {
     let labels = large_enum(
         "ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e ADD VALUE 'x'; ALTER TYPE e ADD VALUE 'l3';
