@@ -57,7 +57,7 @@ fn sources<'s>(scope: &'s Scope, outer: &'s Scope) -> impl Iterator<Item = &'s S
 
 pub(super) enum ColumnRef<'s, 'c> {
     Virtual { column: &'s Column, local: bool },
-    Schema(&'c SchemaColumn, Nulls),
+    Schema(&'c SchemaColumn, &'s Source),
     System(Typed),
 }
 
@@ -73,7 +73,7 @@ impl ColumnRef<'_, '_> {
     pub(super) fn nulls(&self) -> Nulls {
         match self {
             ColumnRef::Virtual { column, .. } => column.nulls(),
-            ColumnRef::Schema(_, nulls) => *nulls,
+            ColumnRef::Schema(column, source) => source.nulls(column),
             ColumnRef::System(_) => Nulls::declared(true),
         }
     }
@@ -253,7 +253,7 @@ impl<'a> Analyzer<'a> {
             });
         }
         match self.schema.column(table, column)? {
-            Some(col) => Some(ColumnRef::Schema(col, source.nulls(col))),
+            Some(col) => Some(ColumnRef::Schema(col, source)),
             None => self.system_column(column).map(ColumnRef::System),
         }
     }
@@ -943,7 +943,7 @@ impl<'a> Analyzer<'a> {
                         renamed_label(source, &col.name, &col.ident),
                         reference,
                         Some(&col.sql_type),
-                        Nullability::declared(col.not_null),
+                        Nullability::declared(source.reads_not_null(col)),
                     )
                     .described(declared.and_then(|declared| declared.column_comment(at)))
                 }));

@@ -49,9 +49,10 @@ impl Analyzer<'_> {
                     generated: Some(expr),
                     ..
                 },
-                _,
+                source,
             ) => {
-                let scope = Scope::from(vec![Source::named(table.to_string(), table.to_string())]);
+                let own = Source::named(table.to_string(), table.to_string());
+                let scope = Scope::from(vec![own.only(source.only)]);
                 self.nullability(expr, &scope, &Facts::default())
             }
             found => found.nulls(),

@@ -41,6 +41,10 @@ impl ViewQuery {
     }
 }
 
+pub(super) fn rows_of(function: &str) -> String {
+    format!("{function}()")
+}
+
 pub(super) fn lost_values(old: &RawTable, new: &RawTable, unnamed: bool) -> Vec<u32> {
     let every = new.unknown || (unnamed && !new.names_checks());
     let held: FxHashMap<u32, _> = new.columns.iter().map(|c| (c.number, &c.values)).collect();
@@ -129,14 +133,21 @@ impl Loader {
 
     fn readers_of(&mut self, source: &str) -> Vec<(u32, String)> {
         let queries = &self.losses.queries;
-        let Some(readers) = self.losses.readers.get_mut(source) else {
-            return Vec::new();
-        };
-        readers.retain(|key| queries.contains_key(key));
-        let ordered = readers.iter().filter_map(|key| queries.get_key_value(key));
-        ordered
-            .map(|(key, query)| (query.order, key.clone()))
-            .collect()
+        let bare = source.split_once('.').map_or(source, |(_, name)| name);
+        let functions = [source, bare].map(|name| self.returned_by.get(name));
+        let functions = functions.into_iter().flatten().flatten();
+        let mut found = Vec::new();
+        for name in functions
+            .map(|key| rows_of(key))
+            .chain([source.to_string()])
+        {
+            if let Some(readers) = self.losses.readers.get_mut(&name) {
+                readers.retain(|key| queries.contains_key(key));
+                let ordered = readers.iter().filter_map(|key| queries.get_key_value(key));
+                found.extend(ordered.map(|(key, query)| (query.order, key.clone())));
+            }
+        }
+        found
     }
 
     fn retype(&mut self, views: &BTreeSet<(u32, String)>) {
@@ -178,7 +189,7 @@ impl Loader {
 
     fn keep_proven(&mut self, key: &str, typed: &[Column]) -> bool {
         let typed: FxHashMap<&str, &Column> = typed.iter().map(|c| (c.name.as_str(), c)).collect();
-        self.stale_relations.insert(key.to_string());
+        self.refresh_relation(key.to_string());
         let view = self.relations.get_mut(key).and_then(Rel::view_mut);
         let mut kept = false;
         for column in view.into_iter().flatten().filter(|c| proven(c)) {

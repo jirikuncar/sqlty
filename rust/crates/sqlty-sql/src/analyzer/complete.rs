@@ -471,7 +471,7 @@ fn everywhere<'a>(
                     &column.ident,
                     &relation,
                     Some(&column.sql_type),
-                    Nullability::declared(column.not_null),
+                    Nullability::declared(column.reads_not_null()),
                 ),
                 ColumnOf::View(column) => Candidate::column(
                     &spelled(&column.name, dialect),
@@ -756,7 +756,7 @@ fn scanned_columns(query: &str, before: &[Tok], schema: &SchemaData) -> Vec<Cand
                         &col.ident,
                         &alias,
                         Some(&col.sql_type),
-                        Nullability::declared(col.not_null),
+                        Nullability::declared(col.reads_not_null()),
                     )
                     .described(described(at))
                 }));

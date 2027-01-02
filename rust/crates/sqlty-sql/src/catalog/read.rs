@@ -1092,7 +1092,7 @@ fn mysql_string(quoted: &str) -> Option<String> {
 }
 
 fn unenforced(check: &CheckConstraint) -> bool {
-    check.enforced == Some(false)
+    check.enforced == Some(false) || check.no_inherit
 }
 
 fn with_rowid(mut create: CreateTable) -> CreateTable {

@@ -70,7 +70,11 @@ impl Source {
     }
 
     pub(super) fn nulls(&self, column: &SchemaColumn) -> Nulls {
-        Nulls::declared(column.reads_not_null() || (self.only && column.not_null))
+        Nulls::declared(self.reads_not_null(column))
+    }
+
+    pub(super) fn reads_not_null(&self, column: &SchemaColumn) -> bool {
+        column.reads_not_null() || (self.only && column.not_null)
     }
 
     pub(super) fn at(self, span: Span) -> Self {

@@ -7,23 +7,26 @@ use sqlparser::ast::{AlterTableOperation, DropBehavior};
 use crate::analyzer::SqlDialect;
 
 use super::names::fold;
-use super::state::{primary_key, Loader, RawForeignKey, RawTable, Rel};
+use super::state::{primary_key, Loader, RawForeignKey, RawTable, RawUnique, Rel};
 
 #[derive(Clone, Default)]
 pub(super) struct DroppedKeys(FxHashMap<String, Dropped>);
 
 #[derive(Clone, Default)]
 struct Dropped {
-    table: u32,
+    every_key: u32,
     keys: FxHashMap<Vec<String>, u32>,
-    columns: FxHashMap<String, u32>,
+    columns: Vec<(u32, Arc<[String]>)>,
 }
 
-#[derive(Clone)]
-pub(super) enum Loss {
-    Table,
-    Key(Vec<String>),
-    Column(String),
+struct Cut<'a> {
+    dropped: &'a Dropped,
+    columns: FxHashMap<&'a str, u32>,
+}
+
+pub(super) enum LostKeys {
+    Every,
+    Of(Vec<Vec<String>>),
 }
 
 #[derive(Default, PartialEq)]
@@ -42,86 +45,119 @@ impl ChildRows {
     }
 }
 
-impl DroppedKeys {
-    fn cut(&self, fk: &RawForeignKey) -> bool {
-        let Some(dropped) = self.0.get(&fk.key.table) else {
-            return false;
-        };
+impl<'a> Cut<'a> {
+    fn new(dropped: &'a Dropped) -> Self {
+        let lost = dropped.columns.iter();
+        let columns = lost.flat_map(|(at, names)| names.iter().map(|name| (name.as_str(), *at)));
+        Cut {
+            dropped,
+            columns: columns.collect(),
+        }
+    }
+
+    fn cuts(&self, fk: &RawForeignKey) -> bool {
         let mut referred = fk.key.referred.clone();
         referred.sort_unstable();
-        let columns = referred.iter().filter_map(|c| dropped.columns.get(c));
+        let columns = referred.iter().filter_map(|c| self.columns.get(c.as_str()));
         columns
-            .chain(dropped.keys.get(&referred))
-            .chain([&dropped.table])
+            .chain(self.dropped.keys.get(&referred))
+            .chain([&self.dropped.every_key])
             .any(|at| *at > fk.number)
     }
 }
 
-pub(super) fn losses_of(
+pub(super) fn lost_columns(
     table: &RawTable,
     op: &AlterTableOperation,
     dialect: SqlDialect,
-) -> Vec<Loss> {
-    match op {
-        AlterTableOperation::DropColumn { column_names, .. } => column_names
-            .iter()
-            .map(|name| Loss::Column(fold(name, dialect)))
-            .collect(),
-        AlterTableOperation::DropConstraint {
-            name,
-            drop_behavior: Some(DropBehavior::Cascade),
-            ..
-        } => dropped_constraint(table, &fold(name, dialect)),
-        _ => Vec::new(),
-    }
+) -> Vec<String> {
+    let names = match op {
+        AlterTableOperation::DropColumn { column_names, .. } => column_names.as_slice(),
+        AlterTableOperation::RenameColumn {
+            old_column_name, ..
+        } => std::slice::from_ref(old_column_name),
+        _ => &[],
+    };
+    let names = names.iter().map(|name| fold(name, dialect));
+    names.filter(|name| table.has_column(name)).collect()
 }
 
-fn dropped_constraint(table: &RawTable, name: &str) -> Vec<Loss> {
-    let keys = dropped_index(table, name);
-    let checks = table.named_checks.iter().flat_map(|named| &named.checks);
+pub(super) fn lost_keys(
+    table: &RawTable,
+    bare: &str,
+    op: &AlterTableOperation,
+    dialect: SqlDialect,
+) -> LostKeys {
+    let AlterTableOperation::DropConstraint {
+        name,
+        drop_behavior: Some(DropBehavior::Cascade),
+        ..
+    } = op
+    else {
+        return LostKeys::Of(Vec::new());
+    };
+    let name = fold(name, dialect);
+    if name == format!("{bare}_pkey") {
+        return LostKeys::Of(vec![primary_key(table)]);
+    }
+    let named = |key: &&RawUnique| match &key.name {
+        Some(own) => *own == name,
+        None => name == format!("{bare}_{}_key", key.columns.join("_")),
+    };
+    let keys: Vec<_> = (table.unique.iter().filter(named))
+        .map(|key| key.columns.clone())
+        .collect();
+    let mut checks = table.named_checks.iter().flat_map(|named| &named.checks);
     let known = !keys.is_empty()
         || table.not_null.iter().any(|c| c.name == name)
-        || checks.into_iter().any(|check| *check.name == *name)
-        || (table.foreign_keys.iter()).any(|fk| fk.name.as_deref() == Some(name));
-    if known {
-        return keys;
+        || checks.any(|check| *check.name == *name)
+        || table.foreign_keys.iter().any(|fk| fk.is_named(&name, bare));
+    match known {
+        true => LostKeys::Of(keys),
+        false => LostKeys::Every,
     }
-    let unnamed = table.unique.iter().filter(|key| key.name.is_none());
-    unnamed
-        .map(|key| Loss::Key(key.columns.clone()))
-        .chain([Loss::Key(primary_key(table))])
-        .collect()
 }
 
-pub(super) fn dropped_index(table: &RawTable, name: &str) -> Vec<Loss> {
-    let named = |own: &Option<String>| own.as_deref() == Some(name);
-    let keys = table.unique.iter().filter(|key| named(&key.name));
-    let indexes = table.indexes.iter().filter(|raw| named(&raw.name));
-    keys.map(|key| key.columns.clone())
-        .chain(indexes.map(|raw| raw.index.columns.iter().flatten().cloned().collect()))
-        .map(Loss::Key)
-        .collect()
+pub(super) fn dropped_index(table: &RawTable, name: &str) -> LostKeys {
+    let keys = table.unique.iter();
+    let keys = keys.filter(|key| key.name.as_deref() == Some(name));
+    LostKeys::Of(keys.map(|key| key.columns.clone()).collect())
 }
 
 impl Loader {
-    pub(super) fn drop_keys(&mut self, table: &str, losses: Vec<Loss>) {
-        if !self.postgres || losses.is_empty() {
+    pub(super) fn stamp(&mut self) -> u32 {
+        self.numbered += 1;
+        self.numbered
+    }
+
+    pub(super) fn lose_keys(&mut self, at: u32, table: &str, lost: LostKeys) {
+        if !self.postgres || matches!(&lost, LostKeys::Of(keys) if keys.is_empty()) {
             return;
         }
-        self.numbered += 1;
-        let at = self.numbered;
         let dropped = self.dropped_keys.0.entry(table.to_string()).or_default();
-        for loss in losses {
-            match loss {
-                Loss::Table => dropped.table = at,
-                Loss::Key(mut columns) => {
+        match lost {
+            LostKeys::Every => dropped.every_key = at,
+            LostKeys::Of(keys) => {
+                for mut columns in keys {
                     columns.sort_unstable();
                     dropped.keys.insert(columns, at);
                 }
-                Loss::Column(name) => {
-                    dropped.columns.insert(name, at);
-                }
             }
+        }
+    }
+
+    pub(super) fn lose_columns(&mut self, at: u32, table: &str, lost: &Arc<[String]>) {
+        if self.postgres && !lost.is_empty() {
+            let dropped = self.dropped_keys.0.entry(table.to_string()).or_default();
+            dropped.columns.push((at, Arc::clone(lost)));
+        }
+    }
+
+    pub(super) fn drop_table(&mut self, key: &str) {
+        let at = self.stamp();
+        for key in std::iter::once(key.to_string()).chain(self.descendants(key)) {
+            self.lose_keys(at, &key, LostKeys::Every);
+            self.set_relation(key, None);
         }
     }
 
@@ -135,21 +171,30 @@ impl Loader {
         if dropped.0.is_empty() {
             return;
         }
-        let cut = |(key, table): (&String, &RawTable)| {
-            let mut keys = table.foreign_keys.iter();
-            keys.any(|fk| dropped.cut(fk)).then(|| key.clone())
+        let mut cuts: FxHashMap<&str, Cut<'_>> = FxHashMap::default();
+        let mut cut = |fk: &&RawForeignKey| {
+            let found = dropped.0.get_key_value(&fk.key.table);
+            found.is_some_and(|(table, lost)| {
+                let cut = cuts.entry(table).or_insert_with(|| Cut::new(lost));
+                cut.cuts(fk)
+            })
         };
-        let tables: Vec<String> = self.dependent_tables().filter_map(cut).collect();
-        for key in tables {
+        let mut changed = Vec::new();
+        for (key, table) in self.dependent_tables() {
+            let keys = table.foreign_keys.iter();
+            let kept: Vec<_> = keys.filter(|fk| !cut(fk)).cloned().collect();
+            if kept.len() < table.foreign_keys.len() {
+                changed.push((key.clone(), kept));
+            }
+        }
+        for (key, kept) in changed {
             self.lose(&key);
-            self.change_table(key, |table| {
-                table.foreign_keys.retain(|fk| !dropped.cut(fk));
-            });
+            self.change_table(key, |table| table.foreign_keys = kept);
         }
     }
 
     pub(super) fn read_children(&mut self) {
-        if self.inherited.is_empty() {
+        if self.children.is_empty() {
             return;
         }
         for (parent, rows) in self.child_rows() {
