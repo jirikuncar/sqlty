@@ -40,15 +40,19 @@ impl Analyzer<'_> {
     pub(super) fn declared_nullability(&self, resolved: &Resolved<'_, '_>) -> Nulls {
         let (table, column) = (&*resolved.table, &*resolved.column);
         match &resolved.found {
-            ColumnRef::Schema(_) if self.checked_non_null(table, &[column]) => {
+            ColumnRef::Schema(..) if self.checked_non_null(table, &[column]) => {
                 Nulls::declared(true)
             }
-            ColumnRef::Schema(SchemaColumn {
-                not_null: false,
-                generated: Some(expr),
-                ..
-            }) => {
-                let scope = Scope::from(vec![Source::named(table.to_string(), table.to_string())]);
+            ColumnRef::Schema(
+                SchemaColumn {
+                    not_null: false,
+                    generated: Some(expr),
+                    ..
+                },
+                source,
+            ) => {
+                let own = Source::named(table.to_string(), table.to_string());
+                let scope = Scope::from(vec![own.only(source.only)]);
                 self.nullability(expr, &scope, &Facts::default())
             }
             found => found.nulls(),
@@ -214,9 +218,11 @@ impl Analyzer<'_> {
         not_null: bool,
     ) -> bool {
         let required = |name: &String| {
-            self.schema
-                .table(child)
-                .is_some_and(|columns| columns.iter().any(|c| c.name == *name && c.not_null))
+            self.schema.table(child).is_some_and(|columns| {
+                columns
+                    .iter()
+                    .any(|c| c.name == *name && c.reads_not_null())
+            })
         };
         self.schema.foreign_keys(child).any(|fk| {
             fk.table == parent

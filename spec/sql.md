@@ -198,6 +198,13 @@ In PostgreSQL, each action of an `ALTER TABLE` MUST take effect on its own: one 
 does not hide the others.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
+r[sql.schema.lost-keys]
+In PostgreSQL, a foreign key MUST go when the key, a column or the table it refers to is dropped,
+and stay gone when that is created again. So it MUST prove nothing once the column or the table is
+renamed. `DROP CONSTRAINT ... CASCADE` of a name SQLTy does not know counts as dropping every key
+of the table, and of one of two keys on the same columns as dropping both.
+Verified by: tests/mdtest/postgres/schema/alter_table.md
+
 r[sql.schema.rename-view]
 In PostgreSQL, `ALTER VIEW v RENAME TO w`, `ALTER MATERIALIZED VIEW v RENAME TO w` and `ALTER
 TABLE v RENAME TO w` MUST move the view `v` to `w` with its columns, comments, rules and triggers;
@@ -206,9 +213,10 @@ columns.
 Verified by: tests/mdtest/postgres/schema/rename_view.md
 
 r[sql.schema.drop-column]
-In PostgreSQL, `DROP COLUMN` MUST remove every `CHECK` that names the column, with the values and
-the non-null columns it proved, and keep the others, also after a rename. Where SQLTy does not
-know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
+In PostgreSQL, `DROP COLUMN` MUST leave the column to a child table that declared it itself or
+still inherits it from another parent, and remove every `CHECK` that names the column, with the
+values and the non-null columns it proved, and keep the others, also after a rename. Where SQLTy
+does not know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
 r[sql.schema.builtin]
@@ -409,12 +417,23 @@ rule reports it as nullable or as not.
 Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/check.md
 
 r[sql.nullability.view-loss]
-When an `ALTER TABLE` takes a `NOT NULL`, `CHECK` or foreign key from a table, a column of a view
-over it, direct or through other views, that was not nullable only thanks to it MUST become
+When a schema change takes a `NOT NULL`, `CHECK` or foreign key from a table, a column of a view
+over it, direct, through other views or through a function in `FROM` that returns its rows, that
+was not nullable only thanks to it MUST become
 nullable. The non-null columns of a view whose query no longer matches the schema (a renamed
 column, a moved table, a change SQLTy could not read) get unknown nullability
 (`r[sql.nullability.unknown]`). The cost is linear in the size of the schema.
 Verified by: tests/mdtest/postgres/views.md, rust/crates/sqlty-sql/tests/catalog.rs
+
+r[sql.nullability.children]
+In PostgreSQL, a read of a table without `ONLY` also returns the rows of the tables that inherit
+from it, at any depth. A column that one of them lets be NULL MUST be read as nullable. Where a
+table `INHERITS` from another, a foreign key or a `CHECK ... NO INHERIT` of the parent MUST NOT
+prove anything about the rows read, since the child does not inherit it. `INHERIT`,
+`NO INHERIT` and `DETACH PARTITION` MUST add and remove the children. `FROM ONLY`,
+`INSERT ... RETURNING` and the check of written values follow the table's own `NOT NULL`. The
+cost is linear in the size of the schema.
+Verified by: tests/mdtest/postgres/schema/inheritance.md
 
 r[sql.nullability.unenforced]
 A PostgreSQL `CHECK` or foreign key that is `NOT ENFORCED`, declared so or turned off with

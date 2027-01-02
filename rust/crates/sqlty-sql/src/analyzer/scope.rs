@@ -20,7 +20,7 @@ impl<'a> Analyzer<'a> {
             match (self.schema.overloads(&table_key(name, self.dialect), args)).returns? {
                 FunctionReturn::Rows(columns) | FunctionReturn::Row(_, columns) => columns
                     .iter()
-                    .map(|col| col.column(self.dialect, Nulls::declared(col.not_null)))
+                    .map(|col| col.column(self.dialect, Nulls::declared(col.reads_not_null())))
                     .collect(),
                 FunctionReturn::Scalar(typed) | FunctionReturn::SetOf(typed) => {
                     vec![column(
@@ -117,7 +117,7 @@ impl<'a> Analyzer<'a> {
                             .filter(|col| !col.invisible)
                             .map(|col| Column {
                                 name: col.output_name(),
-                                ..col.column(self.dialect, Nulls::declared(col.not_null))
+                                ..col.column(self.dialect, source.nulls(col))
                             })
                             .collect()
                     })

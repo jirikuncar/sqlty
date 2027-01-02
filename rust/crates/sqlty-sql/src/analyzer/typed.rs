@@ -284,6 +284,10 @@ impl Column {
 }
 
 impl SchemaColumn {
+    pub(super) fn reads_not_null(&self) -> bool {
+        self.not_null && !self.null_in_children
+    }
+
     pub(super) fn column(&self, dialect: SqlDialect, nulls: Nulls) -> Column {
         Column::from_typed(self.name.clone(), self.typed(dialect), nulls)
     }
