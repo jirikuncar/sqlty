@@ -903,6 +903,11 @@ impl<'a, 'r> Walk<'a, 'r> {
         Ok(())
     }
 
+    fn held(&self, mut found: Vec<Taken<'a>>) -> Walked<'a, Vec<Taken<'a>>> {
+        self.hold(&mut found, 1, taken_key)?;
+        Ok(found)
+    }
+
     fn line(&self, source: &'a Source, offset: usize) -> Line<'a> {
         let other = !std::ptr::eq(source, self.variants.source);
         Line {
@@ -1415,8 +1420,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             }
             self.hold(&mut found, 2, taken_key)?;
         }
-        self.hold(&mut found, 1, taken_key)?;
-        Ok(found)
+        self.held(found)
     }
 
     fn single(
@@ -1463,8 +1467,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                         }
                     }
                 }
-                self.hold(&mut found, 1, taken_key)?;
-                Ok(found)
+                self.held(found)
             }
             Expr::Subscript(node) if !node.slice.is_slice_expr() => {
                 let mut found = Vec::new();
@@ -1486,8 +1489,7 @@ impl<'a, 'r> Walk<'a, 'r> {
                     }
                     self.hold(&mut found, 2, taken_key)?;
                 }
-                self.hold(&mut found, 1, taken_key)?;
-                Ok(found)
+                self.held(found)
             }
             Expr::Dict(node) if node.items.iter().all(|item| item.key.is_some()) => {
                 let mut built: Vec<(String, Value<'a>)> = Vec::new();
@@ -1674,8 +1676,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             self.within(paths.len())?;
             self.hold(&mut found, 2, taken_key)?;
         }
-        self.hold(&mut found, 1, taken_key)?;
-        Ok(found)
+        self.held(found)
     }
 
     fn compose(
@@ -1700,8 +1701,7 @@ impl<'a, 'r> Walk<'a, 'r> {
             }
             self.hold(&mut found, 2, taken_key)?;
         }
-        self.hold(&mut found, 1, taken_key)?;
-        Ok(found)
+        self.held(found)
     }
 
     fn composed_once(
