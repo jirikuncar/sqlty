@@ -193,7 +193,7 @@ CREATE FUNCTION same(INTEGER) RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
 CREATE VIEW by_name AS SELECT a FROM same(1);
 CREATE FUNCTION tabled() RETURNS TABLE (a INTEGER) LANGUAGE sql AS 'SELECT 1';
 CREATE FUNCTION one() RETURNS INTEGER LANGUAGE sql AS 'SELECT 1';
-CREATE VIEW over_others AS SELECT t.a, one FROM tabled() AS t, one();
+CREATE VIEW over_others AS SELECT t.a, one, 1 AS n FROM tabled() AS t, one();
 CREATE SCHEMA app;
 CREATE TABLE app.t (a INTEGER NOT NULL);
 CREATE FUNCTION app.rows_of_t() RETURNS SETOF app.t LANGUAGE sql AS 'SELECT * FROM app.t';
@@ -220,8 +220,8 @@ SELECT a FROM mixed
 SELECT a FROM by_name
 -- inferred: tuple[int | None]
 
-SELECT a, one FROM over_others
--- inferred: tuple[int | None, int]
+SELECT a, one, n FROM over_others
+-- inferred: tuple[int | None, int, int]
 
 SELECT a FROM app.v
 -- inferred: tuple[int]
