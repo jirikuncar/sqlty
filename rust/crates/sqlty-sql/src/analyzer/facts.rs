@@ -413,16 +413,13 @@ impl Learned {
     pub(super) fn without(mut self, columns: &[(String, String)]) -> Self {
         keep(&mut self.columns, |pair| !columns.contains(pair));
         keep(&mut self.null, |pair| !columns.contains(pair));
-        let limits = |(r, c): &(String, String)| {
-            (self.values.get(r)).is_some_and(|known| known.contains_key(c))
-        };
-        if columns.iter().any(limits) {
+        if !self.values.is_empty() {
             let values = Rc::make_mut(&mut self.values);
-            for (reference, column) in columns {
-                if let Some(known) = values.get_mut(reference) {
-                    known.remove(column);
-                }
-            }
+            columns.iter().for_each(|(reference, column)| {
+                values
+                    .get_mut(reference)
+                    .and_then(|known| known.remove(column));
+            });
             values.retain(|_, known| !known.is_empty());
         }
         self.any
