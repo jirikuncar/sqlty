@@ -75,8 +75,6 @@ pub struct SchemaColumn {
     /// the table's other columns by.
     pub primary_key: bool,
     pub(crate) foreign_key: bool,
-    /// The labels of the enum the column has, `None` for other types.
-    pub allowed_values: Option<Arc<[String]>>,
     pub(crate) values: Option<Box<crate::values::ValueSet>>,
     pub(crate) checked: Option<Box<crate::values::ValueSet>>,
     /// MySQL's `INVISIBLE`: read only by name, left out of `SELECT *` and of an `INSERT`
@@ -88,8 +86,7 @@ pub struct SchemaColumn {
 pub(crate) struct UserType {
     pub sql_type: String,
     pub python_type: Option<String>,
-    /// An enum's labels.
-    pub allowed_values: Option<Arc<[String]>>,
+    pub(crate) labelled: bool,
     /// The values of a `Literal` `python_type`, as data.
     pub values: Option<crate::values::ValueSet>,
     /// A domain that rejects NULL, which a composite field of it never holds.
@@ -254,11 +251,9 @@ fn name_hash(name: &str) -> u32 {
 
 impl TableRelation {
     fn indexed(mut self) -> Self {
-        let mut by_name: Vec<(u32, u32)> = (0..self.columns.len() as u32)
-            .map(|at| (name_hash(&self.columns[at as usize].name), at))
-            .collect();
-        by_name.sort_unstable();
-        self.by_name = by_name;
+        let added = (0u32..).zip(&self.columns).skip(self.by_name.len());
+        (self.by_name).extend(added.map(|(at, column)| (name_hash(&column.name), at)));
+        self.by_name.sort();
         self
     }
 

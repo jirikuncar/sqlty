@@ -105,18 +105,21 @@ pub(crate) fn alike(values: &[Value]) -> Option<&Value> {
 
 pub(crate) fn render(values: &[Value]) -> Option<String> {
     alike(values)?;
-    let items: Vec<String> = values
-        .iter()
-        .map(|value| match value {
-            Value::Str(text) => quote(text),
-            Value::Int(number) => number.to_string(),
-        })
-        .collect();
-    Some(format!("{PREFIX}{}]", items.join(", ")))
+    let mut out = String::from(PREFIX);
+    for (at, value) in values.iter().enumerate() {
+        out.push_str(if at == 0 { "" } else { ", " });
+        match value {
+            Value::Str(text) => quote(&mut out, text),
+            Value::Int(number) => {
+                let _ = write!(out, "{number}");
+            }
+        }
+    }
+    out.push(']');
+    Some(out)
 }
 
-fn quote(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
+fn quote(out: &mut String, text: &str) {
     out.push('\'');
     for ch in text.chars() {
         match ch {
@@ -132,7 +135,6 @@ fn quote(text: &str) -> String {
         }
     }
     out.push('\'');
-    out
 }
 
 pub(crate) fn parse(python_type: &str) -> Option<Vec<Value>> {

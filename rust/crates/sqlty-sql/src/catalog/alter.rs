@@ -33,8 +33,12 @@ impl Loader {
             }
         }
         let Some((key, root)) = self.table_of(&name, path) else {
-            if self.lookup(&self.relations, &name, path).is_none() {
+            let Some(key) = self.lookup(&self.relations, &name, path) else {
                 return alter.if_exists;
+            };
+            if let [AlterTableOperation::RenameTable { table_name }] = alter.operations.as_slice() {
+                self.rename_relation(&key, renamed(table_name), path);
+                return true;
             }
             let reshapes = alter.operations.iter().any(|op| {
                 matches!(
@@ -168,14 +172,7 @@ impl Loader {
         }
         self.forget_view_values(values.as_ref());
         if let Some(new_name) = rename {
-            let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
-            let new_key = match parts(&new_name, self.dialect).as_slice() {
-                [only] => format!("{schema}.{only}"),
-                _ => self.new_key(&new_name, path),
-            };
-            self.move_relation(&key, &new_key);
-            self.refresh_relation(key.clone());
-            self.refresh_relation(new_key);
+            self.rename_relation(&key, &new_name, path);
         }
         true
     }
@@ -210,6 +207,17 @@ impl Loader {
             }
         }
         Some(true)
+    }
+
+    fn rename_relation(&mut self, key: &str, name: &ObjectName, path: &[String]) {
+        let (schema, _) = key.split_once('.').unwrap_or(("public", ""));
+        let new_key = match parts(name, self.dialect).as_slice() {
+            [only] => format!("{schema}.{only}"),
+            _ => self.new_key(name, path),
+        };
+        self.move_relation(key, &new_key);
+        self.refresh_relation(key.to_string());
+        self.refresh_relation(new_key);
     }
 
     pub(super) fn add_not_null(
@@ -362,10 +370,15 @@ impl Loader {
         if changes {
             let dialect = self.dialect;
             let at = key.clone();
+            let resolved = (self.stale_relations.get(&key)).copied();
+            let resolved = resolved.unwrap_or(table.columns.len());
             self.change_table(key, |table| {
                 let _ = alter_op(table, &at, op, true, &mut None, dialect);
                 table.foreign_keys.extend(fk);
             });
+            if let Some(stale) = (self.stale_relations.get_mut(&at)).filter(|_| only_appends(op)) {
+                *stale = resolved;
+            }
         }
         true
     }
@@ -500,6 +513,28 @@ fn alter_field(
         }),
         _ => false,
     }
+}
+
+fn renamed(name: &RenameTableNameKind) -> &ObjectName {
+    let (RenameTableNameKind::As(name) | RenameTableNameKind::To(name)) = name;
+    name
+}
+
+fn only_appends(op: &AlterTableOperation) -> bool {
+    let AlterTableOperation::AddColumn {
+        column_def,
+        column_position: None,
+        ..
+    } = op
+    else {
+        return false;
+    };
+    (column_def.options.iter()).all(|option| {
+        matches!(
+            option.option,
+            ColumnOption::Null | ColumnOption::NotNull | ColumnOption::Default(_)
+        )
+    })
 }
 
 pub(super) fn alter_op(
@@ -663,8 +698,7 @@ pub(super) fn alter_op(
         },
         AlterTableOperation::RenameTable { table_name } => {
             if strict {
-                let (RenameTableNameKind::As(name) | RenameTableNameKind::To(name)) = table_name;
-                *rename = Some(name.clone());
+                *rename = Some(renamed(table_name).clone());
             }
         }
         AlterTableOperation::AlterColumn { column_name, op } => {

@@ -67,7 +67,7 @@ SKIPPED = {
     "unreadable index": ("postgres", "CREATE INDEX bogus (((", []),
     "unreadable drop of a table": ("postgres", "CREATE TABLE t (a INT); DROP TABLE t bogus", [("table", "t")]),
     "unreadable drop of a type": ("postgres", "CREATE TYPE e AS ENUM ('a'); DROP TYPE e bogus", [("type", "e")]),
-    "renamed view": ("postgres", "CREATE VIEW v AS SELECT 1 AS a; ALTER VIEW v RENAME TO w", [("table", "v")]),
+    "renamed view": ("postgres", "CREATE VIEW v AS SELECT 1 AS a; ALTER VIEW v RENAME TO w", []),
     "virtual table outside SQLite": ("postgres", "CREATE VIRTUAL TABLE v USING fts5(a)", []),
     "R*Tree without an id": ("sqlite", "CREATE VIRTUAL TABLE r USING rtree(+)", [("table", "r")]),
     "FTS column no table can have": ("sqlite", "CREATE VIRTUAL TABLE v USING fts5(1)", [("table", "v")]),
