@@ -16,6 +16,9 @@ ESCAPE = re.compile(
     r"|@ts-(ignore|expect-error|nocheck)\b|\b(eslint|oxlint)-disable|biome-ignore|\b(c8|istanbul|v8) ignore\b"
     r"|\bpytest\.(mark\.)?(skip|skipif|xfail)\b|\bpytest\.importorskip\b|#\[ignore\b|\bt\.Skip(f|Now)?\("
     r"|\b(it|test|describe)\.skip\b"
+    r"|^(?!.*\bwhile\b).*\b(elapsed\w*|took|best_of)\b(\(.*\))?\s*<=?\s*"
+    r"([\w:]*Duration::from_|(\d[\w.]*+|[A-Z][A-Z_]++)(?!\s*\*))"
+    r"|\bassert\b.*\b(perf_counter|process_time|monotonic)\(\)[^<]*<=?\s*[\dA-Z][\w.]*+(?!\s*\*)"
 )
 
 

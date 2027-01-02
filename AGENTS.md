@@ -49,7 +49,8 @@ A rule's gate is in parentheses; a rule without one is judged in review. Ratchet
   break: use `.get()`, `split_at_checked`, `?` (clippy `indexing_slicing`, `string_slice`,
   `unwrap_used`, `expect_used`, `unreachable`, `cast_possible_truncation`).
 - Fix the cause, not the warning: no new `noqa`, `type: ignore`, `#[allow]`,
-  `coverage(off)`, `@ts-`, skip, `xfail` or `#[ignore]` (`check-escapes`).
+  `coverage(off)`, `@ts-`, skip, `xfail`, `#[ignore]` or fixed time limit in a test
+  (`check-escapes`).
 - Each check has a case it reports and one it accepts; every new line runs in a test
   (`make test-coverage PACKAGES=<changed>`).
 - Logic lives in the Rust engine. Go and TypeScript keep only what reads their own syntax
