@@ -238,7 +238,8 @@ SELECT refs.name FROM keyed_by LEFT JOIN refs ON refs.id = keyed_by.a
 
 ## A child keeps the columns it declared
 
-`DROP COLUMN` on the parent drops a child's column only if the child inherited it.
+`DROP COLUMN` on the parent drops a child's column only if the child inherited it, and no other
+parent of the child still has it.
 
 `schema.sql`:
 
@@ -259,6 +260,20 @@ ALTER TABLE right_parent DROP COLUMN x;
 CREATE TABLE alone () INHERITS (right_parent);
 ALTER TABLE alone NO INHERIT right_parent;
 ALTER TABLE right_parent DROP COLUMN y;
+CREATE TABLE top (x INTEGER NOT NULL);
+CREATE TABLE middle (x INTEGER NOT NULL) INHERITS (top);
+CREATE TABLE bottom () INHERITS (middle);
+CREATE TABLE one (x INTEGER NOT NULL);
+CREATE TABLE two (x INTEGER NOT NULL, y TEXT NOT NULL);
+CREATE TABLE of_two () INHERITS (one, two);
+ALTER TABLE top DROP COLUMN x;
+ALTER TABLE one DROP COLUMN x;
+CREATE TABLE late (w INTEGER NOT NULL);
+CREATE TABLE later (v INTEGER NOT NULL);
+CREATE TABLE from_late () INHERITS (late, later);
+ALTER TABLE from_late NO INHERIT late;
+ALTER TABLE later ADD COLUMN w INTEGER NOT NULL;
+ALTER TABLE later DROP COLUMN w;
 ```
 
 ```sql
@@ -273,6 +288,15 @@ SELECT a, b FROM joins
 
 SELECT * FROM alone
 -- inferred: tuple[int, str]
+
+SELECT * FROM bottom
+-- inferred: tuple[int]
+
+SELECT * FROM of_two
+-- inferred: tuple[int, str]
+
+SELECT * FROM from_late
+-- inferred: tuple[int, int]
 
 SELECT * FROM both_parents
 -- inferred: tuple[str]

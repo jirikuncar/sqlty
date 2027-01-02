@@ -213,10 +213,10 @@ columns.
 Verified by: tests/mdtest/postgres/schema/rename_view.md
 
 r[sql.schema.drop-column]
-In PostgreSQL, `DROP COLUMN` MUST leave the column to a child table that declared it itself, and
-remove every `CHECK` that names the column, with the values and the non-null columns it proved,
-and keep the others, also after a rename. Where SQLTy does not know a table's constraints
-(`LIKE`, `INHERITS`), all of them count as naming it.
+In PostgreSQL, `DROP COLUMN` MUST leave the column to a child table that declared it itself or
+still inherits it from another parent, and remove every `CHECK` that names the column, with the
+values and the non-null columns it proved, and keep the others, also after a rename. Where SQLTy
+does not know a table's constraints (`LIKE`, `INHERITS`), all of them count as naming it.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
 r[sql.schema.builtin]
