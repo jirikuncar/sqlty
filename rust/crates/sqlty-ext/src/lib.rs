@@ -1289,7 +1289,14 @@ fn module_facts(py: Python<'_>, source: &str) -> Option<PyFacts> {
         let imports = found
             .imports
             .into_iter()
-            .map(|i| (i.local, i.original, i.module, i.level))
+            .map(|i| {
+                (
+                    i.local.into(),
+                    i.original.into(),
+                    i.module.map(String::from),
+                    i.level,
+                )
+            })
             .collect();
         let driver_calls = found
             .driver_calls
@@ -1311,7 +1318,9 @@ fn module_facts(py: Python<'_>, source: &str) -> Option<PyFacts> {
             found.attributes,
             imports,
             found.any_calls,
-            found.typing_aliases,
+            (found.typing_aliases.into_iter())
+                .map(|(local, original)| (local.into(), original.into()))
+                .collect(),
             driver_calls,
         ))
     })

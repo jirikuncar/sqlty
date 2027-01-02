@@ -5,8 +5,8 @@ use std::rc::Rc;
 
 use rustc_hash::FxHashMap;
 use sqlparser::ast::{
-    Join, JoinConstraint, JoinOperator, Spanned, TableAlias, TableFactor, TableInheritance,
-    TableWithJoins,
+    Join, JoinConstraint, JoinOperator, ObjectName, Spanned, TableAlias, TableFactor,
+    TableInheritance, TableWithJoins,
 };
 use sqlparser::tokenizer::Span;
 
@@ -327,16 +327,32 @@ pub(super) fn table_source(factor: &TableFactor, dialect: SqlDialect) -> Source 
             ..
         } => {
             let only = matches!(inheritance, Some(TableInheritance::Only { .. }));
-            let reference = alias.as_ref().map_or_else(
-                || object_name(name),
-                |alias| alias.name.value.to_lowercase(),
-            );
-            Source::named(reference, table_key(name, dialect).into_owned())
+            let key = table_key(name, dialect).into_owned();
+            Source::named(written_reference(name, alias.as_ref()), key)
                 .only(only)
                 .at(written_at(factor))
         }
         other => opaque_source(other),
     }
+}
+
+pub(super) fn reference_of(factor: &TableFactor) -> String {
+    match factor {
+        TableFactor::Table {
+            name,
+            alias,
+            args: None,
+            ..
+        } => written_reference(name, alias.as_ref()),
+        other => opaque_source(other).reference,
+    }
+}
+
+pub(super) fn written_reference(name: &ObjectName, alias: Option<&TableAlias>) -> String {
+    alias.map_or_else(
+        || object_name(name),
+        |alias| alias.name.value.to_lowercase(),
+    )
 }
 
 pub(super) fn written_at(factor: &TableFactor) -> Span {
@@ -421,11 +437,36 @@ pub(super) fn relations(from: &[TableWithJoins]) -> std::vec::IntoIter<&TableFac
 }
 
 pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
+    any_join(from, merges_columns)
+}
+
+pub(super) fn any_outer_join(from: &[TableWithJoins]) -> bool {
+    any_join(from, |join| extends_left(join) || extends_right(join))
+}
+
+pub(super) fn extends_left(join: &Join) -> bool {
+    matches!(
+        join.join_operator,
+        JoinOperator::Right(_) | JoinOperator::RightOuter(_) | JoinOperator::FullOuter(_)
+    )
+}
+
+pub(super) fn extends_right(join: &Join) -> bool {
+    matches!(
+        join.join_operator,
+        JoinOperator::Left(_)
+            | JoinOperator::LeftOuter(_)
+            | JoinOperator::FullOuter(_)
+            | JoinOperator::OuterApply
+    )
+}
+
+fn any_join(from: &[TableWithJoins], wanted: fn(&Join) -> bool) -> bool {
     let nested = |factor: &TableFactor| match factor {
         TableFactor::NestedJoin {
             table_with_joins,
             alias: None,
-        } => any_merging_join(std::slice::from_ref(table_with_joins)),
+        } => any_join(std::slice::from_ref(table_with_joins), wanted),
         _ => false,
     };
     from.iter().any(|table| {
@@ -433,17 +474,14 @@ pub(super) fn any_merging_join(from: &[TableWithJoins]) -> bool {
             || table
                 .joins
                 .iter()
-                .any(|join| merges_columns(join) || nested(&join.relation))
+                .any(|join| wanted(join) || nested(&join.relation))
     })
 }
 
 pub(super) fn relation_name(factor: &TableFactor) -> Option<String> {
     let alias = match factor {
         TableFactor::Table { name, alias, .. } | TableFactor::Function { name, alias, .. } => {
-            return Some(alias.as_ref().map_or_else(
-                || object_name(name),
-                |alias| alias.name.value.to_lowercase(),
-            ))
+            return Some(written_reference(name, alias.as_ref()))
         }
         TableFactor::UNNEST { alias, .. } => {
             return Some(alias.as_ref().map_or_else(

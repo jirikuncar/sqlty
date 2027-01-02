@@ -49,9 +49,9 @@ pub(crate) fn marker_names(source: &Source) -> (HashSet<String>, HashSet<String>
             Some(_) if import.level != 0 => {}
             Some(module) => {
                 if TYPING_MODULES.contains(&module.as_str()) && import.original == "Annotated" {
-                    annotated.insert(import.local.clone());
+                    annotated.insert(import.local.to_string());
                 } else if module == "sqlty" && import.original == "SQL" {
-                    marker.insert(import.local.clone());
+                    marker.insert(import.local.to_string());
                 }
             }
             None => {

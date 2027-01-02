@@ -737,14 +737,14 @@ impl<'a> Scan<'a> {
                         if import.local == import.original {
                             table.insert(package.to_string(), package.to_string());
                         } else {
-                            table.insert(import.local.clone(), import.original.clone());
+                            table.insert(import.local.to_string(), import.original.to_string());
                         }
                     }
                 }
                 Some(module) => {
                     if import.level == 0 && module.split('.').next() == Some(package) {
                         table.insert(
-                            import.local.clone(),
+                            import.local.to_string(),
                             format!("{module}.{}", import.original),
                         );
                     }

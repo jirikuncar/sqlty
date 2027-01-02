@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
+use ruff_python_ast::name::Name;
+
 use crate::analyses::Analyses;
 use crate::options::template_wrapper;
 use crate::sql_marker::Decoded;
@@ -247,17 +249,18 @@ pub(crate) fn wrapper_calls(
     source: &str,
     tokens: &[Token],
     wrapper: &str,
-    aliases: &[String],
+    aliases: &[Name],
 ) -> Calls {
     let template = template_wrapper(wrapper);
-    let dotted = format!(".{wrapper}");
     let mut calls = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         let name = &source[token.span.clone()];
         let is_template = name == template || name.ends_with(".SQLTemplate");
         if token.kind != Kind::Name
             || !(name == wrapper
-                || name.ends_with(&dotted)
+                || name
+                    .strip_suffix(wrapper)
+                    .is_some_and(|outer| outer.ends_with('.'))
                 || is_template
                 || aliases.iter().any(|a| a == name))
             || !is_op(source, tokens, i + 1, "[")
