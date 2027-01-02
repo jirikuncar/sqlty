@@ -177,7 +177,17 @@ CREATE FUNCTION rows_of_t() RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
 CREATE VIEW v AS SELECT a, b FROM rows_of_t();
 CREATE VIEW beside AS SELECT f.a, o.n FROM (VALUES (1)) AS o (n), LATERAL rows_of_t() AS f;
 CREATE VIEW nested AS SELECT a, b FROM v;
+
+CREATE FUNCTION rows_of_v() RETURNS SETOF v LANGUAGE sql AS 'SELECT * FROM v';
+CREATE VIEW through AS SELECT a, b FROM rows_of_v();
+CREATE TABLE other (z INTEGER NOT NULL);
+CREATE FUNCTION pick(INTEGER) RETURNS SETOF other LANGUAGE sql AS 'SELECT * FROM other';
+CREATE TABLE plain (a INTEGER NOT NULL);
+CREATE VIEW mixed AS SELECT plain.a FROM plain, pick(1);
+ALTER TABLE other RENAME COLUMN z TO zz;
+CREATE FUNCTION pick(TEXT) RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
 ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
+ALTER TABLE plain ALTER COLUMN a DROP NOT NULL;
 ```
 
 ```sql
@@ -189,4 +199,10 @@ SELECT a FROM beside
 
 SELECT a, b FROM nested
 -- inferred: tuple[int | None, int]
+
+SELECT a, b FROM through
+-- inferred: tuple[int | None, int]
+
+SELECT a FROM mixed
+-- inferred: tuple[int | None]
 ```

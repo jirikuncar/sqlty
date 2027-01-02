@@ -200,8 +200,9 @@ Verified by: tests/mdtest/postgres/schema/alter_table.md
 
 r[sql.schema.lost-keys]
 In PostgreSQL, a foreign key MUST go when the key, a column or the table it refers to is dropped,
-and stay gone when that is created again. `DROP CONSTRAINT ... CASCADE` of a name SQLTy does not
-know counts as dropping the primary key and every unnamed unique key of the table.
+and stay gone when that is created again. So it MUST prove nothing once the column or the table is
+renamed. `DROP CONSTRAINT ... CASCADE` of a name SQLTy does not know counts as dropping every key
+of the table, and of one of two keys on the same columns as dropping both.
 Verified by: tests/mdtest/postgres/schema/alter_table.md
 
 r[sql.schema.drop-column]
@@ -409,7 +410,8 @@ Verified by: tests/mdtest/nullability/inference.md, tests/mdtest/nullability/che
 
 r[sql.nullability.view-loss]
 When a schema change takes a `NOT NULL`, `CHECK` or foreign key from a table, a column of a view
-over it, direct, through other views or through a function in `FROM` that returns its rows, that was not nullable only thanks to it MUST become
+over it, direct, through other views or through a function in `FROM` that returns its rows, that
+was not nullable only thanks to it MUST become
 nullable. The non-null columns of a view whose query no longer matches the schema (a renamed
 column, a moved table, a change SQLTy could not read) get unknown nullability
 (`r[sql.nullability.unknown]`). The cost is linear in the size of the schema.
@@ -419,7 +421,8 @@ r[sql.nullability.children]
 In PostgreSQL, a read of a table without `ONLY` also returns the rows of the tables that inherit
 from it, at any depth. A column that one of them lets be NULL MUST be read as nullable, and a
 foreign key MUST NOT prove a referenced row when a table `INHERITS` from its table, since the key
-is not inherited. `FROM ONLY`, `INSERT ... RETURNING` and the check of written values follow the
+is not inherited; a `CHECK ... NO INHERIT` proves nothing. `INHERIT`, `NO INHERIT` and
+`DETACH PARTITION` MUST add and remove the children. `FROM ONLY`, `INSERT ... RETURNING` and the check of written values follow the
 table's own `NOT NULL`. The cost is linear in the size of the schema.
 Verified by: tests/mdtest/postgres/schema/inheritance.md
 

@@ -98,6 +98,34 @@ CREATE TABLE unkeyed () INHERITS (keyed);
 CREATE VIEW joined AS SELECT refs.name FROM keyed LEFT JOIN refs ON refs.id = keyed.ref;
 CREATE TABLE parted (ref INTEGER NOT NULL REFERENCES refs) PARTITION BY LIST (ref);
 CREATE TABLE part PARTITION OF parted DEFAULT;
+
+CREATE TABLE left_by (a INTEGER NOT NULL);
+CREATE TABLE leaver () INHERITS (left_by);
+ALTER TABLE leaver NO INHERIT left_by;
+ALTER TABLE leaver ALTER COLUMN a DROP NOT NULL;
+CREATE TABLE shrunk (a INTEGER NOT NULL) PARTITION BY LIST (a);
+CREATE TABLE detached PARTITION OF shrunk DEFAULT;
+ALTER TABLE shrunk DETACH PARTITION detached;
+ALTER TABLE detached ALTER COLUMN a DROP NOT NULL;
+CREATE TABLE remade (a INTEGER NOT NULL);
+CREATE TABLE gone () INHERITS (remade);
+ALTER TABLE gone ALTER COLUMN a DROP NOT NULL;
+DROP TABLE remade CASCADE;
+CREATE TABLE remade (a INTEGER NOT NULL);
+CREATE TABLE joined_by (a INTEGER NOT NULL);
+CREATE TABLE joiner (a INTEGER NOT NULL);
+ALTER TABLE joiner INHERIT joined_by;
+ALTER TABLE joiner ALTER COLUMN a DROP NOT NULL;
+CREATE TABLE renamed (a INTEGER NOT NULL);
+CREATE TABLE renamed_child () INHERITS (renamed);
+ALTER TABLE renamed RENAME TO named;
+ALTER TABLE renamed_child RENAME TO named_child;
+ALTER TABLE named_child ALTER COLUMN a DROP NOT NULL;
+CREATE TABLE computed (a INTEGER NOT NULL, g INTEGER GENERATED ALWAYS AS (a + 1) STORED);
+CREATE TABLE computed_child () INHERITS (computed);
+ALTER TABLE computed_child ALTER COLUMN a DROP NOT NULL;
+CREATE TABLE checked (a INTEGER CHECK (a IS NOT NULL) NO INHERIT);
+CREATE TABLE unchecked () INHERITS (checked);
 ```
 
 ```sql
@@ -143,6 +171,31 @@ INSERT INTO top (x, y) VALUES (1, 2) RETURNING x
 
 SELECT refs.name FROM parted LEFT JOIN refs ON refs.id = parted.ref
 -- inferred: tuple[str]
+
+SELECT g FROM ONLY computed
+-- inferred: tuple[int]
+
+SELECT g FROM computed
+-- inferred: tuple[int | None]
+
+SELECT a FROM checked
+-- inferred: tuple[int | None]
+
+-- The children are those the schema ends with:
+SELECT a FROM left_by
+-- inferred: tuple[int]
+
+SELECT a FROM shrunk
+-- inferred: tuple[int]
+
+SELECT a FROM remade
+-- inferred: tuple[int]
+
+SELECT a FROM joined_by
+-- inferred: tuple[int | None]
+
+SELECT a FROM named
+-- inferred: tuple[int | None]
 ```
 
 ## LIKE

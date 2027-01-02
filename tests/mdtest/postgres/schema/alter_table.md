@@ -305,6 +305,33 @@ CREATE TABLE kept (id INTEGER PRIMARY KEY, n INTEGER NOT NULL CONSTRAINT small C
 CREATE TABLE to_kept (id INTEGER NOT NULL REFERENCES kept);
 ALTER TABLE kept DROP CONSTRAINT small CASCADE;
 ALTER TABLE kept DROP COLUMN m CASCADE;
+
+CREATE TABLE relabeled (id INTEGER CONSTRAINT one_id UNIQUE, n INTEGER NOT NULL);
+CREATE TABLE to_relabeled (id INTEGER NOT NULL REFERENCES relabeled (id));
+ALTER TABLE relabeled RENAME CONSTRAINT one_id TO uno;
+ALTER TABLE relabeled DROP CONSTRAINT uno CASCADE;
+
+CREATE TABLE widened (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_widened (id INTEGER NOT NULL REFERENCES widened);
+ALTER TABLE widened RENAME COLUMN id TO old_id;
+ALTER TABLE widened ADD COLUMN id BIGINT;
+ALTER TABLE widened DROP CONSTRAINT widened_pkey CASCADE;
+ALTER TABLE widened ADD PRIMARY KEY (id);
+
+CREATE TABLE extra (id INTEGER PRIMARY KEY, up INTEGER REFERENCES kept, n INTEGER NOT NULL);
+CREATE INDEX extra_id ON extra (id);
+CREATE TABLE to_extra (id INTEGER NOT NULL REFERENCES extra);
+DROP INDEX extra_id CASCADE;
+ALTER TABLE extra DROP CONSTRAINT extra_up_fkey CASCADE;
+
+CREATE TABLE tree (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+ALTER TABLE tree DROP CONSTRAINT tree_pkey CASCADE, ADD PRIMARY KEY (id),
+    ADD COLUMN up INTEGER NOT NULL REFERENCES tree (id);
+
+CREATE TABLE base (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE derived (PRIMARY KEY (id)) INHERITS (base);
+CREATE TABLE to_derived (id INTEGER NOT NULL REFERENCES derived);
+ALTER TABLE base DROP CONSTRAINT base_pkey CASCADE;
 ```
 
 ```sql
@@ -347,4 +374,20 @@ SELECT r.n FROM to_new_tab LEFT JOIN tab AS r ON r.id = to_new_tab.id
 
 SELECT r.n FROM to_kept LEFT JOIN kept AS r ON r.id = to_kept.id
 -- inferred: tuple[int]
+
+SELECT r.n FROM to_extra LEFT JOIN extra AS r ON r.id = to_extra.id
+-- inferred: tuple[int]
+
+SELECT r.n FROM tree LEFT JOIN tree AS r ON r.id = tree.up
+-- inferred: tuple[int]
+
+SELECT r.n FROM to_derived LEFT JOIN derived AS r ON r.id = to_derived.id
+-- inferred: tuple[int]
+
+-- A renamed key or column takes its foreign keys along when it goes:
+SELECT r.n FROM to_relabeled LEFT JOIN relabeled AS r ON r.id = to_relabeled.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_widened LEFT JOIN widened AS r ON r.id = to_widened.id
+-- inferred: tuple[int | None]
 ```
