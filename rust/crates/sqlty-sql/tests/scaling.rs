@@ -646,6 +646,25 @@ fn columns_added_between_views(n: usize) -> Measured {
     loaded(&format!("CREATE TABLE t (id INT); {steps}"))
 }
 
+fn scripts_of_many_objects(n: usize) -> Measured {
+    [
+        ("unknown tables", "CREATE TABLE t# (id int); ALTER TABLE ext# ADD COLUMN x int;"),
+        (
+            "views over altered tables",
+            "CREATE TABLE t# (id int); ALTER TABLE t# ADD COLUMN c int; CREATE VIEW v# AS SELECT * FROM t#;",
+        ),
+        ("a chain of views", "CREATE VIEW v# AS SELECT id FROM v<;"),
+    ]
+    .into_iter()
+    .flat_map(|(name, step)| {
+        let step = |i: usize| step.replace('#', &i.to_string()).replace('<', &(i - 1).to_string());
+        let steps: String = (1..=n).map(step).collect();
+        let measured = loaded(&format!("CREATE TABLE v0 (id int); {steps}"));
+        measured.into_iter().map(move |(_, time)| (name, time))
+    })
+    .collect()
+}
+
 fn overloaded(n: usize) -> String {
     (0..n)
         .map(|i| format!("CREATE FUNCTION f(a t{i}) RETURNS INT LANGUAGE sql AS 'SELECT 1';"))
@@ -663,7 +682,7 @@ fn calls_of_overloads(n: usize) -> Measured {
 }
 
 #[rustfmt::skip]
-const CASES: [Case; 41] = [
+const CASES: [Case; 42] = [
     Case { name: "ctes", small: 128, large: 2048, measure: ctes },
     Case { name: "whens", small: 128, large: 2048, measure: whens },
     Case { name: "whens on distinct columns", small: 128, large: 2048, measure: whens_on_distinct_columns },
@@ -701,6 +720,7 @@ const CASES: [Case; 41] = [
     Case { name: "bare names over joins", small: 64, large: 1024, measure: bare_names_over_joins },
     Case { name: "unknown names over joins", small: 64, large: 1024, measure: unknown_names_over_joins },
     Case { name: "columns added between views", small: 128, large: 2048, measure: columns_added_between_views },
+    Case { name: "scripts of many objects", small: 128, large: 2048, measure: scripts_of_many_objects },
     Case { name: "overloads", small: 1000, large: 16_000, measure: overloads },
     Case { name: "calls of overloads", small: 128, large: 2048, measure: calls_of_overloads },
     Case { name: "steps between views", small: 64, large: 1024, measure: steps_between_views },
