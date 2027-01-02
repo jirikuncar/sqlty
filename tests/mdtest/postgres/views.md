@@ -166,3 +166,27 @@ SELECT a, one FROM far
 SELECT a FROM app.inside
 -- inferred: tuple[int | None]
 ```
+
+## A view over a function follows the table the function returns
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (a INTEGER NOT NULL, b INTEGER NOT NULL);
+CREATE FUNCTION rows_of_t() RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
+CREATE VIEW v AS SELECT a, b FROM rows_of_t();
+CREATE VIEW beside AS SELECT f.a, o.n FROM (VALUES (1)) AS o (n), LATERAL rows_of_t() AS f;
+CREATE VIEW nested AS SELECT a, b FROM v;
+ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
+```
+
+```sql
+SELECT a, b FROM v
+-- inferred: tuple[int | None, int]
+
+SELECT a FROM beside
+-- inferred: tuple[int | None]
+
+SELECT a, b FROM nested
+-- inferred: tuple[int | None, int]
+```

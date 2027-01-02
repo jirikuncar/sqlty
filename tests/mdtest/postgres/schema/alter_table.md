@@ -246,3 +246,91 @@ SELECT id, s FROM replaced
 -- columns: id: int | None (INT)
 -- columns: s: int | None (INT)
 ```
+
+## A foreign key goes with the key it refers to
+
+`CASCADE` drops the foreign keys of other tables, and creating the key again does not bring them
+back ([ALTER TABLE](https://www.postgresql.org/docs/17/sql-altertable.html)).
+
+`schema.sql`:
+
+```sql
+CREATE TABLE pk (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_pk (id INTEGER NOT NULL REFERENCES pk);
+CREATE VIEW v AS SELECT pk.n FROM to_pk LEFT JOIN pk ON pk.id = to_pk.id;
+ALTER TABLE pk DROP CONSTRAINT pk_pkey CASCADE, ADD PRIMARY KEY (id);
+
+CREATE TABLE uniq (id INTEGER CONSTRAINT one UNIQUE, k INTEGER CONSTRAINT two UNIQUE, n INTEGER NOT NULL);
+CREATE TABLE to_one (id INTEGER NOT NULL REFERENCES uniq (id));
+CREATE TABLE to_two (k INTEGER NOT NULL REFERENCES uniq (k));
+ALTER TABLE uniq DROP CONSTRAINT one CASCADE;
+
+CREATE TABLE indexed (id INTEGER NOT NULL, n INTEGER NOT NULL);
+CREATE UNIQUE INDEX indexed_id ON indexed (id);
+CREATE TABLE to_indexed (id INTEGER NOT NULL REFERENCES indexed (id));
+DROP INDEX indexed_id CASCADE;
+
+CREATE TABLE col (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_col (id INTEGER NOT NULL REFERENCES col);
+ALTER TABLE col DROP COLUMN id CASCADE;
+ALTER TABLE col ADD COLUMN id INTEGER PRIMARY KEY;
+
+CREATE TABLE tab (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_tab (id INTEGER NOT NULL REFERENCES tab);
+DROP TABLE tab CASCADE;
+CREATE TABLE tab (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_new_tab (id INTEGER NOT NULL REFERENCES tab);
+
+CREATE TABLE swapped (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_swapped (id INTEGER NOT NULL REFERENCES swapped);
+ALTER TABLE swapped RENAME TO before;
+CREATE TABLE swapped (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+
+CREATE SCHEMA app;
+CREATE TABLE app.t (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+CREATE TABLE to_app (id INTEGER NOT NULL REFERENCES app.t);
+DROP SCHEMA app CASCADE;
+CREATE SCHEMA app;
+CREATE TABLE app.t (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+
+CREATE TABLE kept (id INTEGER PRIMARY KEY, n INTEGER NOT NULL CONSTRAINT small CHECK (n < 9), m INTEGER);
+CREATE TABLE to_kept (id INTEGER NOT NULL REFERENCES kept);
+ALTER TABLE kept DROP CONSTRAINT small CASCADE;
+ALTER TABLE kept DROP COLUMN m CASCADE;
+```
+
+```sql
+SELECT r.n FROM to_pk LEFT JOIN pk AS r ON r.id = to_pk.id
+-- inferred: tuple[int | None]
+
+SELECT n FROM v
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_one LEFT JOIN uniq AS r ON r.id = to_one.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_indexed LEFT JOIN indexed AS r ON r.id = to_indexed.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_col LEFT JOIN col AS r ON r.id = to_col.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_tab LEFT JOIN tab AS r ON r.id = to_tab.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_swapped LEFT JOIN swapped AS r ON r.id = to_swapped.id
+-- inferred: tuple[int | None]
+
+SELECT r.n FROM to_app LEFT JOIN app.t AS r ON r.id = to_app.id
+-- inferred: tuple[int | None]
+
+-- These keys are still there:
+SELECT r.n FROM to_two LEFT JOIN uniq AS r ON r.k = to_two.k
+-- inferred: tuple[int]
+
+SELECT r.n FROM to_new_tab LEFT JOIN tab AS r ON r.id = to_new_tab.id
+-- inferred: tuple[int]
+
+SELECT r.n FROM to_kept LEFT JOIN kept AS r ON r.id = to_kept.id
+-- inferred: tuple[int]
+```

@@ -74,6 +74,77 @@ SELECT * FROM "my t"
 -- inferred: tuple[int | None, str | None]
 ```
 
+## A read returns the rows of the children
+
+`FROM parent` also reads the tables that inherit from it, and a child can drop the `NOT NULL` it
+inherited. `FROM ONLY parent` reads the parent alone. A partition cannot drop it.
+
+`schema.sql`:
+
+```sql
+CREATE TABLE refs (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE top (x INTEGER NOT NULL, y INTEGER NOT NULL);
+CREATE TABLE middle () INHERITS (top);
+CREATE TABLE bottom () INHERITS (middle);
+CREATE VIEW v AS SELECT x, y FROM top;
+CREATE VIEW own AS SELECT x FROM ONLY top;
+CREATE FUNCTION tops() RETURNS SETOF top LANGUAGE sql AS 'SELECT * FROM top';
+ALTER TABLE bottom ALTER COLUMN x DROP NOT NULL;
+CREATE TABLE loose (z INTEGER);
+CREATE TABLE looser () INHERITS (loose);
+ALTER TABLE ONLY loose ALTER COLUMN z SET NOT NULL;
+CREATE TABLE keyed (ref INTEGER NOT NULL REFERENCES refs);
+CREATE TABLE unkeyed () INHERITS (keyed);
+CREATE VIEW joined AS SELECT refs.name FROM keyed LEFT JOIN refs ON refs.id = keyed.ref;
+CREATE TABLE parted (ref INTEGER NOT NULL REFERENCES refs) PARTITION BY LIST (ref);
+CREATE TABLE part PARTITION OF parted DEFAULT;
+```
+
+```sql
+SELECT x, y FROM top
+-- inferred: tuple[int | None, int]
+
+SELECT * FROM top*
+-- inferred: tuple[int | None, int]
+
+SELECT x FROM middle
+-- inferred: tuple[int | None]
+
+SELECT x, y FROM v
+-- inferred: tuple[int | None, int]
+
+SELECT x FROM tops()
+-- inferred: tuple[int | None]
+
+SELECT z FROM loose
+-- inferred: tuple[int | None]
+
+UPDATE top SET y = 1 RETURNING x
+-- inferred: tuple[int | None]
+
+SELECT refs.name FROM keyed LEFT JOIN refs ON refs.id = keyed.ref
+-- inferred: tuple[str | None]
+
+SELECT name FROM joined
+-- inferred: tuple[str | None]
+
+-- The parent's own rows keep its `NOT NULL`:
+SELECT x FROM ONLY top
+-- inferred: tuple[int]
+
+SELECT * FROM ONLY (top)
+-- inferred: tuple[int, int]
+
+SELECT x FROM own
+-- inferred: tuple[int]
+
+INSERT INTO top (x, y) VALUES (1, 2) RETURNING x
+-- inferred: tuple[int]
+
+SELECT refs.name FROM parted LEFT JOIN refs ON refs.id = parted.ref
+-- inferred: tuple[str]
+```
+
 ## LIKE
 
 `LIKE` copies the columns at that point; later changes to the source do not follow.
