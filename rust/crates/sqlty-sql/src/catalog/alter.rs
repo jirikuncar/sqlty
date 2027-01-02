@@ -854,15 +854,24 @@ fn inherited_op<'a>(
     dropped: Option<&FxHashSet<&str>>,
     dialect: SqlDialect,
 ) -> Cow<'a, AlterTableOperation> {
-    let mut op = Cow::Borrowed(op);
-    if matches!(*op, AlterTableOperation::DropColumn { .. }) {
-        if let AlterTableOperation::DropColumn { column_names, .. } = op.to_mut() {
-            column_names.retain(|name| {
-                dropped.is_some_and(|dropped| dropped.contains(fold(name, dialect).as_str()))
-            });
-        }
-    }
-    op
+    let AlterTableOperation::DropColumn {
+        has_column_keyword,
+        column_names,
+        if_exists,
+        drop_behavior,
+    } = op
+    else {
+        return Cow::Borrowed(op);
+    };
+    let goes = |name: &&Ident| {
+        dropped.is_some_and(|dropped| dropped.contains(fold(name, dialect).as_str()))
+    };
+    Cow::Owned(AlterTableOperation::DropColumn {
+        has_column_keyword: *has_column_keyword,
+        column_names: column_names.iter().filter(goes).cloned().collect(),
+        if_exists: *if_exists,
+        drop_behavior: *drop_behavior,
+    })
 }
 
 fn forget_primary_key(table: &mut RawTable) {
