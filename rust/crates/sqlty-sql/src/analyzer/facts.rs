@@ -483,6 +483,9 @@ impl Learned {
 pub(super) fn merge(cases: Vec<Learned>) -> Learned {
     let mut cases = cases.into_iter();
     let mut all = cases.next().unwrap_or_default();
+    if all.values.is_empty() {
+        return cases.fold(all, |all, case| all.intersect(&case));
+    }
     let mut union: ByColumn<(Vec<Value>, FxHashSet<Value>)> =
         Rc::unwrap_or_clone(std::mem::take(&mut all.values))
             .into_iter()
