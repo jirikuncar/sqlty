@@ -612,8 +612,7 @@ impl<'a> Resolver<'a> {
                         .map(|c| {
                             let mut column = SchemaColumn {
                                 primary_key: c.primary_key,
-                                null_in_children: (table.child_rows.as_ref())
-                                    .is_some_and(|rows| rows.nullable.contains(&c.name)),
+                                null_in_children: table.null_in_children(&c.name),
                                 foreign_key: table
                                     .foreign_keys
                                     .iter()
@@ -660,13 +659,7 @@ impl<'a> Resolver<'a> {
                             update: all.update || events.update,
                         },
                     ),
-                    foreign_keys: table
-                        .foreign_keys
-                        .iter()
-                        .filter(|_| table.child_rows.as_ref().is_none_or(|rows| !rows.unkeyed))
-                        .filter(|fk| fk.immediate && fk.validated)
-                        .map(|fk| fk.key.clone())
-                        .collect(),
+                    foreign_keys: table.proven_keys(),
                     declared_foreign_keys: table
                         .foreign_keys
                         .iter()

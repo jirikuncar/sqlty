@@ -16,7 +16,7 @@ use super::context::{Analyzer, Rows};
 use super::dialect::SqlDialect;
 use super::facts::{shown, AnyOf};
 use super::merged::{Key, Merged};
-use super::names::table_key;
+use super::names::{called, table_key};
 use super::sources::{relations, Named, Scope, Source, Table};
 use super::suggest;
 use super::typed::Typed;
@@ -145,13 +145,7 @@ impl<'a> Analyzer<'a> {
     }
 
     pub(super) fn check_table_function(&self, factor: &TableFactor) -> bool {
-        let (TableFactor::Table {
-            name,
-            args: Some(_),
-            ..
-        }
-        | TableFactor::Function { name, .. }) = factor
-        else {
+        let Some((name, _)) = called(factor) else {
             return false;
         };
         let builtin = self.builtin_name(name);

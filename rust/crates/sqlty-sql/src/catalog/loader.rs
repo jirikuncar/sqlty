@@ -9,7 +9,7 @@ use sqlparser::ast::{
     Query, Spanned, SqlOption, Statement, TableConstraint, TableFactor, Visit, Visitor,
 };
 
-use crate::analyzer::{canonical_type, extension_bit, typed, SqlDialect};
+use crate::analyzer::{called, canonical_type, extension_bit, typed, SqlDialect};
 use crate::ddl::Like;
 use crate::values::{self, Value};
 
@@ -794,22 +794,15 @@ impl Loader {
                 self.relations.push(relation.clone());
                 ControlFlow::Continue(())
             }
-            fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
-                if let TableFactor::Table {
-                    name,
-                    args: Some(_),
-                    ..
-                }
-                | TableFactor::Function { name, .. } = factor
-                {
-                    self.rows_of.push(name.clone());
-                }
-                ControlFlow::Continue(())
-            }
             fn pre_visit_expr(&mut self, expr: &Expr) -> ControlFlow<()> {
                 if let Expr::Function(func) = expr {
                     self.calls.push(func.name.clone());
                 }
+                ControlFlow::Continue(())
+            }
+            fn pre_visit_table_factor(&mut self, factor: &TableFactor) -> ControlFlow<()> {
+                self.rows_of
+                    .extend(called(factor).map(|(name, _)| name.clone()));
                 ControlFlow::Continue(())
             }
         }
@@ -899,15 +892,13 @@ impl Loader {
                         let schema = name_parts.iter().rev().nth(1);
                         let mut dropped = Vec::new();
                         self.on_index(&index, schema, path, |key, table| {
-                            if *cascade {
-                                dropped.push((key.to_string(), dropped_index(table, &index)));
-                            }
+                            dropped.push((key.to_string(), dropped_index(table, &index)));
                             table.unique.retain(|key| key.name.as_ref() != Some(&index));
                             table
                                 .indexes
                                 .retain(|raw| raw.name.as_ref() != Some(&index));
                         });
-                        for (key, keys) in dropped {
+                        for (key, keys) in dropped.into_iter().filter(|_| *cascade) {
                             self.drop_keys(&key, keys);
                         }
                     }
@@ -920,11 +911,15 @@ impl Loader {
                         self.cache = None;
                         let schema = name_parts.last().map_or("", String::as_str);
                         let prefix = format!("{schema}.");
-                        let within = self.relations.keys().filter(|key| key.starts_with(&prefix));
-                        for key in within.cloned().collect::<Vec<_>>() {
+                        let mut dropped = Vec::new();
+                        self.relations.retain(|key, _| {
+                            let kept = !key.starts_with(&prefix);
+                            dropped.extend((!kept).then(|| key.clone()));
+                            kept
+                        });
+                        for key in dropped {
                             self.drop_keys(&key, vec![Loss::Table]);
                         }
-                        self.relations.retain(|key, _| !key.starts_with(&prefix));
                         self.defined.retain(|key, _| !key.starts_with(&prefix));
                         self.held = self.relations.values().map(Rel::width).sum();
                         self.types.retain(|key, _| !key.starts_with(&prefix));

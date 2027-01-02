@@ -61,6 +61,17 @@ pub(super) struct NamedChecks {
 }
 
 impl RawTable {
+    pub(super) fn null_in_children(&self, column: &str) -> bool {
+        (self.child_rows.as_ref()).is_some_and(|rows| rows.nullable.contains(column))
+    }
+
+    pub(super) fn proven_keys(&self) -> Vec<ForeignKey> {
+        let inherited = (self.child_rows.as_ref()).is_none_or(|rows| !rows.unkeyed);
+        let proven = |fk: &&RawForeignKey| inherited && fk.immediate && fk.validated;
+        let proven = self.foreign_keys.iter().filter(proven);
+        proven.map(|fk| fk.key.clone()).collect()
+    }
+
     pub(super) fn has_column(&self, name: &str) -> bool {
         self.columns.iter().any(|column| column.name == name)
     }
@@ -328,6 +339,7 @@ pub(super) struct Loader {
     pub(super) readers: TypeReaders,
     pub(super) inherited: FxHashSet<String>,
     pub(super) dropped_keys: DroppedKeys,
+    pub(super) dependents: BTreeSet<String>,
     pub(super) held: usize,
     pub(super) numbered: u32,
     pub(super) allowance: usize,
@@ -371,6 +383,7 @@ impl Loader {
             readers: TypeReaders::default(),
             inherited: FxHashSet::default(),
             dropped_keys: DroppedKeys::default(),
+            dependents: BTreeSet::default(),
             held: 0,
             numbered: 0,
             allowance: 0,
@@ -406,6 +419,7 @@ impl Loader {
             readers: TypeReaders::default(),
             inherited: self.inherited.clone(),
             dropped_keys: DroppedKeys::default(),
+            dependents: BTreeSet::default(),
             held: self.held,
             numbered: self.numbered,
             allowance: self.allowance,
@@ -524,12 +538,20 @@ impl Loader {
             .extend(moved.map(|defined| (to.clone(), defined)));
         let moved = self.relations.remove(from);
         for table in moved.iter().filter_map(Rel::table) {
-            self.readers.table(&to, table, self.dialect);
+            self.index(&to, table);
         }
         let replaced = moved.and_then(|moved| self.relations.insert(to, moved));
         self.held = self
             .held
             .saturating_sub(replaced.map_or(0, |rel| rel.width()));
+    }
+
+    fn index(&mut self, key: &str, table: &RawTable) {
+        self.readers.table(key, table, self.dialect);
+        let depends = !table.parents.is_empty() || !table.foreign_keys.is_empty();
+        if self.postgres && depends && !self.dependents.contains(key) {
+            self.dependents.insert(key.to_string());
+        }
     }
 
     pub(super) fn descendants(&self, key: &str) -> Vec<String> {
@@ -592,7 +614,7 @@ impl Loader {
                 }
                 let rel = self.within_limits(&key, rel);
                 if let Rel::Table(table) = &rel {
-                    self.readers.table(&key, table, self.dialect);
+                    self.index(&key, table);
                 }
                 self.relations.insert(key.clone(), rel);
             }

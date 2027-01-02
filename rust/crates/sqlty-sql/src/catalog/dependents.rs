@@ -125,16 +125,21 @@ impl Loader {
         }
     }
 
+    fn dependent_tables(&self) -> impl Iterator<Item = (&String, &RawTable)> {
+        let found = |key| Some((key, self.relations.get(key)?.table()?));
+        self.dependents.iter().filter_map(found)
+    }
+
     pub(super) fn cut_foreign_keys(&mut self) {
         let dropped = std::mem::take(&mut self.dropped_keys);
         if dropped.0.is_empty() {
             return;
         }
-        let cut = |(key, rel): (&String, &Rel)| {
-            let mut keys = rel.table()?.foreign_keys.iter();
+        let cut = |(key, table): (&String, &RawTable)| {
+            let mut keys = table.foreign_keys.iter();
             keys.any(|fk| dropped.cut(fk)).then(|| key.clone())
         };
-        let tables: Vec<String> = self.relations.iter().filter_map(cut).collect();
+        let tables: Vec<String> = self.dependent_tables().filter_map(cut).collect();
         for key in tables {
             self.lose(&key);
             self.change_table(key, |table| {
@@ -156,10 +161,10 @@ impl Loader {
     fn child_rows(&self) -> BTreeMap<String, ChildRows> {
         let mut found: BTreeMap<String, ChildRows> = BTreeMap::new();
         let mut open = Vec::new();
-        for (key, rel) in &self.relations {
-            let Some(table) = rel.table().filter(|table| !table.parents.is_empty()) else {
-                continue;
-            };
+        for (key, table) in self
+            .dependent_tables()
+            .filter(|(_, t)| !t.parents.is_empty())
+        {
             let nullable = table.columns.iter().filter(|c| !c.not_null);
             open.extend(nullable.map(|column| (key, &column.name)));
             for parent in table.parents.iter().filter(|_| !table.partition) {
