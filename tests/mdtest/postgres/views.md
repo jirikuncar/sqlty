@@ -166,3 +166,63 @@ SELECT a, one FROM far
 SELECT a FROM app.inside
 -- inferred: tuple[int | None]
 ```
+
+## A view over a function follows the table the function returns
+
+`schema.sql`:
+
+```sql
+CREATE TABLE t (a INTEGER NOT NULL, b INTEGER NOT NULL);
+CREATE FUNCTION rows_of_t() RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
+CREATE VIEW v AS SELECT a, b FROM rows_of_t();
+CREATE VIEW beside AS SELECT f.a, o.n FROM (VALUES (1)) AS o (n), LATERAL rows_of_t() AS f;
+CREATE VIEW nested AS SELECT a, b FROM v;
+
+CREATE FUNCTION rows_of_v() RETURNS SETOF v LANGUAGE sql AS 'SELECT * FROM v';
+CREATE VIEW through AS SELECT a, b FROM rows_of_v();
+CREATE TABLE other (z INTEGER NOT NULL);
+CREATE FUNCTION pick(INTEGER) RETURNS SETOF other LANGUAGE sql AS 'SELECT * FROM other';
+CREATE TABLE plain (a INTEGER NOT NULL);
+CREATE VIEW mixed AS SELECT plain.a FROM plain, pick(1);
+ALTER TABLE other RENAME COLUMN z TO zz;
+CREATE FUNCTION pick(TEXT) RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
+ALTER TABLE plain ALTER COLUMN a DROP NOT NULL;
+
+CREATE TABLE same (z INTEGER NOT NULL);
+CREATE FUNCTION same(INTEGER) RETURNS SETOF t LANGUAGE sql AS 'SELECT * FROM t';
+CREATE VIEW by_name AS SELECT a FROM same(1);
+CREATE FUNCTION tabled() RETURNS TABLE (a INTEGER) LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION one() RETURNS INTEGER LANGUAGE sql AS 'SELECT 1';
+CREATE VIEW over_others AS SELECT t.a, one, 1 AS n FROM tabled() AS t, one();
+CREATE SCHEMA app;
+CREATE TABLE app.t (a INTEGER NOT NULL);
+CREATE FUNCTION app.rows_of_t() RETURNS SETOF app.t LANGUAGE sql AS 'SELECT * FROM app.t';
+CREATE VIEW app.v AS SELECT a FROM app.rows_of_t();
+ALTER TABLE t ALTER COLUMN a DROP NOT NULL;
+```
+
+```sql
+SELECT a, b FROM v
+-- inferred: tuple[int | None, int]
+
+SELECT a FROM beside
+-- inferred: tuple[int | None]
+
+SELECT a, b FROM nested
+-- inferred: tuple[int | None, int]
+
+SELECT a, b FROM through
+-- inferred: tuple[int | None, int]
+
+SELECT a FROM mixed
+-- inferred: tuple[int | None]
+
+SELECT a FROM by_name
+-- inferred: tuple[int | None]
+
+SELECT a, one, n FROM over_others
+-- inferred: tuple[int | None, int, int]
+
+SELECT a FROM app.v
+-- inferred: tuple[int]
+```
