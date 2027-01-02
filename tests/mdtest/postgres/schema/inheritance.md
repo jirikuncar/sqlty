@@ -118,6 +118,8 @@ ALTER TABLE joiner INHERIT joined_by;
 ALTER TABLE joiner ALTER COLUMN a DROP NOT NULL;
 CREATE TABLE renamed (a INTEGER NOT NULL);
 CREATE TABLE renamed_child () INHERITS (renamed);
+CREATE TABLE dropped_child () INHERITS (renamed);
+DROP TABLE dropped_child;
 ALTER TABLE renamed RENAME TO named;
 ALTER TABLE renamed_child RENAME TO named_child;
 ALTER TABLE named_child ALTER COLUMN a DROP NOT NULL;
@@ -243,6 +245,9 @@ none is typed.
 CREATE TABLE capitals (state TEXT) INHERITS (cities);
 CREATE TABLE copy (LIKE cities);
 CREATE TABLE cities (name TEXT, population INTEGER);
+CREATE TABLE villages (name TEXT);
+ALTER TABLE villages INHERIT places;
+CREATE TABLE places (name TEXT NOT NULL);
 CREATE TABLE orphans (state TEXT) INHERITS (nowhere);
 CREATE TABLE orphan_copy (LIKE nowhere);
 ```
@@ -253,6 +258,9 @@ SELECT * FROM capitals
 
 SELECT * FROM copy
 -- inferred: tuple[str | None, int | None]
+
+SELECT name FROM places
+-- inferred: tuple[str | None]
 
 SELECT state FROM orphans
 -- inferred: None
