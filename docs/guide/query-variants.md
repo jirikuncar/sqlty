@@ -131,8 +131,8 @@ the lines of the bindings that select the first variant having it, such as
 `(variant: line 13)`: the line of `where = "TRUE"` above.
 
 A call with more variants than `max-query-variants` (default `64`) is reported with
-their count, `query has 128 variants, more than max-query-variants (64)`, rather than
-checked on some of them.
+their count, `query has 128 variants, more than max-query-variants (64)`, or as
+`over 4096 variants` when reading stopped there, rather than checked on some of them.
 
 ```toml
 [tool.sqlty]

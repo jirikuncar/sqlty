@@ -423,8 +423,8 @@ The most variants of one query that `check` checks, `64` by default. A
 query with more is reported as `dynamic-query`, or `unchecked-query` for a
 `psycopg.sql` composition, with the count: it is never checked on part of its variants.
 Reading stops past 4096 combinations of the parts of a query, or past this setting if it is
-higher, even when many of them give the same text. The message then says
-`over 4096 variants`.
+higher, even when many of them give the same text. The message then
+names that limit: `over 4096 variants`.
 
 ```toml
 [tool.sqlty]
