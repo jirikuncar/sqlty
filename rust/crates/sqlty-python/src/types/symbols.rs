@@ -15,9 +15,7 @@ use ruff_text_size::{Ranged, TextRange};
 
 use super::info::{Dict, TypeInfo};
 use super::pydantic::Known;
-use super::resolve::{
-    classify, is_name, Found, Names, Resolved, Resolver, TypingAliases, TYPING_MODULES,
-};
+use super::resolve::{classify, is_name, Found, Names, Resolved, Resolver, TypingAliases};
 use super::stdlib::Version;
 use super::ty::{Class, NewType, Ty};
 use crate::frozen::Table;
@@ -278,21 +276,7 @@ impl Source {
 
     /// The `typing` member `expr` names, if any.
     pub fn typing_name<'e>(&'e self, expr: &'e Expr) -> Option<&'e str> {
-        match expr {
-            Expr::Name(name) => self.aliases.get(name.id.as_str()).map(String::as_str),
-            Expr::Attribute(attr) => match attr.value.as_ref() {
-                Expr::Name(base)
-                    if self
-                        .aliases
-                        .get(base.id.as_str())
-                        .is_some_and(|module| TYPING_MODULES.contains(&module.as_str())) =>
-                {
-                    Some(attr.attr.as_str())
-                }
-                _ => None,
-            },
-            _ => None,
-        }
+        self.aliases.member(expr)
     }
 
     pub fn resolver(&self, known: Known) -> Resolver<'_> {

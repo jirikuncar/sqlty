@@ -844,7 +844,7 @@ pub fn class_of(name: Option<String>, imported: &Table) -> Option<String> {
             None => None,
             Some(imported) => {
                 let full = if rest.is_empty() {
-                    imported.clone()
+                    imported.to_string()
                 } else {
                     format!("{imported}.{rest}")
                 };
@@ -877,7 +877,7 @@ pub fn qualified(name: Option<String>, imported: &Table) -> Option<String> {
     let (head, rest) = name.split_once('.').unwrap_or((&name, ""));
     let found = imported.get(head)?;
     Some(if rest.is_empty() {
-        found.clone()
+        found.to_string()
     } else {
         format!("{found}.{rest}")
     })

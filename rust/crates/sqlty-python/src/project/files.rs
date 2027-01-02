@@ -236,7 +236,7 @@ fn rebase(table: &mut Table, from: &Path, to: &Path) {
 /// `path` without `.` and with each `..` taking off the component before it, as
 /// `os.path.normpath` spells it; the file system is not asked.
 pub fn normalized(path: &Path) -> PathBuf {
-    let mut found = PathBuf::new();
+    let mut found = PathBuf::with_capacity(path.as_os_str().len());
     for component in path.components() {
         match component {
             Component::CurDir => {}

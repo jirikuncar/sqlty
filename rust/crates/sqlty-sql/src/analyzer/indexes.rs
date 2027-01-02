@@ -7,10 +7,10 @@ use sqlparser::ast::{
     Spanned, Value,
 };
 
-use super::ast::conjuncts;
+use super::ast::{conjuncts, strip};
 use super::context::Analyzer;
 use super::dialect::SqlDialect;
-use super::sources::{join_constraint, table_source, Scope};
+use super::sources::{join_constraint, reference_of, Scope};
 use crate::catalog::{Index, IndexMethod};
 use crate::diagnostics::{NameDiagnostic, Rule};
 use crate::rule_patterns::{judged, shape, Given, INDEXED, OPEN};
@@ -148,17 +148,13 @@ impl Analyzer<'_> {
             JoinOperator::Right(_) | JoinOperator::RightOuter(_) => (true, false),
             _ => return,
         };
-        let right = table_source(&join.relation, self.dialect).reference;
-        let inner = |side: &String| match *side == right {
-            true => right_inner,
-            false => left_inner,
-        };
         let mut parts = conjuncts(on);
         if left_inner && right_inner {
             parts.extend(filters);
         }
         let ors: Vec<(&Expr, Vec<&Expr>)> = parts
             .iter()
+            .filter(|part| is_or(part))
             .map(|part| {
                 let mut seen = FxHashSet::default();
                 let mut found = branches(part);
@@ -167,10 +163,16 @@ impl Analyzer<'_> {
             })
             .filter(|(_, branches)| branches.len() > 1)
             .collect();
-        if ors.is_empty()
-            || parts
-                .iter()
-                .any(|part| self.joins_by_equality(part, &right, scope) || self.pins(part, scope))
+        if ors.is_empty() {
+            return;
+        }
+        let right = reference_of(&join.relation);
+        let inner = |side: &String| match *side == right {
+            true => right_inner,
+            false => left_inner,
+        };
+        if (parts.iter())
+            .any(|part| self.joins_by_equality(part, &right, scope) || self.pins(part, scope))
         {
             return;
         }
@@ -384,6 +386,16 @@ fn leading_wildcard(pattern: &Expr) -> Option<char> {
         },
         _ => None,
     }
+}
+
+fn is_or(expr: &Expr) -> bool {
+    matches!(
+        strip(expr),
+        Expr::BinaryOp {
+            op: BinaryOperator::Or,
+            ..
+        }
+    )
 }
 
 fn branches(expr: &Expr) -> Vec<&Expr> {
